@@ -29,6 +29,7 @@ export default async function commissions(main, { query }) {
     (!search || [u.username, u.name, u.name_mm].some((s) => s?.toLowerCase().includes(search))));
 
   const saveAll = h('button', { type: 'button', class: 'btn btn-primary', disabled: true }, `💾 ${t('Save all')}`);
+  const updateActive = h('button', { type: 'button', class: 'btn', title: 'ရောင်းပြီးသား active အပါတ်စဥ်ထဲ ကော်မရှင် အသစ်ဖြင့် အပ်ဒိတ်လုပ်မည်' }, '🔄 Update All Active');
   const dirty = new Set();
   const markDirty = (row) => { dirty.add(row); row.save.disabled = false; saveAll.disabled = false; };
 
@@ -61,6 +62,9 @@ export default async function commissions(main, { query }) {
     return row;
   });
   saveAll.addEventListener('click', () => save(saveAll, [...dirty]));
+  updateActive.addEventListener('click', () =>
+    busy(updateActive, () => api.post('/users/commissions/apply-active'))
+      .then((r) => toast(`Active အပါတ်စဥ် ${r.tickets} ကောင်တာ ကော်မရှင် အပ်ဒိတ်ပြီးပါပြီ`), () => {}));
 
   // Fill one % into every user listed below (then 💾 Save all).
   const bulkInputs = Object.fromEntries(betTypes.map((bt) =>
@@ -88,7 +92,7 @@ export default async function commissions(main, { query }) {
       isAdmin
         ? 'Master တစ်ဦးချင်း၏ ကော်မရှင် % — Master က သူ့အောက်ရှိ Agent / User များကို တဆင့်ပြန် သတ်မှတ်ပါမည်'
         : t('Commission % per bet type for each user, taken off the ticket price when the prize set says "use customer discount".'),
-      saveAll),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, saveAll, updateActive)),
     h('div', { class: 'toolbar' }, searchBox, agentFilter, h('span', { class: 'badge badge-muted' }, t('{n} users', { n: rows.length }))),
     rows.length > 0 && h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', {}, t('Set for all listed users'))),

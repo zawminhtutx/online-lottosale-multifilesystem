@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Threading;
 using OnlineLotto.Wpf.Services;
 using OnlineLotto.Wpf.Views;
@@ -9,6 +11,11 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Force DirectWrite (Ideal) for every FrameworkElement so Myanmar Text font
+        // renders correctly via complex-script shaping on all Windows versions.
+        TextOptions.TextFormattingModeProperty.OverrideMetadata(
+            typeof(FrameworkElement),
+            new FrameworkPropertyMetadata(TextFormattingMode.Ideal));
         base.OnStartup(e);
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         Sounds.Enable();

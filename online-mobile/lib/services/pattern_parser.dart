@@ -319,7 +319,6 @@ ParsedPattern parseEntry(String raw, int digits) {
   if (m != null) {
     final base = m[1]!;
     if (base.length != digits) return ParsedPattern(error: 'ဂဏန်း $digits လုံး ဖြစ်ရမည်');
-    if (hasRepeatDigits(base)) return const ParsedPattern(error: 'ထပ်ဂဏန်း ပါလို့ အခွေ ရိုက်မရပါ');
     final numbers = uniquePermutations(base);
     final grouptype = numbers.length > 1 ? (digits == 3 ? 31001 : 30001) : null;
     return ParsedPattern(numbers: numbers, grouptype: grouptype);

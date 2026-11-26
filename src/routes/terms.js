@@ -652,7 +652,10 @@ router.get('/:id/exposure', requireRole(...UPLINE_ROLES), async (req, res) => {
     await all(
       db,
       `SELECT ti.bet_type_id, ti.number,
-              SUM(ti.units) AS units,
+              SUM(ti.units) - COALESCE((
+                SELECT SUM(p.units) FROM term_purchases p
+                WHERE p.term_id = ti.term_id AND p.bet_type_id = ti.bet_type_id AND p.number = ti.number
+              ), 0) AS units,
               SUM(ti.amount) AS amount,
               SUM(ti.units * ? * ti.multiplier) AS potential_payout
        FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { all, db, likeContains, one } from '../db.js';
+import { all, db, likeContains, one, withTransaction } from '../db.js';
 import { PUBLIC_USER_COLUMNS, ROLES, UPLINE_ROLES, USER_LIST_COLUMNS, canAccess, isAbove, loadAccessibleUser, loadViewableUser, readScope, requireRole, userScope } from '../auth.js';
 import { badRequest, forbidden } from '../errors.js';
 import { assertPrizeSetUsable } from './prizes.js';
@@ -101,6 +101,63 @@ router.put('/commissions', requireRole(...UPLINE_ROLES), async (req, res) => {
     );
   }
   res.json({ updated: rows.length });
+});
+
+// Apply the current commission % to all active tickets in open terms for every account in scope.
+// Updates ticket_items.discount (only for lines where the prize set defers to user discount, i.e.
+// prize_rates.discount < 0) then recalculates each ticket's discount_amount / net_amount.
+// Wallet balances are NOT adjusted — this is a reporting / ledger correction only.
+router.post('/commissions/apply-active', requireRole(...UPLINE_ROLES), async (req, res) => {
+  const scope = commissionScope(req.user);
+  const users = await all(db, `SELECT u.id FROM users u WHERE ${scope.sql}`, scope.args);
+  const ids = users.map((u) => u.id);
+  if (!ids.length) { res.json({ tickets: 0 }); return; }
+  const idJson = JSON.stringify(ids);
+
+  await withTransaction(async (tx) => {
+    // Re-apply user discount % on lines where the prize set uses customer discount (discount < 0).
+    await tx.execute({
+      sql: `UPDATE ticket_items
+            SET discount = COALESCE(
+              (SELECT ud.discount FROM user_discounts ud
+               JOIN tickets t ON t.id = ticket_items.ticket_id
+               WHERE ud.user_id = t.user_id AND ud.bet_type_id = ticket_items.bet_type_id),
+              0)
+            WHERE ticket_id IN (
+              SELECT t.id FROM tickets t JOIN terms tm ON tm.id = t.term_id
+              WHERE tm.status = 'open' AND t.status = 'active'
+                AND t.user_id IN (SELECT value FROM json_each(?))
+            )`,
+      args: [idJson],
+    });
+    // Recalculate ticket discount_amount and net_amount from the updated item discounts.
+    await tx.execute({
+      sql: `UPDATE tickets
+            SET discount_amount = (
+              SELECT COALESCE(SUM(CAST(ROUND(ti.amount * ti.discount / 100.0) AS INTEGER)), 0)
+              FROM ticket_items ti WHERE ti.ticket_id = tickets.id
+            ),
+            net_amount = gross_amount - (
+              SELECT COALESCE(SUM(CAST(ROUND(ti.amount * ti.discount / 100.0) AS INTEGER)), 0)
+              FROM ticket_items ti WHERE ti.ticket_id = tickets.id
+            )
+            WHERE id IN (
+              SELECT t.id FROM tickets t JOIN terms tm ON tm.id = t.term_id
+              WHERE tm.status = 'open' AND t.status = 'active'
+                AND t.user_id IN (SELECT value FROM json_each(?))
+            )`,
+      args: [idJson],
+    });
+  });
+
+  const row = await one(
+    db,
+    `SELECT COUNT(*) AS count FROM tickets t JOIN terms tm ON tm.id = t.term_id
+     WHERE tm.status = 'open' AND t.status = 'active'
+       AND t.user_id IN (SELECT value FROM json_each(?))`,
+    [idJson]
+  );
+  res.json({ tickets: row?.count ?? 0 });
 });
 
 const emailField = z.string().trim().max(120).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Email is not valid');

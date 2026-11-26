@@ -245,11 +245,6 @@ class _PatternKeypadSheetState extends State<PatternKeypadSheet> {
   void _appendR() {
     SoundService.instance.keyPress();
     // Lone R: the reverse of the last plain number (see lastPlain) — jump to Unit for its amount.
-    final digitsOnly = number.replaceAll(RegExp(r'\D'), '');
-    if (digitsOnly.isNotEmpty && hasRepeatDigits(digitsOnly)) {
-      setState(() => error = 'ထပ်ဂဏန်း ပါလို့ အခွေ ရိုက်မရပါ');
-      return;
-    }
     if (number.isEmpty) {
       final reverses = _reversesOfLast();
       setState(() {
@@ -1027,7 +1022,9 @@ class _PatternKeypadSheetState extends State<PatternKeypadSheet> {
               // အခွေ / ပြည့်ဂဏန်း — see _openWheelDialog/_addAsPlain's own comments. ပြည့်ဂဏန်း also
               // carries the 3-second hold-to-submit-the-whole-sale shortcut (see _addThenSubmit).
               Row(children: [
-                BigKey(color: _kViolet, text: 'အခွေ', textColor: Colors.white, onTap: _openWheelDialog, height: bigH, fontSize: bigFont),
+                is3d
+                    ? BigKey(color: _kViolet, text: 'ထွိုင်', textColor: Colors.white, onTap: () => _selectPattern('T'), height: bigH, fontSize: bigFont)
+                    : BigKey(color: _kViolet, text: 'အခွေ', textColor: Colors.white, onTap: _openWheelDialog, height: bigH, fontSize: bigFont),
                 BigKey(
                   color: _kTeal,
                   text: 'ပြည့်ဂဏန်း',

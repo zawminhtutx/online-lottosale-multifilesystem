@@ -272,7 +272,7 @@ public partial class SaleViewModel : ObservableObject
 
     public string? RestReverseOfLast()
     {
-        var last = CartRows.FirstOrDefault(r => !r.IsChild && r.NumberList.Count == 1);
+        var last = CartRows.LastOrDefault(r => !r.IsChild && r.NumberList.Count == 1);
         return last is null ? null : last.NumberList[0] + "RR";
     }
 

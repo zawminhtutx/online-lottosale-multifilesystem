@@ -33,6 +33,7 @@ class _CommissionsScreenState extends State<CommissionsScreen> {
   final _dirty = <int>{};
   final _busy = <int>{};
   bool _savingAll = false;
+  bool _applyingActive = false;
 
   @override
   void initState() {
@@ -141,6 +142,31 @@ class _CommissionsScreenState extends State<CommissionsScreen> {
   }
 
   // One % per bet type for every listed user (blank = leave that bet type alone), then save.
+  Future<void> _applyActive() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Update All Active'),
+        content: const Text('ရောင်းပြီးသား open အပါတ်စဥ်တွေထဲမှာ ကော်မရှင် အသစ်ဖြင့် အပ်ဒိတ်လုပ်မှာပါ။\nဆက်လုပ်မှာလား?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('အပ်ဒိတ်မည်')),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    setState(() => _applyingActive = true);
+    try {
+      final r = await Api.instance.post('/users/commissions/apply-active') as Map;
+      if (!mounted) return;
+      snack(context, 'Active အပါတ်စဥ် ${r['tickets']} ကောင်တာ ကော်မရှင် အပ်ဒိတ်ပြီးပါပြီ');
+    } catch (e) {
+      if (mounted) errorSnack(context, e);
+    } finally {
+      if (mounted) setState(() => _applyingActive = false);
+    }
+  }
+
   Future<void> _setAll() async {
     final listed = _listed;
     if (listed.isEmpty) return;
@@ -192,6 +218,13 @@ class _CommissionsScreenState extends State<CommissionsScreen> {
         title: const Text('ကော်မရှင်'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(
+            icon: _applyingActive
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.sync),
+            tooltip: 'Update All Active',
+            onPressed: users == null || _applyingActive ? null : _applyActive,
+          ),
           IconButton(icon: const Icon(Icons.done_all), tooltip: 'အားလုံး သတ်မှတ်', onPressed: users == null ? null : _setAll),
         ],
       ),

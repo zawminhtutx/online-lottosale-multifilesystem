@@ -2,7 +2,7 @@
 ; Build from the repository root after `dotnet publish` creates installer\publish.
 
 #define AppName "Online Lotto Admin"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define AppPublisher "Online Lotto"
 #define AppExeName "OnlineLottoAdmin.exe"
 

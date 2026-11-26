@@ -57,7 +57,7 @@
         <Setter Property="Foreground" Value="{StaticResource Fg}"/>
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource BaseSize}"/>
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
     </Style>
 
