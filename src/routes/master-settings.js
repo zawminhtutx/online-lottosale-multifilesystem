@@ -18,6 +18,8 @@ const schema = z.object({
   smtp_user: z.string().trim().max(200).optional(),
   smtp_pass: z.string().max(200).optional(),
   smtp_from: z.string().trim().max(200).optional(),
+  email_auto_send: z.boolean().optional(),
+  telegram_auto_send: z.boolean().optional(),
 });
 
 function key(userId) { return `master_settings_${userId}`; }

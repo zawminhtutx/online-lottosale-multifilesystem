@@ -71,8 +71,9 @@ export async function mailClosedLedgers(client = db) {
   let sent = 0;
   for (const term of due) {
     if (Number.isNaN(Date.parse(term.close_at)) || Date.parse(term.close_at) > now) continue;
-    const people = await recipients(client, term.master_id);
     const masterSmtp = await getMasterSettings(term.master_id);
+    if (masterSmtp.email_auto_send !== true) continue;
+    const people = await recipients(client, term.master_id);
     const tx = transport(masterSmtp);
     if (!tx) continue;
     const smtpFrom = masterSmtp.smtp_from || config.smtp.from;

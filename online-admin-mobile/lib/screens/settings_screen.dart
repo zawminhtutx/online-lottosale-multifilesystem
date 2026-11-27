@@ -23,6 +23,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _walletDisplay = 'upline';
   bool _allowNameEdit = false;
 
+  // Auto-send toggles
+  bool _emailAutoSend = false;
+  bool _telegramAutoSend = false;
+
   // SMTP settings
   final _smtpHost = TextEditingController();
   final _smtpPort = TextEditingController();
@@ -58,6 +62,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _allowPrizeAssign     = d['allow_prize_assign'] == true;
           _walletDisplay        = d['user_wallet_display'] == 'master' ? 'master' : 'upline';
           _allowNameEdit        = d['allow_name_edit'] == true;
+          _emailAutoSend    = d['email_auto_send'] == true;
+          _telegramAutoSend = d['telegram_auto_send'] == true;
           _smtpHost.text = d['smtp_host'] ?? '';
           _smtpPort.text = d['smtp_port'] != null ? '${d['smtp_port']}' : '';
           _smtpUser.text = d['smtp_user'] ?? '';
@@ -187,6 +193,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     subtitle: const Text('User တွေ ကိုယ်ပိုင် ဆိုင်အမည် ပြင်နိုင်မည်'),
                     value: _allowNameEdit,
                     onChanged: _busy ? null : (v) => _save({'allow_name_edit': v}),
+                  ),
+
+                  // Auto-send toggles
+                  _section('Ledger Auto-Send'),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.email_outlined),
+                    title: const Text('Email Auto-Send'),
+                    subtitle: const Text('အပါတ်စဉ်ပိတ်ချိန်တွင် Email ပို့မည်'),
+                    value: _emailAutoSend,
+                    onChanged: _busy ? null : (v) {
+                      setState(() => _emailAutoSend = v);
+                      _save({'email_auto_send': v});
+                    },
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.send_outlined, color: Colors.blue),
+                    title: const Text('Telegram Auto-Send'),
+                    subtitle: const Text('အပါတ်စဉ်ပိတ်ချိန်တွင် Telegram ပို့မည်'),
+                    value: _telegramAutoSend,
+                    onChanged: _busy ? null : (v) {
+                      setState(() => _telegramAutoSend = v);
+                      _save({'telegram_auto_send': v});
+                    },
                   ),
 
                   // Email SMTP settings

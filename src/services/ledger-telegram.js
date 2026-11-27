@@ -1,5 +1,6 @@
 import { all, db } from '../db.js';
 import { config } from '../config.js';
+import { getMasterSettings } from '../routes/master-settings.js';
 
 // After a master's term reaches its close time, send the 00-99 and 000-999 ledger once to the
 // Telegram chat IDs entered by that master (integers, possibly negative for groups).
@@ -103,6 +104,8 @@ export async function telegramClosedLedgers(client = db) {
   let sent = 0;
   for (const term of due) {
     if (Number.isNaN(Date.parse(term.close_at)) || Date.parse(term.close_at) > now) continue;
+    const masterSettings = await getMasterSettings(term.master_id);
+    if (masterSettings.telegram_auto_send !== true) continue;
     const chatIds = await telegramChatIds(client, term.master_id);
     if (chatIds.length === 0) continue;
     const twoDigit = await numberLines(client, term.id, 0, 2);
