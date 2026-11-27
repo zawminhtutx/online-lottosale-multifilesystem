@@ -5,8 +5,8 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../widgets/common.dart';
 
-// The master's own recipient list.  The server sends close-time ledgers only to these addresses;
-// agent/user profile email addresses are deliberately not used.
+// The master's own recipient list.  Accepts email addresses and Telegram chat IDs (integers).
+// The server sends close-time ledgers to email addresses via SMTP and to chat IDs via Telegram Bot.
 class LedgerEmailScreen extends StatefulWidget {
   const LedgerEmailScreen({super.key});
 
@@ -14,47 +14,63 @@ class LedgerEmailScreen extends StatefulWidget {
   State<LedgerEmailScreen> createState() => _LedgerEmailScreenState();
 }
 
+enum _RecipientType { email, telegram }
+
+class _Recipient {
+  final String value;
+  final _RecipientType type;
+  const _Recipient(this.value, this.type);
+}
+
+bool _isEmail(String v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v);
+bool _isChatId(String v) => RegExp(r'^-?\d+$').hasMatch(v);
+
+_Recipient? _parse(String raw) {
+  final v = raw.trim().toLowerCase();
+  if (_isEmail(v)) return _Recipient(v, _RecipientType.email);
+  final vRaw = raw.trim();
+  if (_isChatId(vRaw)) return _Recipient(vRaw, _RecipientType.telegram);
+  return null;
+}
+
 class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
-  final _email = TextEditingController();
-  final _emails = <String>[];
+  final _input = TextEditingController();
+  final _recipients = <_Recipient>[];
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     final raw = '${context.read<Session>().user?['ledger_recipients'] ?? ''}';
-    _emails.addAll(
-      raw
-          .split(RegExp(r'[,;\r\n]+'))
-          .map((value) => value.trim().toLowerCase())
-          .where((value) => value.isNotEmpty)
-          .toSet(),
-    );
+    for (final part in raw.split(RegExp(r'[,;\r\n]+'))) {
+      final r = _parse(part);
+      if (r != null && !_recipients.any((x) => x.value == r.value)) {
+        _recipients.add(r);
+      }
+    }
   }
 
   @override
   void dispose() {
-    _email.dispose();
+    _input.dispose();
     super.dispose();
   }
 
-  bool _valid(String email) =>
-      RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email);
-
   void _add() {
-    final email = _email.text.trim().toLowerCase();
-    if (!_valid(email)) {
-      return errorSnack(context, 'Email address ပုံစံမမှန်ပါ');
+    final raw = _input.text.trim();
+    final r = _parse(raw);
+    if (r == null) {
+      return errorSnack(context, 'Email address (သို့) Telegram Chat ID (ဂဏန်း) ထည့်ပါ');
     }
-    if (_emails.contains(email)) {
-      return errorSnack(context, 'ဤ email ကို စာရင်းထဲထည့်ပြီးဖြစ်သည်');
+    if (_recipients.any((x) => x.value == r.value)) {
+      return errorSnack(context, 'ဤ recipient ကို စာရင်းထဲထည့်ပြီးဖြစ်သည်');
     }
-    if (_emails.length >= 30) {
-      return errorSnack(context, 'Email 30 ခုအထိသာ ထည့်နိုင်သည်');
+    if (_recipients.length >= 30) {
+      return errorSnack(context, 'Recipient 30 ခုအထိသာ ထည့်နိုင်သည်');
     }
     setState(() {
-      _emails.add(email);
-      _email.clear();
+      _recipients.add(r);
+      _input.clear();
     });
   }
 
@@ -64,11 +80,11 @@ class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
     try {
       final saved =
           await Api.instance.patch('/users/${session.id}', {
-                'ledger_recipients': _emails.join('\n'),
+                'ledger_recipients': _recipients.map((r) => r.value).join('\n'),
               })
               as Map;
       session.setUser(Map<String, dynamic>.from(saved));
-      if (mounted) snack(context, 'Ledger email list ကို သိမ်းပြီးပါပြီ');
+      if (mounted) snack(context, 'Ledger recipient list ကို သိမ်းပြီးပါပြီ');
     } catch (e) {
       if (mounted) errorSnack(context, e);
     } finally {
@@ -78,7 +94,7 @@ class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ledger Email')),
+    appBar: AppBar(title: const Text('Ledger Recipients')),
     body: ContentWidth(
       maxWidth: 680,
       child: ListView(
@@ -87,7 +103,9 @@ class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
           SectionCard(
             children: [
               Text(
-                'အပါတ်စဉ်ပိတ်ချိန်တွင် လယ်ဂျာပို့မည့် email များကို စီမံပါ။ User/Agent account email များသို့ အလိုအလျောက် မပို့ပါ။',
+                'အပါတ်စဉ်ပိတ်ချိန်တွင် လယ်ဂျာပို့မည့် recipient များကို စီမံပါ။\n'
+                '• Email address — SMTP မှတဆင့် ပို့မည်\n'
+                '• Telegram Chat ID (ဂဏန်း) — Telegram Bot မှတဆင့် ပို့မည်',
                 style: TextStyle(color: Colors.grey[700]),
               ),
               const SizedBox(height: 14),
@@ -95,12 +113,13 @@ class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
                 children: [
                   Expanded(
                     child: TextField(
-                      controller: _email,
+                      controller: _input,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _add(),
                       decoration: const InputDecoration(
-                        labelText: 'Email address',
+                        labelText: 'Email address သို့မဟုတ် Telegram Chat ID',
+                        hintText: 'example@mail.com  သို့မဟုတ်  -5415004063',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -115,25 +134,41 @@ class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-              if (_emails.isEmpty)
+              if (_recipients.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: Text('Email မထည့်ရသေးပါ')),
+                  child: Center(child: Text('Recipient မထည့်ရသေးပါ')),
                 )
               else
-                ..._emails.map(
-                  (email) => Card(
+                ..._recipients.map(
+                  (r) => Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
-                      leading: const Icon(Icons.email_outlined),
-                      title: Text(email),
+                      leading: Icon(
+                        r.type == _RecipientType.email
+                            ? Icons.email_outlined
+                            : Icons.send_outlined,
+                        color: r.type == _RecipientType.telegram
+                            ? Colors.blue
+                            : null,
+                      ),
+                      title: Text(r.value),
+                      subtitle: Text(
+                        r.type == _RecipientType.email ? 'Email' : 'Telegram',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: r.type == _RecipientType.telegram
+                              ? Colors.blue
+                              : Colors.grey,
+                        ),
+                      ),
                       trailing: IconButton(
                         tooltip: 'Remove',
                         icon: const Icon(
                           Icons.remove_circle_outline,
                           color: Colors.red,
                         ),
-                        onPressed: () => setState(() => _emails.remove(email)),
+                        onPressed: () => setState(() => _recipients.remove(r)),
                       ),
                     ),
                   ),
