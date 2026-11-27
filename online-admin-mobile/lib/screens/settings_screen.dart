@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api.dart';
 import '../widgets/common.dart';
+import 'ledger_email_screen.dart';
 import 'printer_settings_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -16,15 +17,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _error;
   bool _busy = false;
 
+  // General settings
   bool _allowAgentCommission = false;
   bool _allowPrizeAssign = false;
-  String _walletDisplay = 'upline'; // 'upline' | 'master'
+  String _walletDisplay = 'upline';
   bool _allowNameEdit = false;
+
+  // SMTP settings
+  final _smtpHost = TextEditingController();
+  final _smtpPort = TextEditingController();
+  final _smtpUser = TextEditingController();
+  final _smtpPass = TextEditingController();
+  final _smtpFrom = TextEditingController();
+  bool _smtpPassVisible = false;
+  bool _smtpSaving = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _smtpHost.dispose();
+    _smtpPort.dispose();
+    _smtpUser.dispose();
+    _smtpPass.dispose();
+    _smtpFrom.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -34,14 +55,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         setState(() {
           _allowAgentCommission = d['allow_agent_commission'] == true;
-          _allowPrizeAssign = d['allow_prize_assign'] == true;
-          _walletDisplay = d['user_wallet_display'] == 'master' ? 'master' : 'upline';
-          _allowNameEdit = d['allow_name_edit'] == true;
+          _allowPrizeAssign     = d['allow_prize_assign'] == true;
+          _walletDisplay        = d['user_wallet_display'] == 'master' ? 'master' : 'upline';
+          _allowNameEdit        = d['allow_name_edit'] == true;
+          _smtpHost.text = d['smtp_host'] ?? '';
+          _smtpPort.text = d['smtp_port'] != null ? '${d['smtp_port']}' : '';
+          _smtpUser.text = d['smtp_user'] ?? '';
+          _smtpPass.text = d['smtp_pass'] ?? '';
+          _smtpFrom.text = d['smtp_from'] ?? '';
           _loading = false;
         });
       }
     } catch (e) {
-      if (mounted) { setState(() { _error = '$e'; _loading = false; }); }
+      if (mounted) setState(() { _error = '$e'; _loading = false; });
     }
   }
 
@@ -53,15 +79,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         setState(() {
           _allowAgentCommission = d['allow_agent_commission'] == true;
-          _allowPrizeAssign = d['allow_prize_assign'] == true;
-          _walletDisplay = d['user_wallet_display'] == 'master' ? 'master' : 'upline';
-          _allowNameEdit = d['allow_name_edit'] == true;
+          _allowPrizeAssign     = d['allow_prize_assign'] == true;
+          _walletDisplay        = d['user_wallet_display'] == 'master' ? 'master' : 'upline';
+          _allowNameEdit        = d['allow_name_edit'] == true;
         });
       }
     } catch (e) {
-      if (mounted) { errorSnack(context, e); }
+      if (mounted) errorSnack(context, e);
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _saveSmtp() async {
+    if (_smtpSaving) return;
+    setState(() => _smtpSaving = true);
+    try {
+      final portRaw = _smtpPort.text.trim();
+      final port = portRaw.isEmpty ? null : int.tryParse(portRaw);
+      if (portRaw.isNotEmpty && port == null) {
+        errorSnack(context, 'Port သည် ဂဏန်းဖြစ်ရမည်');
+        return;
+      }
+      await Api.instance.put('/master-settings', {
+        'smtp_host': _smtpHost.text.trim(),
+        'smtp_port': port,
+        'smtp_user': _smtpUser.text.trim(),
+        'smtp_pass': _smtpPass.text,
+        'smtp_from': _smtpFrom.text.trim(),
+      });
+      if (mounted) snack(context, 'Email (SMTP) ဆက်တင် သိမ်းပြီးပါပြီ');
+    } catch (e) {
+      if (mounted) errorSnack(context, e);
+    }
+    if (mounted) setState(() => _smtpSaving = false);
   }
 
   @override
@@ -80,7 +130,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: const Text('Printer Settings'),
                     subtitle: const Text('Bluetooth printer ချိတ်ဆက်ရန်'),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrinterSettingsScreen())),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()),
+                    ),
                   ),
 
                   // Agent permissions
@@ -104,13 +156,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _section('ထိုးသားများ ဆက်တင်'),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: Text('Wallet ဘယ်သူ့ကို ပြမည်', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey[600])),
+                    child: Text(
+                      'Wallet ဘယ်သူ့ကို ပြမည်',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey[600]),
+                    ),
                   ),
                   RadioGroup<String>(
                     groupValue: _walletDisplay,
-                    onChanged: (v) { if (!_busy && v != null) { _save({'user_wallet_display': v}); } },
-                    child: Column(
-                      children: const [
+                    onChanged: (v) {
+                      if (!_busy && v != null) _save({'user_wallet_display': v});
+                    },
+                    child: const Column(
+                      children: [
                         RadioListTile<String>(
                           title: Text('မိမိ Upline Wallet (ပုံမှန်)'),
                           subtitle: Text('User→Agent, Agent→Master wallet မြင်ရမည်'),
@@ -132,13 +189,122 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: _busy ? null : (v) => _save({'allow_name_edit': v}),
                   ),
 
+                  // Email SMTP settings
+                  _section('Email (SMTP) ဆက်တင်'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'လယ်ဂျာ auto-send အတွက် SMTP mail server ဆက်တင်များ',
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _smtpHost,
+                          decoration: const InputDecoration(
+                            labelText: 'SMTP Host',
+                            hintText: 'smtp.gmail.com',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _smtpPort,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Port',
+                            hintText: '587',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _smtpUser,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'SMTP User (Gmail address)',
+                            hintText: 'yourname@gmail.com',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _smtpPass,
+                          obscureText: !_smtpPassVisible,
+                          decoration: InputDecoration(
+                            labelText: 'SMTP Password / App Password',
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                            suffixIcon: IconButton(
+                              icon: Icon(_smtpPassVisible
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined),
+                              onPressed: () =>
+                                  setState(() => _smtpPassVisible = !_smtpPassVisible),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _smtpFrom,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'From Address (smtp_from)',
+                            hintText: 'yourname@gmail.com',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          onPressed: _smtpSaving ? null : _saveSmtp,
+                          icon: _smtpSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.save),
+                          label: const Text('SMTP ဆက်တင် သိမ်းမည်'),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Ledger recipients
+                  _section('Ledger ပို့ပါမည့်သူများ'),
+                  ListTile(
+                    leading: const Icon(Icons.forward_to_inbox_outlined),
+                    title: const Text('Ledger Recipients စီမံရန်'),
+                    subtitle: const Text('Email address နှင့် Telegram Chat ID ထည့်ရန်'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LedgerEmailScreen()),
+                    ),
+                  ),
+
                   if (_busy) const LinearProgressIndicator(),
+                  const SizedBox(height: 24),
                 ]),
     );
   }
 
   Widget _section(String title) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-        child: Text(title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.grey[600], letterSpacing: .5)),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: Colors.grey[600],
+            letterSpacing: .5,
+          ),
+        ),
       );
 }

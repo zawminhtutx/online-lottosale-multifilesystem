@@ -13,6 +13,11 @@ const schema = z.object({
   allow_prize_assign: z.boolean().optional(),
   user_wallet_display: z.enum(['upline', 'master']).optional(),
   allow_name_edit: z.boolean().optional(),
+  smtp_host: z.string().trim().max(200).optional(),
+  smtp_port: z.number().int().min(1).max(65535).optional(),
+  smtp_user: z.string().trim().max(200).optional(),
+  smtp_pass: z.string().max(200).optional(),
+  smtp_from: z.string().trim().max(200).optional(),
 });
 
 function key(userId) { return `master_settings_${userId}`; }

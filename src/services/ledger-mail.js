@@ -1,25 +1,32 @@
 import nodemailer from 'nodemailer';
 import { all, db } from '../db.js';
 import { config } from '../config.js';
+import { getMasterSettings } from '../routes/master-settings.js';
 
 // After a master's term reaches its close time, email the 00-99 and 000-999 ledger once to the
 // recipient addresses entered by that master.  Account email addresses are never recipients.
+// Per-master SMTP settings take priority; falls back to global .env SMTP config.
 
 let warned = false;
 
-function transport() {
-  if (!config.smtp.host || !config.smtp.from) {
+function transport(masterSmtp = {}) {
+  const host = masterSmtp.smtp_host || config.smtp.host;
+  const from = masterSmtp.smtp_from || config.smtp.from;
+  if (!host || !from) {
     if (!warned) {
-      console.warn('ledger mail: set SMTP_HOST and SMTP_FROM to send close-time ledgers');
+      console.warn('ledger mail: set SMTP_HOST and SMTP_FROM (or per-master smtp settings) to send close-time ledgers');
       warned = true;
     }
     return null;
   }
+  const port = Number(masterSmtp.smtp_port || config.smtp.port || 587);
+  const user = masterSmtp.smtp_user || config.smtp.user;
+  const pass = masterSmtp.smtp_pass || config.smtp.pass;
   return nodemailer.createTransport({
-    host: config.smtp.host,
-    port: config.smtp.port,
-    secure: config.smtp.port === 465,
-    auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
+    host,
+    port,
+    secure: port === 465,
+    auth: user ? { user, pass } : undefined,
   });
 }
 
@@ -51,8 +58,6 @@ async function recipients(client, masterId) {
 }
 
 export async function mailClosedLedgers(client = db) {
-  const tx = transport();
-  if (!tx) return 0;
   const due = await all(
     client,
     `SELECT t.id, t.description, t.close_at, f.name AS folder_name, f.master_id
@@ -67,6 +72,10 @@ export async function mailClosedLedgers(client = db) {
   for (const term of due) {
     if (Number.isNaN(Date.parse(term.close_at)) || Date.parse(term.close_at) > now) continue;
     const people = await recipients(client, term.master_id);
+    const masterSmtp = await getMasterSettings(term.master_id);
+    const tx = transport(masterSmtp);
+    if (!tx) continue;
+    const smtpFrom = masterSmtp.smtp_from || config.smtp.from;
     const body = [
       `ဖိုင်: ${term.folder_name}`,
       `အပါတ်စဉ်: ${term.description}`,
@@ -80,7 +89,7 @@ export async function mailClosedLedgers(client = db) {
     try {
       for (const person of people) {
         await tx.sendMail({
-          from: config.smtp.from,
+          from: smtpFrom,
           to: person.email,
           subject: `Ledger ${term.description} (00-99, 000-999)`,
           text: body,
