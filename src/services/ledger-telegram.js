@@ -10,7 +10,9 @@ function isChatId(value) {
   return /^-?\d+$/.test(value.trim());
 }
 
-async function sendTelegram(chatId, text) {
+const TELEGRAM_MAX = 4000;
+
+async function sendTelegramRaw(chatId, text) {
   const token = config.telegram.botToken;
   const url = `https://api.telegram.org/bot${token}/sendMessage`;
   const res = await fetch(url, {
@@ -21,6 +23,30 @@ async function sendTelegram(chatId, text) {
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`Telegram API ${res.status}: ${body}`);
+  }
+}
+
+// Split long text into chunks ≤ TELEGRAM_MAX chars, breaking on newlines.
+function chunkText(text) {
+  const chunks = [];
+  const lines = text.split('\n');
+  let current = '';
+  for (const line of lines) {
+    const next = current ? `${current}\n${line}` : line;
+    if (next.length > TELEGRAM_MAX) {
+      if (current) chunks.push(current);
+      current = line.length > TELEGRAM_MAX ? line.slice(0, TELEGRAM_MAX) : line;
+    } else {
+      current = next;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+async function sendTelegram(chatId, text) {
+  for (const chunk of chunkText(text)) {
+    await sendTelegramRaw(chatId, chunk);
   }
 }
 
@@ -77,18 +103,14 @@ export async function telegramClosedLedgers(client = db) {
     if (chatIds.length === 0) continue;
     const twoDigit = await numberLines(client, term.id, 0, 2);
     const threeDigit = await numberLines(client, term.id, 1, 3);
-    const body = [
-      `<b>ဖိုင်: ${term.folder_name}</b>`,
-      `အပါတ်စဉ်: ${term.description}`,
-      '',
-      '<b>00-99</b>',
-      `<pre>${twoDigit}</pre>`,
-      '<b>000-999</b>',
-      `<pre>${threeDigit}</pre>`,
-    ].join('\n');
+    const header = `<b>ဖိုင်: ${term.folder_name}</b>\nအပါတ်စဉ်: ${term.description}`;
+    const msg2d = `<b>00-99</b>\n<pre>${twoDigit}</pre>`;
+    const msg3d = `<b>000-999</b>\n<pre>${threeDigit}</pre>`;
     try {
       for (const chatId of chatIds) {
-        await sendTelegram(chatId, body);
+        await sendTelegram(chatId, header);
+        await sendTelegram(chatId, msg2d);
+        await sendTelegram(chatId, msg3d);
       }
       await client.execute({
         sql: `UPDATE terms SET ledger_telegram_at = datetime('now') WHERE id = ? AND ledger_telegram_at IS NULL`,
