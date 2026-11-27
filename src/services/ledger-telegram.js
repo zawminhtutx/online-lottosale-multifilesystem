@@ -53,18 +53,22 @@ async function sendTelegram(chatId, text) {
 async function numberLines(client, termId, betTypeId, digits) {
   const rows = await all(
     client,
-    `SELECT ti.number, SUM(ti.units) AS units
-     FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
-     WHERE ti.term_id = ? AND ti.bet_type_id = ? AND t.status <> 'cancelled'
-     GROUP BY ti.number`,
+    `SELECT number, units FROM v_number_totals WHERE term_id = ? AND bet_type_id = ?`,
     [termId, betTypeId]
   );
   const units = new Map(rows.map((r) => [String(r.number).padStart(digits, '0'), Number(r.units) || 0]));
-  const lines = [];
   const max = 10 ** digits;
+  const nums = [];
   for (let i = 0; i < max; i += 1) {
     const num = String(i).padStart(digits, '0');
-    lines.push(`${num}  ${units.get(num) ?? 0}`);
+    nums.push({ num, u: units.get(num) ?? 0 });
+  }
+  // Two-column format: "00  100 | 01  120"
+  const lines = [];
+  for (let i = 0; i < nums.length; i += 2) {
+    const left  = `${nums[i].num}  ${String(nums[i].u).padStart(5)}`;
+    const right = nums[i + 1] ? ` | ${nums[i + 1].num}  ${String(nums[i + 1].u).padStart(5)}` : '';
+    lines.push(left + right);
   }
   return lines.join('\n');
 }
@@ -106,20 +110,23 @@ export async function telegramClosedLedgers(client = db) {
     const header = `<b>ဖိုင်: ${term.folder_name}</b>\nအပါတ်စဉ်: ${term.description}`;
     const msg2d = `<b>00-99</b>\n<pre>${twoDigit}</pre>`;
     const msg3d = `<b>000-999</b>\n<pre>${threeDigit}</pre>`;
-    try {
-      for (const chatId of chatIds) {
+    let ok = true;
+    for (const chatId of chatIds) {
+      try {
         await sendTelegram(chatId, header);
         await sendTelegram(chatId, msg2d);
         await sendTelegram(chatId, msg3d);
+      } catch (err) {
+        console.error(`ledger telegram term ${term.id} chat ${chatId}:`, err.message);
+        ok = false;
       }
-      await client.execute({
-        sql: `UPDATE terms SET ledger_telegram_at = datetime('now') WHERE id = ? AND ledger_telegram_at IS NULL`,
-        args: [term.id],
-      });
-      sent += 1;
-    } catch (err) {
-      console.error(`ledger telegram term ${term.id}:`, err.message);
     }
+    // Mark as attempted regardless — prevents infinite retry on persistent errors.
+    await client.execute({
+      sql: `UPDATE terms SET ledger_telegram_at = datetime('now') WHERE id = ? AND ledger_telegram_at IS NULL`,
+      args: [term.id],
+    });
+    if (ok) sent += 1;
   }
   return sent;
 }

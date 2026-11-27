@@ -86,23 +86,26 @@ export async function mailClosedLedgers(client = db) {
       '000-999',
       await numberLines(client, term.id, 1, 3),
     ].join('\n');
-    try {
-      for (const person of people) {
+    let ok = true;
+    for (const person of people) {
+      try {
         await tx.sendMail({
           from: smtpFrom,
           to: person.email,
           subject: `Ledger ${term.description} (00-99, 000-999)`,
           text: body,
         });
+      } catch (err) {
+        console.error(`ledger mail term ${term.id} to ${person.email}:`, err.message);
+        ok = false;
       }
-      await client.execute({
-        sql: `UPDATE terms SET ledger_mailed_at = datetime('now') WHERE id = ? AND ledger_mailed_at IS NULL`,
-        args: [term.id],
-      });
-      sent += 1;
-    } catch (err) {
-      console.error(`ledger mail term ${term.id}:`, err.message);
     }
+    // Mark as attempted regardless — prevents infinite retry on persistent errors.
+    await client.execute({
+      sql: `UPDATE terms SET ledger_mailed_at = datetime('now') WHERE id = ? AND ledger_mailed_at IS NULL`,
+      args: [term.id],
+    });
+    if (ok) sent += 1;
   }
   return sent;
 }
