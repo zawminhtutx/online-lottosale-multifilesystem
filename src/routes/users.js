@@ -164,10 +164,14 @@ const emailField = z.string().trim().max(120).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ledgerRecipientsField = z.string().trim().max(2000);
 const normaliseLedgerRecipients = (value) => {
   if (!value) return null;
-  const emails = [...new Set(value.split(/[;,\r\n]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))];
-  if (emails.length > 30) throw badRequest('You can enter at most 30 ledger email addresses');
-  for (const email of emails) if (!emailField.safeParse(email).success) throw badRequest(`Email is not valid: ${email}`);
-  return emails.join('\n') || null;
+  const items = [...new Set(value.split(/[;,\r\n]+/).map((v) => v.trim()).filter(Boolean))];
+  if (items.length > 30) throw badRequest('You can enter at most 30 ledger recipients');
+  for (const item of items) {
+    const isEmail = emailField.safeParse(item.toLowerCase()).success;
+    const isChatId = /^-?\d+$/.test(item);
+    if (!isEmail && !isChatId) throw badRequest(`Invalid recipient: ${item} (email address သို့မဟုတ် Telegram chat ID ဖြစ်ရမည်)`);
+  }
+  return items.join('\n') || null;
 };
 const createSchema = z.object({
   username: z.string().trim().min(3).max(30).regex(/^[a-zA-Z0-9_.]+$/),
