@@ -1,6 +1,7 @@
 import { all, db } from '../db.js';
 import { config } from '../config.js';
 import { getMasterSettings } from '../routes/master-settings.js';
+import { ledgerTimestamp, numberData, buildLedgerText } from './ledger-format.js';
 
 // After a master's term reaches its close time, send the 00-99 and 000-999 ledger once to the
 // Telegram chat IDs entered by that master (integers, possibly negative for groups).
@@ -45,33 +46,13 @@ function chunkText(text) {
   return chunks;
 }
 
-async function sendTelegram(chatId, text) {
-  for (const chunk of chunkText(text)) {
-    await sendTelegramRaw(chatId, chunk);
+// Wrap each chunk in <pre> and append a Page-N footer.
+async function sendLedger(chatId, text) {
+  const chunks = chunkText(text);
+  for (let i = 0; i < chunks.length; i++) {
+    const page = chunks.length > 1 ? `\n\nPage-${i + 1}` : `\n\nPage-1`;
+    await sendTelegramRaw(chatId, `<pre>${chunks[i]}${page}</pre>`);
   }
-}
-
-async function numberLines(client, termId, betTypeId, digits) {
-  const rows = await all(
-    client,
-    `SELECT number, units FROM v_number_totals WHERE term_id = ? AND bet_type_id = ?`,
-    [termId, betTypeId]
-  );
-  const units = new Map(rows.map((r) => [String(r.number).padStart(digits, '0'), Number(r.units) || 0]));
-  const max = 10 ** digits;
-  const nums = [];
-  for (let i = 0; i < max; i += 1) {
-    const num = String(i).padStart(digits, '0');
-    nums.push({ num, u: units.get(num) ?? 0 });
-  }
-  // Two-column format: "00  100 | 01  120"
-  const lines = [];
-  for (let i = 0; i < nums.length; i += 2) {
-    const left  = `${nums[i].num}  ${String(nums[i].u).padStart(5)}`;
-    const right = nums[i + 1] ? ` | ${nums[i + 1].num}  ${String(nums[i + 1].u).padStart(5)}` : '';
-    lines.push(left + right);
-  }
-  return lines.join('\n');
 }
 
 async function telegramChatIds(client, masterId) {
@@ -108,17 +89,18 @@ export async function telegramClosedLedgers(client = db) {
     if (masterSettings.telegram_auto_send !== true) continue;
     const chatIds = await telegramChatIds(client, term.master_id);
     if (chatIds.length === 0) continue;
-    const twoDigit = await numberLines(client, term.id, 0, 2);
-    const threeDigit = await numberLines(client, term.id, 1, 3);
-    const header = `<b>ဖိုင်: ${term.folder_name}</b>\nအပါတ်စဉ်: ${term.description}`;
-    const msg2d = `<b>00-99</b>\n<pre>${twoDigit}</pre>`;
-    const msg3d = `<b>000-999</b>\n<pre>${threeDigit}</pre>`;
+
+    const ts = ledgerTimestamp();
+    const { nums: nums2d, breakLimit: break2d } = await numberData(client, term.id, 0, 2);
+    const { nums: nums3d, breakLimit: break3d } = await numberData(client, term.id, 1, 3);
+    const text2d = buildLedgerText(nums2d, { description: term.description, breakLimit: break2d, timestamp: ts });
+    const text3d = buildLedgerText(nums3d, { description: term.description, breakLimit: break3d, timestamp: ts });
+
     let ok = true;
     for (const chatId of chatIds) {
       try {
-        await sendTelegram(chatId, header);
-        await sendTelegram(chatId, msg2d);
-        await sendTelegram(chatId, msg3d);
+        await sendLedger(chatId, text2d);
+        await sendLedger(chatId, text3d);
       } catch (err) {
         console.error(`ledger telegram term ${term.id} chat ${chatId}:`, err.message);
         ok = false;

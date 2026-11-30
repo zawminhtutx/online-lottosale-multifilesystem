@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import { all, db } from '../db.js';
 import { config } from '../config.js';
 import { getMasterSettings } from '../routes/master-settings.js';
+import { ledgerTimestamp, numberData, buildLedgerText } from './ledger-format.js';
 
 // After a master's term reaches its close time, email the 00-99 and 000-999 ledger once to the
 // recipient addresses entered by that master.  Account email addresses are never recipients.
@@ -28,25 +29,6 @@ function transport(masterSmtp = {}) {
     secure: port === 465,
     auth: user ? { user, pass } : undefined,
   });
-}
-
-async function numberLines(client, termId, betTypeId, digits) {
-  const rows = await all(
-    client,
-    `SELECT ti.number, SUM(ti.units) AS units
-     FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
-     WHERE ti.term_id = ? AND ti.bet_type_id = ? AND t.status <> 'cancelled'
-     GROUP BY ti.number`,
-    [termId, betTypeId]
-  );
-  const units = new Map(rows.map((r) => [String(r.number).padStart(digits, '0'), Number(r.units) || 0]));
-  const lines = [];
-  const max = 10 ** digits;
-  for (let i = 0; i < max; i += 1) {
-    const num = String(i).padStart(digits, '0');
-    lines.push(`${num}  ${units.get(num) ?? 0}`);
-  }
-  return lines.join('\n');
 }
 
 async function recipients(client, masterId) {
@@ -77,16 +59,14 @@ export async function mailClosedLedgers(client = db) {
     const tx = transport(masterSmtp);
     if (!tx) continue;
     const smtpFrom = masterSmtp.smtp_from || config.smtp.from;
-    const body = [
-      `ဖိုင်: ${term.folder_name}`,
-      `အပါတ်စဉ်: ${term.description}`,
-      '',
-      '00-99',
-      await numberLines(client, term.id, 0, 2),
-      '',
-      '000-999',
-      await numberLines(client, term.id, 1, 3),
-    ].join('\n');
+
+    const ts = ledgerTimestamp();
+    const { nums: nums2d, breakLimit: break2d } = await numberData(client, term.id, 0, 2);
+    const { nums: nums3d, breakLimit: break3d } = await numberData(client, term.id, 1, 3);
+    const text2d = buildLedgerText(nums2d, { description: term.description, breakLimit: break2d, timestamp: ts });
+    const text3d = buildLedgerText(nums3d, { description: term.description, breakLimit: break3d, timestamp: ts });
+    const body = `${text2d}\n\n${text3d}`;
+
     let ok = true;
     for (const person of people) {
       try {

@@ -342,6 +342,105 @@ const _pasteWords = <(String, String)>[
   ('ဘရိတ်', 'B'), ('အပါ', 'P'), ('ပါ', 'P'), ('စုံ', 'S'),
 ];
 
+// Pre-processes one line for compact formats not covered by the standard tokenizer.
+// All formats use lowercase 'r' as the reverse-unit separator so they don't conflict with
+// the existing uppercase-R header pattern (e.g. "300R100").
+// Returns non-null only on a definitive match; null means fall through to the standard logic.
+//
+// Supported formats (D = digits count, e.g. 2 for 2D or 3 for 3D):
+//   "num1[/num2/...]r unit"              — all numbers become XR at that unit
+//   "num1[/num2/...]-straight r reverse" — each number at straight; each reverse at reverse
+//   "num1-s1[r v1]/num2-s2[r v2]/..."   — each /−separated segment gets its own units
+List<PastedBet>? _parseLineCompact(String originalLine, int digits) {
+  const myanmarDigits = '၀၁၂၃၄၅၆၇၈၉';
+  final line = originalLine.trim().split('').map((c) {
+    final i = myanmarDigits.indexOf(c);
+    return i >= 0 ? '$i' : c;
+  }).join();
+
+  final numD = '\\d{$digits}';
+
+  // --- Multi-segment: each /−separated part is `D-number-straight[r reverse]` ---
+  // e.g. "496-500r200/232-100/434-400r100" (3D)
+  final segRe = RegExp('^($numD)-(\\d+)(?:r(\\d+))?\$');
+  final parts = line.split('/');
+  if (parts.every((s) => segRe.hasMatch(s.trim()))) {
+    final bets = <PastedBet>[];
+    for (final part in parts) {
+      final m = segRe.firstMatch(part.trim())!;
+      final num = m[1]!;
+      final straight = double.parse(m[2]!);
+      final revUnit = m[3] != null ? double.parse(m[3]!) : null;
+      if (straight > 0) bets.add((key: num, unit: straight));
+      if (revUnit != null && revUnit > 0) {
+        for (final p in uniquePermutations(num).where((p) => p != num)) {
+          bets.add((key: p, unit: revUnit));
+        }
+      }
+    }
+    return bets.isEmpty ? null : bets;
+  }
+
+  // --- All-R: "num1[/num2/...]r unit" → every number becomes XR ---
+  // e.g. "29/79/76/78r1500" (2D), "377/122r100" (3D, repeat digits still become R)
+  final allRRe = RegExp('^($numD(?:[/,]$numD)*)r(\\d+)\$');
+  final allRM = allRRe.firstMatch(line);
+  if (allRM != null) {
+    final nums = allRM[1]!.split(RegExp('[/,]'));
+    final unit = double.parse(allRM[2]!);
+    final bets = <PastedBet>[];
+    for (final n in nums) {
+      // Use XR for numbers with >1 permutation (even with repeat digits like 377);
+      // pure doubles (11, 22, ...) have only 1 permutation → keep as plain.
+      final key = uniquePermutations(n).length > 1 ? '${n}R' : n;
+      if (parseEntry(key, digits).ok) bets.add((key: key, unit: unit));
+    }
+    return bets.isEmpty ? null : bets;
+  }
+
+  // --- Straight/reverse: "num1[/num2/...]-straight r reverse" ---
+  // e.g. "18/29-2000r1000" (2D)
+  final strRevRe = RegExp('^($numD(?:[/,]$numD)*)-(\\d+)r(\\d+)\$');
+  final strRevM = strRevRe.firstMatch(line);
+  if (strRevM != null) {
+    final nums = strRevM[1]!.split(RegExp('[/,]'));
+    final straight = double.parse(strRevM[2]!);
+    final reverse = double.parse(strRevM[3]!);
+    final bets = <PastedBet>[];
+    for (final n in nums) {
+      if (straight > 0) bets.add((key: n, unit: straight));
+      for (final p in (uniquePermutations(n).where((p) => p != n).toList()..sort())) {
+        if (reverse > 0) bets.add((key: p, unit: reverse));
+      }
+    }
+    return bets.isEmpty ? null : bets;
+  }
+
+  // --- Mixed segments: some parts have "-unit", bare parts inherit the next unit forward ---
+  // e.g. "928-100/761/287-200" → 928@100, 761@200, 287@200
+  // A bare number segment (no "-") inherits the unit from the next "-unit" segment on the right.
+  final segMixedRe = RegExp('^($numD)(?:-(\\d+))?\$');
+  if (parts.every((s) => segMixedRe.hasMatch(s.trim()))) {
+    final nums = <String>[];
+    final rawUnits = <double?>[];
+    for (final part in parts) {
+      final m = segMixedRe.firstMatch(part.trim())!;
+      nums.add(m[1]!);
+      rawUnits.add(m[2] != null ? double.parse(m[2]!) : null);
+    }
+    // Scan right-to-left: propagate the next found unit back to bare segments.
+    final assigned = List<double?>.from(rawUnits);
+    for (var i = assigned.length - 2; i >= 0; i--) {
+      if (assigned[i] == null) assigned[i] = assigned[i + 1];
+    }
+    if (assigned.every((u) => u != null && u > 0)) {
+      return [for (var i = 0; i < nums.length; i++) (key: nums[i], unit: assigned[i]!)];
+    }
+  }
+
+  return null;
+}
+
 /// ကူး (paste): reads bets out of a message copied from Viber / Telegram / SMS.
 ///
 /// Full lines — numbers/patterns, then the unit last:
@@ -401,6 +500,38 @@ const _pasteWords = <(String, String)>[
   for (var i = 0; i < lines.length; i++) {
     final original = lines[i];
     var tokens = tokenLines[i];
+
+    // ကျန်R / ကျန် <unit>: remaining permutations of the last plain-number bet at a new unit.
+    // e.g. "914 600" then "ကျန်R 100" → adds 941,194,149,491,419 each at 100.
+    {
+      final kNorm = original.trim().split('').map((c) {
+        final j = myanmarDigits.indexOf(c);
+        return j >= 0 ? '$j' : c;
+      }).join();
+      final kM = RegExp(r'^ကျန်\s*[Rr]?\s*(\d+)$').firstMatch(kNorm);
+      if (kM != null) {
+        final kUnit = double.parse(kM[1]!);
+        String? lastPlainKey;
+        for (var j = bets.length - 1; j >= 0; j--) {
+          if (RegExp(r'^\d+$').hasMatch(bets[j].key)) { lastPlainKey = bets[j].key; break; }
+        }
+        if (lastPlainKey != null && kUnit > 0) {
+          for (final p in uniquePermutations(lastPlainKey).where((p) => p != lastPlainKey)) {
+            bets.add((key: p, unit: kUnit));
+          }
+        }
+        straight = reverse = null;
+        continue;
+      }
+    }
+
+    // Try compact formats (lowercase-r based, see _parseLineCompact).
+    final compact = _parseLineCompact(original, digits);
+    if (compact != null) {
+      bets.addAll(compact);
+      straight = reverse = null;
+      continue;
+    }
 
     // Headers: "R 3100" / "R. 53000" / "R300" / "r200", or "300R100" (in 3D only when bare
     // numbers follow, since "125R100" is also a full 3D line).
