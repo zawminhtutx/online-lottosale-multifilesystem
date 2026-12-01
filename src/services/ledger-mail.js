@@ -42,7 +42,7 @@ async function recipients(client, masterId) {
 export async function mailClosedLedgers(client = db) {
   const due = await all(
     client,
-    `SELECT t.id, t.description, t.close_at, f.name AS folder_name, f.master_id
+    `SELECT t.id, t.description, t.game, t.close_at, f.name AS folder_name, f.master_id
      FROM terms t JOIN term_folders f ON f.id = t.folder_id
      WHERE t.ledger_mailed_at IS NULL
        AND t.close_at IS NOT NULL
@@ -61,11 +61,16 @@ export async function mailClosedLedgers(client = db) {
     const smtpFrom = masterSmtp.smtp_from || config.smtp.from;
 
     const ts = ledgerTimestamp();
-    const { nums: nums2d, breakLimit: break2d } = await numberData(client, term.id, 0, 2);
-    const { nums: nums3d, breakLimit: break3d } = await numberData(client, term.id, 1, 3);
-    const text2d = buildLedgerText(nums2d, { description: term.description, breakLimit: break2d, timestamp: ts });
-    const text3d = buildLedgerText(nums3d, { description: term.description, breakLimit: break3d, timestamp: ts });
-    const body = `${text2d}\n\n${text3d}`;
+    const companyName = masterSmtp.company_name || '';
+    const opts = { description: term.description, timestamp: ts, companyName };
+
+    const send2d = term.game === '2D' || term.game === '2D3D';
+    const send3d = term.game === '3D' || term.game === '2D3D';
+    const { nums: nums2d, breakLimit: break2d } = send2d ? await numberData(client, term.id, 0, 2) : {};
+    const { nums: nums3d, breakLimit: break3d } = send3d ? await numberData(client, term.id, 1, 3) : {};
+    const text2d = send2d ? buildLedgerText(nums2d, { ...opts, breakLimit: break2d }) : null;
+    const text3d = send3d ? buildLedgerText(nums3d, { ...opts, breakLimit: break3d }) : null;
+    const body = [text2d, text3d].filter(Boolean).join('\n\n');
 
     let ok = true;
     for (const person of people) {

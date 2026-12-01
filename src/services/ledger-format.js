@@ -46,8 +46,9 @@ export async function numberData(client, termId, betTypeId, digits) {
 // Builds the plain-text ledger grid for one bet type (2D or 3D).
 // description: term description string (no HTML).
 // timestamp: formatted by ledgerTimestamp().
-export function buildLedgerText(nums, { description, breakLimit, timestamp }) {
-  const lines = [timestamp, description, SEP];
+// companyName: optional company name shown as the first header line.
+export function buildLedgerText(nums, { description, breakLimit, timestamp, companyName }) {
+  const lines = companyName ? [companyName, timestamp, description, SEP] : [timestamp, description, SEP];
   for (let i = 0; i < nums.length; i += 2) {
     const left  = `${nums[i].num}-${String(nums[i].u).padStart(8)}`;
     const right = nums[i + 1] ? `|${nums[i + 1].num}-${String(nums[i + 1].u).padStart(8)}` : '';

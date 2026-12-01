@@ -27,6 +27,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _emailAutoSend = false;
   bool _telegramAutoSend = false;
 
+  // Company name
+  final _companyName = TextEditingController();
+  bool _companyNameSaving = false;
+
   // SMTP settings
   final _smtpHost = TextEditingController();
   final _smtpPort = TextEditingController();
@@ -44,6 +48,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _companyName.dispose();
     _smtpHost.dispose();
     _smtpPort.dispose();
     _smtpUser.dispose();
@@ -64,6 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _allowNameEdit        = d['allow_name_edit'] == true;
           _emailAutoSend    = d['email_auto_send'] == true;
           _telegramAutoSend = d['telegram_auto_send'] == true;
+          _companyName.text = d['company_name'] ?? '';
           _smtpHost.text = d['smtp_host'] ?? '';
           _smtpPort.text = d['smtp_port'] != null ? '${d['smtp_port']}' : '';
           _smtpUser.text = d['smtp_user'] ?? '';
@@ -118,6 +124,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) errorSnack(context, e);
     }
     if (mounted) setState(() => _smtpSaving = false);
+  }
+
+  Future<void> _saveCompanyName() async {
+    if (_companyNameSaving) return;
+    setState(() => _companyNameSaving = true);
+    try {
+      await Api.instance.put('/master-settings', {'company_name': _companyName.text.trim()});
+      if (mounted) snack(context, 'Company Name သိမ်းပြီးပါပြီ');
+    } catch (e) {
+      if (mounted) errorSnack(context, e);
+    }
+    if (mounted) setState(() => _companyNameSaving = false);
   }
 
   @override
@@ -197,6 +215,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                   // Auto-send toggles
                   _section('Ledger Auto-Send'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _companyName,
+                          decoration: const InputDecoration(
+                            labelText: 'Company Name',
+                            hintText: 'ကုမ္ပဏီ / ဆိုင်အမည်',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ElevatedButton.icon(
+                          onPressed: _companyNameSaving ? null : _saveCompanyName,
+                          icon: _companyNameSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.save),
+                          label: const Text('Company Name သိမ်းမည်'),
+                        ),
+                      ],
+                    ),
+                  ),
                   SwitchListTile(
                     secondary: const Icon(Icons.email_outlined),
                     title: const Text('Email Auto-Send'),
