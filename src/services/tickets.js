@@ -120,6 +120,8 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
     //   unit break             -> whatever is left of it (not saved when the break is full)
     // A group with any number changed or left out is saved as one plain line per number.
     // `adjustments` lists every change so the apps can show it after saving.
+    // Master and admin bypass all four rules (blocked, hot, max_unit, break).
+    const masterOrAdmin = actor.role === 'admin' || actor.role === 'master';
     const [blockedRows, limits, userLimits, hotRows, hotUser, totals, own] = await Promise.all([
       all(tx, 'SELECT bet_type_id, number FROM term_blocked_numbers WHERE term_id = ?', [term.id]),
       all(tx, 'SELECT bet_type_id, max_units FROM term_unit_limits WHERE term_id = ? AND max_units > 0', [term.id]),
@@ -165,21 +167,21 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
         const key = keyOf(g.bt.id, n);
         let units = g.units;
         let reason = null;
-        if (blocked.has(key)) {
+        if (!masterOrAdmin && blocked.has(key)) {
           units = 0;
           reason = 'closed';
         }
-        if (units > 0 && hot.has(key)) {
+        if (!masterOrAdmin && units > 0 && hot.has(key)) {
           const left = Math.max(0, hotQuota - (mine.get(key) ?? 0));
           if (units > left) { units = left; reason = 'hot'; }
         }
         const userMax = userMaxByType.get(g.bt.id);
-        if (units > 0 && userMax !== undefined) {
+        if (!masterOrAdmin && units > 0 && userMax !== undefined) {
           const left = Math.max(0, userMax - (mine.get(key) ?? 0));
           if (units > left) { units = left; reason = 'max_unit'; }
         }
         const cap = breakByType.get(g.bt.id);
-        if (!saveOver && units > 0 && cap !== undefined) {
+        if (!masterOrAdmin && !saveOver && units > 0 && cap !== undefined) {
           const left = Math.max(0, cap - (taken.get(key) ?? 0));
           if (units > left) { units = left; reason = left > 0 ? 'break' : 'break_full'; }
         }
