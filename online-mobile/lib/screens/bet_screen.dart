@@ -52,6 +52,8 @@ class _BetScreenState extends State<BetScreen> {
   int get unitPrice => asInt(term?['unit_price']);
   int get grandUnits => cart.fold(0, (s, e) => s + e.unit.round() * e.numbers.length);
   int get grandTotal => grandUnits * unitPrice;
+  double get _discountPct => cart.isNotEmpty ? cart.first.discount : 0.0;
+  int get grandNetTotal => (grandTotal * (1 - _discountPct / 100)).round();
 
   @override
   void initState() {
@@ -269,6 +271,44 @@ class _BetScreenState extends State<BetScreen> {
         if (!expandedEntries.remove(e)) expandedEntries.add(e);
       });
 
+  Future<bool> _showSaveConfirmDialog(Session session) async {
+    final username = '${session.user?['username'] ?? session.name}';
+    final pct = _discountPct;
+    final pctStr = pct % 1 == 0 ? '${pct.toInt()}%' : '${pct.toStringAsFixed(1)}%';
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ထိုးမည်လား?'),
+        contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _confirmRow('Username', username),
+            _confirmRow('ကော်မရှင်', pctStr),
+            _confirmRow('Total Unit', session.money(grandUnits)),
+            _confirmRow('ထိုးငွေ (ကော်မရှင်နုတ်)', '${session.money(grandNetTotal)} Ks'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  Widget _confirmRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.grey)),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+      ],
+    ),
+  );
+
   Future<void> submit() async {
     if (busy || cart.isEmpty) return;
     _checkClosed();
@@ -277,6 +317,8 @@ class _BetScreenState extends State<BetScreen> {
       return;
     }
     final session = context.read<Session>();
+    final confirmed = await _showSaveConfirmDialog(session);
+    if (!mounted || !confirmed) return;
     setState(() => busy = true);
     try {
       final ticket = Map<String, dynamic>.from(await Api.instance.post('/tickets', {
