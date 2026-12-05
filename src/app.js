@@ -28,6 +28,7 @@ import { router as shanGameViewRoutes } from './routes/shan-game-view.js';
 import { router as shanGameRoutes } from './routes/shan-game.js';
 import { router as shanLocalGameRoutes } from './routes/shan-local-game.js';
 import { router as gameWalletRoutes } from './routes/game-wallet.js';
+import { router as gamePointVoucherRoutes } from './routes/game-point-vouchers.js';
 import { onlineShanEnabled } from './services/shan-online-public.js';
 import { localShanRoomPresenceEnabled, renewShanPresence } from './services/shan-online-presence.js';
 
@@ -109,6 +110,7 @@ app.get('/api/meta', async (req, res) => {
 app.use('/api/users', userRoutes);
 app.use('/api/wallet', walletRoutes);
 app.use('/api/game-wallet', gameWalletRoutes);
+app.use('/api/game-point-vouchers', gamePointVoucherRoutes);
 app.use('/api/wallet-requests', walletRequestRoutes);
 app.use('/api/slip-cancel-requests', slipCancelRequestRoutes);
 app.use('/api/sales-data', salesDataRoutes);

@@ -1,0 +1,78 @@
+# Game point cards (ဂိမ်းပွိုင့် ကဒ်)
+
+A game point card is a prepaid card the admin prints and sells for cash. The card carries a code
+and a QR of that same code; the buyer loads the points in the user app by scanning the QR with any
+QR app and pasting the code, or by typing the code off the card.
+
+The code is the whole secret — 12 characters from an alphabet with no look-alikes (no `0`/`O`,
+`1`/`I`/`L`, `U`), written as `GP-XXXX-XXXX-XXXX`. A printed sheet is therefore money: keep it like
+cash, and cancel any card that goes missing.
+
+## Before the first run
+
+The cards live in their own table, added by migration 036. Run it once against the live database
+while the app is stopped:
+
+```
+npm run migrate
+```
+
+The game point wallet must be enabled (`settings.game_points_enabled = '1'`, migration 034 sets it);
+without it the card endpoints answer 404.
+
+## Printing and selling
+
+Admin dashboard → **Wallet report**'s neighbour in the sidebar, **Game point cards**
+(`#/game-point-vouchers`), or the admin app's **ဂိမ်းပွိုင့် ကဒ်** tile.
+
+1. *Print new cards*: points per card, how many (up to 200 in one run), the selling price to print
+   on the card, a batch label (e.g. `DEC-A`) and an optional expiry date.
+2. The run comes back with its codes and QR images. **Print this list** lays the cards out three to a
+   row for cutting up; the newest 120 cards of a filtered list are printed at a time.
+3. Sell the card at the counter. Nothing is recorded as sold until the buyer redeems it — the list's
+   "Unsold value" is what is still out there at the printed price.
+4. A spoiled or missing card: **Cancel**. It can never be redeemed afterwards. A card that has
+   already been used cannot be cancelled, because its points are in a wallet.
+
+A batch can be reprinted at any time: filter by the batch and print the list again.
+
+## Redeeming
+
+User app → **Game point wallet** → *ဂိမ်းပွိုင့် ကဒ်ဖြင့် ဖြည့်မည်*: the buyer pastes or types the
+code and the points land in the game point wallet straight away.
+
+- A code can be redeemed once. A second attempt is refused with "already been used", for the same
+  buyer and for anyone else holding the same code.
+- Cancelled and expired cards are refused, each with its own message.
+- The attempt is rate limited per address (12 a minute) on top of the code's own 60 bits.
+- Redeeming moves no Ks: the card was already paid for in cash. The wallet entry is of type
+  `voucher` and names the card.
+
+## What is recorded
+
+`game_point_vouchers` is the audit trail: who printed the card and when, its batch, price and
+expiry, and who redeemed it and when. Printing a run and cancelling a card are also written to
+`audit_logs` (`game_point_voucher.create`, `game_point_voucher.void`).
+
+## API
+
+All card endpoints are admin-only; redeeming is for the account loading the points.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| POST | `/api/game-point-vouchers` | Prints a run: `points`, `quantity`, optional `price`, `batch`, `note`, `expires_at`. Returns the cards with their QR as data URLs. |
+| GET | `/api/game-point-vouchers` | The stock with totals and batch labels. Filters: `status`, `batch`, `search`, `from`, `to`, `limit`, `include_qr`. |
+| GET | `/api/game-point-vouchers/:id` | One card with a larger QR. |
+| GET | `/api/game-point-vouchers/:id/qr.png` | The QR as a PNG (`size` 120–1024), for printing or sharing. |
+| POST | `/api/game-point-vouchers/:id/void` | Cancels an unsold card. |
+| POST | `/api/game-wallet/redeem` | `code` + `request_id`; credits the points once. |
+
+## Not built yet
+
+- **Camera scanning inside the apps.** The QR holds the plain code, so any QR app reads it and the
+  code is pasted in. Scanning in-app needs a camera package (`mobile_scanner`) added to the mobile
+  apps.
+- **Printing cards on the Bluetooth thermal printer.** The sheet prints from the dashboard; the
+  admin app shows and shares a card but does not send it to the slip printer.
+- **Masters or agents selling cards.** Only the admin prints and cancels them, because the points
+  come out of the house's authority rather than a master's or an agent's wallet.

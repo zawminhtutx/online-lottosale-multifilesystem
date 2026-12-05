@@ -22,6 +22,8 @@ import 'active_terms_screen.dart';
 import 'purchase_terms_screen.dart';
 import 'settings_screen.dart';
 import 'shan_bot_settings_screen.dart';
+import 'game_point_vouchers_screen.dart';
+import 'wallet_report_screen.dart';
 
 class _Tile {
   final String label;
@@ -42,17 +44,24 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  // The admin opens master accounts and the system-wide pages (the money report and the game point
+  // cards); the book pages below belong to a master's own tree.
+  static const _adminTiles = {'Masters', 'ငွေစာရင်း\nReport', 'ဂိမ်းပွိုင့် ကဒ်'};
   static List<_Tile> _tilesFor(Session session) => [
     if (session.isAdmin)
-      _allTiles.firstWhere((t) => t.label == 'Masters')
+      for (final t in _allTiles)
+        if (_adminTiles.contains(t.label)) t
     else
       for (final t in _allTiles)
         if (t.label != 'Masters' &&
             t.label != 'Admins' &&
+            !_adminOnlyTiles.contains(t.label) &&
             (!_bookTiles.contains(t.label) || session.isBook) &&
             !(session.isAgent && _notForAgent.contains(t.label)))
           t,
   ];
+  // Game point cards are printed money: the admin alone prints and cancels them.
+  static const _adminOnlyTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
   // These tiles are only shown to master (book) accounts.
   static const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
   // An agent has no agents under it; ကော်မရှင် stays — it sets its own users'.
@@ -65,6 +74,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _Tile('စာရင်းများ', Icons.bar_chart, const Color(0xFFEF4444), (_) => const ReportScreen()),
     _Tile('ငွေသွင်း/ထုတ်\nတောင်းဆိုမှု', Icons.swap_vert_circle, const Color(0xFF059669), (_) => const WalletRequestsScreen(), requests: true),
     _Tile('ငွေ Transfer', Icons.swap_horiz, const Color(0xFF0D9488), (_) => const WalletTransferScreen()),
+    _Tile('ငွေစာရင်း\nReport', Icons.table_chart, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
+    _Tile('ဂိမ်းပွိုင့် ကဒ်', Icons.qr_code_2, const Color(0xFF9333EA), (_) => const GamePointVouchersScreen()),
     _Tile('Agents', Icons.support_agent, const Color(0xFFEA580C), (_) => const AccountsScreen(role: 'agent')),
     _Tile('Users', Icons.groups, const Color(0xFF0EA5E9), (_) => const AccountsScreen(role: 'user')),
     _Tile('ကော်မရှင်', Icons.percent, const Color(0xFFD97706), (_) => const CommissionsScreen()),

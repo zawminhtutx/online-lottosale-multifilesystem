@@ -16,6 +16,7 @@ import commissions from '/common/js/pages/commissions.js';
 import sale from './pages/sale.js';
 import masterSettings from './pages/master-settings.js';
 import shanSettings from './pages/shan-settings.js';
+import gamePointVouchers from './pages/game-point-vouchers.js';
 
 // The admin only opens master accounts. A master runs its own book and its own tree: files, terms,
 // sale, prize rates, agents, users, commissions, wallets and slip-delete requests. An agent runs
@@ -56,6 +57,8 @@ startApp({
     [/^\/slip-cancel-requests$/, staffOnly(slipCancelRequests)],
     [/^\/settings$/, bookOnly(masterSettings)],
     [/^\/shan-settings$/, onlyFor(['admin'], shanSettings)],
+    // Game point cards are printed money: only the admin prints, shows and cancels them.
+    [/^\/game-point-vouchers$/, onlyFor(['admin'], gamePointVouchers)],
   ],
   nav: [
     { href: '#/dashboard', icon: '◧', label: 'Dashboard', active: (p) => /^\/(dashboard)?$/.test(p) },
@@ -74,6 +77,7 @@ startApp({
     { href: '#/slip-cancel-requests', icon: '🗑', label: 'Slip delete requests', active: (p) => p === '/slip-cancel-requests', visible: notAdmin },
     { href: '#/settings', icon: '⚙', label: 'Settings', active: (p) => p === '/settings', visible: masterNav },
     { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
+    { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: adminNav },
     { href: '#/profile', icon: '👤', label: 'Profile', active: (p) => p === '/profile' },
   ],
 });

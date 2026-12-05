@@ -13,10 +13,12 @@ class GameWalletScreen extends StatefulWidget {
 
 class _GameWalletScreenState extends State<GameWalletScreen> {
   final points = TextEditingController();
+  final cardCode = TextEditingController();
   Map? wallet;
   bool busy = false;
   String? error, requestId;
   int? requestPoints;
+  String? cardRequestId, cardRequestCode;
   String _localTime(Object? value) {
     final raw = '$value';
     final parsed = DateTime.tryParse('${raw.replaceFirst(' ', 'T')}Z')?.toLocal();
@@ -27,7 +29,7 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { points.dispose(); super.dispose(); }
+  void dispose() { points.dispose(); cardCode.dispose(); super.dispose(); }
   Future<void> _load() async {
     try { final data = await Api.instance.get('/game-wallet') as Map; if (mounted) setState(() { wallet = data; error = null; }); }
     catch (e) { if (mounted) setState(() => error = '$e'); }
@@ -54,6 +56,32 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  // A game point card bought at the counter: the QR printed on it holds this code, so scanning it
+  // with any QR app and pasting the code loads the points. The request id is kept per code, so a
+  // tap that times out and is tried again credits the card once, never twice.
+  Future<void> _redeem() async {
+    final code = cardCode.text.trim().toUpperCase();
+    if (code.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ကဒ်ပေါ်ပါ ကုဒ်ကို ထည့်ပါ (ဥပမာ GP-XXXX-XXXX-XXXX)')));
+      return;
+    }
+    if (cardRequestCode != code) {
+      final random = Random.secure();
+      cardRequestId = 'card_${List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join()}';
+      cardRequestCode = code;
+    }
+    setState(() => busy = true);
+    try {
+      final result = await Api.instance.post('/game-wallet/redeem', {'code': code, 'request_id': cardRequestId}) as Map;
+      cardRequestId = null; cardRequestCode = null;
+      if (!mounted) return;
+      cardCode.clear();
+      await context.read<Session>().refresh();
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ကဒ်မှ ${result['points']} point ဖြည့်ပြီးပါပြီ')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Game point wallet')),
@@ -70,6 +98,14 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
       }),
       const SizedBox(height: 12),
       FilledButton(onPressed: busy || wallet == null ? null : _buy, child: const Text('Game point ဝယ်မည်')),
+      const SizedBox(height: 20),
+      const Divider(),
+      Text('ဂိမ်းပွိုင့် ကဒ်ဖြင့် ဖြည့်မည်', style: Theme.of(context).textTheme.titleMedium),
+      const Text('ကဒ်ဝယ်ပြီးပါက ကဒ်ပေါ်ပါ QR ကို scan ဖတ်၍ ရသော ကုဒ် (သို့) ကဒ်ပေါ်ရေးထားသော ကုဒ်ကို ထည့်ပါ။'),
+      TextField(controller: cardCode, textCapitalization: TextCapitalization.characters,
+        decoration: const InputDecoration(labelText: 'ကဒ် ကုဒ်', hintText: 'GP-XXXX-XXXX-XXXX')),
+      const SizedBox(height: 8),
+      FilledButton(onPressed: busy || wallet == null ? null : _redeem, child: const Text('ကဒ်ဖြင့် ပွိုင့်ဖြည့်မည်')),
       const SizedBox(height: 16),
       for (final entry in (wallet?['transactions'] as List? ?? [])) ListTile(title: Text('${entry['type']}  ${entry['delta']} point'), subtitle: Text(_localTime(entry['created_at'])), trailing: Text('${entry['balance_after']}')),
     ]),
