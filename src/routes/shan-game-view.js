@@ -5,6 +5,11 @@ import { requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
 import { nextBanker } from '../services/shan-rotation.js';
 import { canBankerDraw, isDo, playerActions } from '../services/shan-actions.js';
+
+// "ဒိုပြီ" is announced for a hand that stands on the cards it was dealt — a natural eight or nine,
+// or one of the agreed blackjacks. A hand that got there on its third card wins the same way but is
+// not announced, so the table shows the shout only where the players expect it.
+const isDealtDo = (cards) => Array.isArray(cards) && cards.length === 2 && isDo(cards);
 import { shanTurnFees } from '../services/shan-fees.js';
 import { localBotBettingDeadline } from '../services/shan-local-clock.js';
 import { config } from '../config.js';
@@ -26,7 +31,7 @@ function resultOf(row) {
   const { settled_banker_cards: banker, settled_player_cards: player, ...result } = row;
   const bankerCards = banker ? JSON.parse(banker) : [];
   const playerCards = player ? JSON.parse(player) : [];
-  return { ...result, banker_cards: bankerCards, player_cards: playerCards, banker_do: isDo(bankerCards), player_do: isDo(playerCards) };
+  return { ...result, banker_cards: bankerCards, player_cards: playerCards, banker_do: isDealtDo(bankerCards), player_do: isDealtDo(playerCards) };
 }
 
 router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEnabled, async (req, res) => {
@@ -92,7 +97,7 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
       server_now_ms: Date.now(),
       available_actions: actions,
       banker_can_draw: Boolean(isBanker && hand.status === 'playing' && !state.bankerStood && canBankerDraw(state.banker)),
-      own_do: isDo(isBanker ? state.banker : own?.cards),
+      own_do: isDealtDo(isBanker ? state.banker : own?.cards),
       single_catch_complete: Boolean((state.catchEvents ?? []).some((event) => event.single_opponent === true)),
       multi_catch_complete: hand.status === 'settled' && (state.catchEvents ?? []).some((event) => event.batch_size > 1),
       own_cards: isBanker ? (state.banker ?? []) : (own?.cards ?? []),

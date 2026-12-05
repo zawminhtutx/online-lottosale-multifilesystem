@@ -749,3 +749,69 @@ test('a player joining an empty betting phase can play immediately', async () =>
   assert.equal(view.hand.wait_for_next_hand, false);
   assert.equal((await request('POST', `/api/shan/local/hands/${hand.body.id}/bets`, second, { stake: 500, request_id: 'empty_hand_test_bet_01' })).status, 200);
 });
+
+// Five hands make a game. When the fifth settles the turn is over, and the next game starts on the
+// clock's next pass — with whoever joined while that last hand was running. The public room is the
+// one the clock drives, so the game is played there.
+test('the fifth hand ends the game and the next one starts with the new players', async () => {
+  const [firstId, secondId] = [
+    Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id),
+    Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id),
+  ];
+  for (const id of [firstId, secondId]) await db.execute({ sql: 'UPDATE users SET balance = 80000 WHERE id = ?', args: [id] });
+  const settings = (await db.execute("SELECT value FROM settings WHERE key = 'shan_bot_settings'")).rows[0]?.value;
+  // The bot banks every game in this room, so the next game needs nobody to accept the seat.
+  await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_bot_settings', ?)",
+    args: [JSON.stringify({ ...JSON.parse(settings), banker_mode: 'bot_only' })] });
+  try {
+    const room = (await request('POST', '/api/shan/local/public-room/join', first, {})).body.id;
+    await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [room, secondId] });
+    // Earlier tests may have left a game of their own in this room; close it so this one starts clean.
+    await db.execute({ sql: "UPDATE shan_bets SET status = 'refunded' WHERE status = 'held' AND hand_id IN (SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id WHERE t.room_id = ? AND t.status = 'active')", args: [room] });
+    await db.execute({ sql: "UPDATE shan_hands SET status = 'settled', settled_at = datetime('now') WHERE status <> 'settled' AND turn_id IN (SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active')", args: [room] });
+    await db.execute({ sql: "UPDATE shan_banker_turns SET status = 'finished', finished_at = datetime('now') WHERE room_id = ? AND status = 'active'", args: [room] });
+    await reconcileLocalBotClock(Date.now() + 1000, Date.now());
+    let game = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body;
+    assert.ok(game.turn?.banker_is_bot, 'the bot should be banking the public room');
+    assert.ok(game.hand?.id, 'the bot turn should have opened a hand');
+    // Jump to the last hand of the game instead of playing four random ones.
+    await db.execute({ sql: 'UPDATE shan_banker_turns SET hands_played = 4 WHERE id = ?', args: [game.turn.id] });
+    const turnId = game.turn.id;
+    const fifth = game.hand.id;
+    const stake = game.turn.minimum_bet;
+    assert.equal((await request('POST', `/api/shan/local/hands/${fifth}/bets`, first, { stake, request_id: 'fifth_hand_bet_request_01' })).status, 200);
+
+    // A player joins while that hand is running: they sit it out, as any late joiner does.
+    const joined = await request('POST', '/api/shan/local/public-room/join', second, {});
+    assert.equal(joined.status, 200);
+
+    // Let the clock deal and finish the hand, acting for whoever is still to play.
+    for (let step = 0; step < 8; step += 1) {
+      await reconcileLocalBotClock(Date.now() + 40000, Date.now());
+      game = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body;
+      if (game.hand?.id !== fifth) break;
+      if (game.hand.status === 'settled') break;
+      // The clock acts for an idle player too, so the seat may already be done by the time this
+      // reads it; act only while the bet is still held and an action is offered.
+      const actions = game.hand.available_actions ?? [];
+      if (game.hand.my_bet?.status !== 'held' || actions.length === 0) continue;
+      await request('POST', `/api/shan/local/hands/${fifth}/${actions.includes('stand') ? 'stand' : 'draw'}`, first, {});
+    }
+    assert.equal((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [fifth] })).rows[0].status, 'settled');
+    // Five hands played closes the turn; nothing else has to happen first.
+    const closed = (await db.execute({ sql: 'SELECT status, hands_played FROM shan_banker_turns WHERE id = ?', args: [turnId] })).rows[0];
+    assert.equal(closed.status, 'finished');
+    assert.equal(Number(closed.hands_played), 5);
+
+    // The next pass of the clock opens the new game at hand one.
+    await reconcileLocalBotClock(Date.now() + 1000, Date.now());
+    const next = (await request('GET', `/api/shan/rooms/${room}/game`, second)).body;
+    assert.ok(next.turn && next.turn.id !== turnId, 'a new banker turn should have started');
+    assert.equal(next.hand.number, 1);
+    assert.equal(next.hand.wait_for_next_hand, false);
+    // The player who joined during the last hand plays from this game's first hand.
+    assert.equal((await request('POST', `/api/shan/local/hands/${next.hand.id}/bets`, second, { stake, request_id: 'new_game_bet_request_01' })).status, 200);
+  } finally {
+    await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_bot_settings', ?)", args: [settings] });
+  }
+});

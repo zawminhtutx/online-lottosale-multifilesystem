@@ -48,6 +48,21 @@ export async function playerStand(tx, { handId, userId, automatic = false }) {
   return { cards: player.cards, stood: true };
 }
 
+// A seat that cannot act any more: its bet was refunded, or a catch settled it. Nothing is owed to
+// it, so it is closed and the turn moves on — otherwise the hand would wait for a player who is no
+// longer in it. Internal only; the clock calls this when a seat's bet has gone.
+export async function retirePlayerSeat(tx, { handId, userId }) {
+  const hand = await one(tx, `SELECT private_state FROM shan_hands WHERE id = ? AND status = 'playing'`, [handId]);
+  if (!hand) return { retired: false };
+  const state = JSON.parse(hand.private_state);
+  const player = state.players.find((entry) => entry.userId === userId);
+  if (!player || player.stood) return { retired: false };
+  player.stood = true;
+  if (Object.hasOwn(state, 'actionTurnUserId')) advancePlayerTurn(state);
+  await tx.execute({ sql: 'UPDATE shan_hands SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), handId] });
+  return { retired: true };
+}
+
 // Only trusted server code may call this; the request layer must authorize the
 // current banker before entering the transaction.
 export async function catchPlayer(tx, { handId, userId }) {

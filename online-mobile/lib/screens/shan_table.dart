@@ -59,6 +59,13 @@ class ShanTable extends StatelessWidget {
                   style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold)),
                 if (turn != null && turn['banker_is_bot'] != true && shanPlayerPoints(members, turn['banker_user_id']) != null)
                   Text('  •  ${shanPointLabel(shanPlayerPoints(members, turn['banker_user_id'])!)} point', style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 10, fontWeight: FontWeight.bold)),
+                if (turn != null) Container(
+                  margin: const EdgeInsets.only(left: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: const Color(0xcc0d2420), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x66ffdc91))),
+                  child: Text('လက် ${hand?['number'] ?? (turn['hands_played'] as num? ?? 0).toInt()} / ၅',
+                    style: const TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold)),
+                ),
                 if (turn?['player_win_fee_percent'] != null) Text('  •  အနိုင် ${turn!['player_win_fee_percent']}%  ဒိုင်အမြတ် ${turn['banker_profit_fee_percent']}%', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                 if (turn?['player_win_target'] != null) Text('  •  ရည်မှန်း ${turn!['player_win_target']}% (အာမမခံ)', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                 if (hand?['auto_deal_at'] is num) Text('  •  ဖဲဝေရန် ${(((hand!['auto_deal_at'] as num).toInt() - DateTime.now().millisecondsSinceEpoch) / 1000).ceil().clamp(0, 30)} စက္ကန့်', style: const TextStyle(color: Colors.white70, fontSize: 10)),
@@ -81,7 +88,14 @@ class ShanTable extends StatelessWidget {
                       Text('${shanPointLabel(shanPlayerPoints(members, player['user_id'])!)} point', style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9)),
                   ]),
                 )),
-                if (opponents.isEmpty) Text(hand == null ? 'ကစားရန် စောင့်ဆိုင်းနေသည်' : 'လက် ${hand['number']}  •  ${turn?['hands_played'] ?? 0} / ၅',
+                if (opponents.isEmpty) Text(
+                  turn == null
+                    ? 'ပွဲအသစ် စောင့်ဆိုင်းနေသည်'
+                    : hand == null
+                      ? 'လက်အသစ် စောင့်ဆိုင်းနေသည်'
+                      : (hand['status'] == 'settled' && (turn['hands_played'] as num? ?? 0).toInt() >= 5
+                          ? 'ပွဲပြီးပါပြီ — ပွဲအသစ် စတင်မည်'
+                          : 'လက် ${hand['number']} / ၅'),
                   style: const TextStyle(color: Colors.white70, fontSize: 12)),
               ]),
               _CardRow(cards: playerCards, hiddenCount: 0, height: cardHeight, handId: hand?['id'], label: banker ? 'ဒိုင် (သင့်ဖဲ)' : 'ကိုယ့်ဖဲ'),

@@ -8,7 +8,7 @@ import { canCoverMinimumBet } from './shan-settlement.js';
 import { onlineShanEnabled, startOnlinePublicBotIfNeeded } from './shan-online-public.js';
 import { addLocalPublicBotBet } from './shan-local-bot-player.js';
 import { nextBanker } from './shan-rotation.js';
-import { playerDraw, playerStand } from './shan-deal.js';
+import { playerDraw, playerStand, retirePlayerSeat } from './shan-deal.js';
 import { playerActions } from './shan-actions.js';
 import { playLocalPublicBot } from './shan-local-bot-player.js';
 import { turnMinimumBetPercent } from './shan-bet-policy.js';
@@ -66,6 +66,14 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
     if (!Number.isSafeInteger(current.actionTurnUserId) || now < current.actionDeadlineMs) return;
     const player = current.players.find((p) => p.userId === current.actionTurnUserId);
     if (!player) throw new Error('Invalid Shan player turn');
+    // The seat's bet may have gone while it was that seat's turn — refunded, or settled by a catch.
+    // Such a seat cannot act: close it and let the hand carry on, rather than failing every pass.
+    const held = await one(tx, `SELECT id FROM shan_bets WHERE hand_id = ? AND user_id = ? AND status = 'held'`, [candidate.id, player.userId]);
+    if (!held) {
+      await retirePlayerSeat(tx, { handId: candidate.id, userId: player.userId });
+      await advanceBotIfReady(tx, candidate.id, now);
+      return;
+    }
     const actions = playerActions(player.cards);
     if (actions.includes('stand')) await playerStand(tx, { handId: candidate.id, userId: player.userId, automatic: true });
     else if (actions.includes('draw')) await playerDraw(tx, { handId: candidate.id, userId: player.userId, automatic: true });
