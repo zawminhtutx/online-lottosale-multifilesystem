@@ -84,7 +84,7 @@ test('production route is unavailable without valid room membership', async () =
   assert.equal((await request('POST', '/api/shan/turns/999/hands', banker, {})).status, 404);
 });
 
-test('rejects bets that would overcommit the banker while preserving accepted bets', async () => {
+test('accepts bets above banker coverage while reserving player funds', async () => {
   const bankerId = Number((await db.execute("SELECT id FROM users WHERE username = 'prod-banker'")).rows[0].id);
   const playerId = Number((await db.execute("SELECT id FROM users WHERE username = 'prod-player'")).rows[0].id);
   const third = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('exposure-player', 'unused', 'user', 'exposure-player', 20000) RETURNING id, role")).rows[0];
@@ -97,14 +97,13 @@ test('rejects bets that would overcommit the banker while preserving accepted be
   const first = { stake: 500, request_id: 'exposure_first_bet_01' };
   assert.equal((await request('POST', `/api/shan/hands/${hand.body.id}/bets`, player, first)).status, 200);
   assert.equal((await request('POST', `/api/shan/hands/${hand.body.id}/bets`, player, first)).body.replay, true);
-  const rejected = await request('POST', `/api/shan/hands/${hand.body.id}/bets`, thirdToken, { stake: 1500, request_id: 'exposure_second_bet_01' });
-  assert.equal(rejected.status, 400);
-  assert.match(rejected.body.error, /bankroll/i);
-  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [Number(third.id)] })).rows[0].balance), 20000);
-  assert.equal(Number((await db.execute({ sql: "SELECT COUNT(*) AS n FROM shan_bets WHERE hand_id = ? AND status = 'held'", args: [hand.body.id] })).rows[0].n), 1);
+  const accepted = await request('POST', `/api/shan/hands/${hand.body.id}/bets`, thirdToken, { stake: 1500, request_id: 'exposure_second_bet_01' });
+  assert.equal(accepted.status, 200);
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [Number(third.id)] })).rows[0].balance), 15500);
+  assert.equal(Number((await db.execute({ sql: "SELECT COUNT(*) AS n FROM shan_bets WHERE hand_id = ? AND status = 'held'", args: [hand.body.id] })).rows[0].n), 2);
 });
 
-test('simultaneous bets cannot exceed the banker reserve', async () => {
+test('simultaneous bets can exceed the banker reserve', async () => {
   const bankerId = Number((await db.execute("SELECT id FROM users WHERE username = 'prod-banker'")).rows[0].id);
   const players = [];
   for (let i = 0; i < 2; i++) {
@@ -118,10 +117,10 @@ test('simultaneous bets cannot exceed the banker reserve', async () => {
   const hand = await request('POST', `/api/shan/turns/${turn.body.id}/hands`, banker, {});
   const results = await Promise.all(players.map((p, i) => request('POST', `/api/shan/hands/${hand.body.id}/bets`, p.token,
     { stake: 1000, request_id: `concurrent_bet_request_${i}` })));
-  assert.equal(results.filter((r) => r.status === 200).length, 1);
+  assert.equal(results.filter((r) => r.status === 200).length, 2);
   const held = (await db.execute({ sql: "SELECT SUM(stake) AS total, COUNT(*) AS n FROM shan_bets WHERE hand_id = ? AND status = 'held'", args: [hand.body.id] })).rows[0];
-  assert.equal(Number(held.n), 1);
-  assert.equal(Number(held.total) * 3, 3000);
+  assert.equal(Number(held.n), 2);
+  assert.equal(Number(held.total) * 3, 6000);
 });
 
 test('local-only endpoints are blocked without SHAN_LOCAL_GAME', async () => {

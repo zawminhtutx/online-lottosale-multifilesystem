@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { all, one } from '../db.js';
+import { one } from '../db.js';
 import { holdBet } from './shan-bets.js';
 import { playerActions } from './shan-actions.js';
 import { points } from './shan-cards.js';
@@ -33,8 +33,6 @@ export async function addLocalPublicBotBet(tx, handId, roomSettingKey = 'shan_lo
   if (roomSettingKey !== 'shan_local_public_room' && !funded) throw new Error('House ledger is required for an online bot player');
   const stake = minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(tx, hand.turn_id));
   const reserve = stake * 3;
-  const held = await all(tx, "SELECT stake FROM shan_bets WHERE hand_id = ? AND status = 'held'", [handId]);
-  if (held.reduce((sum, bet) => sum + BigInt(bet.stake) * 3n, BigInt(reserve)) > BigInt(hand.remaining_bankroll)) return;
   if (funded) {
     const wallet = await one(tx, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
     if (!wallet || wallet.balance < reserve) return;

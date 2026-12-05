@@ -190,3 +190,16 @@ test('closing an empty private room releases the bot bankroll once', async () =>
   assert.equal(Number(stored.hands_played), 0);
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, first, {})).status, 404);
 });
+
+test('solo bet remains visible before bot deals', async () => {
+  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'solo_chip_delay_funding_01', type: 'deposit', amount: 30000, actorId: adminId, note: 'solo deal delay test' }));
+  const room = await request('POST', '/api/shan/rooms', first, {});
+  const game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
+  assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/bets`, first, { stake: 3000, request_id: 'solo_chip_delay_bet_0001' })).status, 200);
+  const bet = (await db.execute({ sql: 'SELECT created_at FROM shan_bets WHERE hand_id = ?', args: [game.hand.id] })).rows[0];
+  const at = Date.parse(`${bet.created_at.replace(' ', 'T')}Z`);
+  await reconcileLocalBotClock(at + 2999, at, null);
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.hand.status, 'betting');
+  await reconcileLocalBotClock(at + 3000, at, null);
+  assert.notEqual((await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.hand.status, 'betting');
+});

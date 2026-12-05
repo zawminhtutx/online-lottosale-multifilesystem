@@ -9,7 +9,7 @@ import { holdBet } from '../services/shan-bets.js';
 import { bankerDraw, catchPlayer, dealHand, finishHand, playerDraw, playerStand } from '../services/shan-deal.js';
 import { advanceBotIfReady } from '../services/shan-bot-turn.js';
 import { currentShanFees } from '../services/shan-fees.js';
-import { onlineShanEnabled, advanceOnlineSoloBotAfterBet, startOnlinePublicBotIfNeeded } from '../services/shan-online-public.js';
+import { onlineShanEnabled, startOnlinePublicBotIfNeeded } from '../services/shan-online-public.js';
 import { addLocalPublicBotBet, playLocalPublicBot } from '../services/shan-local-bot-player.js';
 import { config } from '../config.js';
 import { shanPointsGameReady } from '../services/game-points.js';
@@ -68,7 +68,6 @@ router.post('/hands/:handId/bets', gameEnabled, async (req, res) => {
     const bet = await holdBet(tx, { handId, userId: req.user.id, stake, requestId });
     const hand = await one(tx, 'SELECT t.room_id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id WHERE h.id = ?', [handId]);
     if (!bet.replay && hand && await onlineShanEnabled(tx)) {
-      await advanceOnlineSoloBotAfterBet(tx, handId);
       await startOnlinePublicBotIfNeeded(tx, hand.room_id);
     }
     return bet;

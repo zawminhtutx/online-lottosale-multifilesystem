@@ -1,4 +1,4 @@
-import { all, one } from '../db.js';
+import { one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { applyGamePoints, gamePointBalance } from './game-points.js';
 import { requiredBetReserve } from './shan-settlement.js';
@@ -35,12 +35,6 @@ export async function holdBet(tx, { handId, userId, stake, requestId }) {
   let reserved;
   try { reserved = requiredBetReserve(stake, await gamePointBalance(tx, userId), hand.initial_bankroll, await turnMinimumBetPercent(tx, hand.turn_id)); }
   catch (error) { if (error instanceof RangeError) throw badRequest(error.message); throw error; }
-  // All accepted bets must be payable even if every player wins at the
-  // highest multiplier. Use exact integers and check in the same transaction
-  // as the hold so concurrent requests cannot overcommit the bankroll.
-  const held = await all(tx, `SELECT stake FROM shan_bets WHERE hand_id = ? AND status = 'held'`, [handId]);
-  const exposure = held.reduce((sum, bet) => sum + BigInt(bet.stake) * 3n, BigInt(stake) * 3n);
-  if (exposure > BigInt(hand.remaining_bankroll)) throw badRequest('Banker bankroll cannot cover this bet');
   await applyGamePoints(tx, userId, -reserved, 'bet', { note: `Shan hand ${handId}: reserve` });
   const bet = await one(tx, `INSERT INTO shan_bets(hand_id, user_id, request_id, stake, reserved, status)
     VALUES (?, ?, ?, ?, ?, 'held') RETURNING id, hand_id, stake, reserved, status`, [handId, userId, requestId, stake, reserved]);

@@ -25,12 +25,14 @@ function sqliteTime(value) {
 
 // Null means this is not a public bot betting hand with a held bet.
 export async function localBotBettingDeadline(tx, handId, startedAt = localClockStartedAt, roomSettingKey = 'shan_local_public_room') {
-  const row = await one(tx, `SELECT MIN(b.created_at) AS first_bet FROM shan_hands h
+  const row = await one(tx, `SELECT MIN(b.created_at) AS first_bet,
+    (SELECT COUNT(*) FROM shan_room_members m WHERE m.room_id = t.room_id) AS member_count FROM shan_hands h
     JOIN shan_banker_turns t ON t.id = h.turn_id
     JOIN shan_bets b ON b.hand_id = h.id AND b.status = 'held'
     WHERE h.id = ? AND h.status = 'betting' AND t.status = 'active' AND t.banker_is_bot = 1
       AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`, [handId, roomSettingKey, roomSettingKey]);
-  return row?.first_bet ? Math.max(sqliteTime(row.first_bet), startedAt) + bettingMs : null;
+  const delay = roomSettingKey === null && Number(row?.member_count) === 1 ? 3000 : bettingMs;
+  return row?.first_bet ? Math.max(sqliteTime(row.first_bet), startedAt) + delay : null;
 }
 
 // One caller-owned transaction per hand makes polling and retries safe.
