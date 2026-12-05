@@ -14,6 +14,7 @@ import walletTransfer from '/common/js/pages/wallet-transfer.js';
 import commissions from '/common/js/pages/commissions.js';
 import sale from './pages/sale.js';
 import masterSettings from './pages/master-settings.js';
+import shanSettings from './pages/shan-settings.js';
 
 // The admin only opens master accounts. A master runs its own book and its own tree: files, terms,
 // sale, prize rates, agents, users, commissions, wallets and slip-delete requests. An agent runs
@@ -51,6 +52,7 @@ startApp({
     [/^\/wallet-requests$/, staffOnly(walletRequests)],
     [/^\/slip-cancel-requests$/, staffOnly(slipCancelRequests)],
     [/^\/settings$/, bookOnly(masterSettings)],
+    [/^\/shan-settings$/, onlyFor(['admin'], shanSettings)],
   ],
   nav: [
     { href: '#/dashboard', icon: '◧', label: 'Dashboard', active: (p) => /^\/(dashboard)?$/.test(p) },
@@ -67,6 +69,7 @@ startApp({
     { href: '#/wallet-requests', icon: '⇅', label: 'Wallet requests', active: (p) => p === '/wallet-requests', visible: notAdmin },
     { href: '#/slip-cancel-requests', icon: '🗑', label: 'Slip delete requests', active: (p) => p === '/slip-cancel-requests', visible: notAdmin },
     { href: '#/settings', icon: '⚙', label: 'Settings', active: (p) => p === '/settings', visible: masterNav },
+    { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
     { href: '#/profile', icon: '👤', label: 'Profile', active: (p) => p === '/profile' },
   ],
 });

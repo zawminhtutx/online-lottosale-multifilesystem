@@ -1,0 +1,52 @@
+import { api } from '/common/js/api.js';
+import { h, mount, pageHeader, toast, money, dateTime } from '/common/js/ui.js';
+
+export default async function shanSettings(main) {
+  mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, 'Loading…'));
+  let settings, wallet;
+  try { [settings, wallet] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet')]); }
+  catch (e) { mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`), h('button', { onclick: () => shanSettings(main) }, 'ပြန်စမ်းမည်')); return; }
+  const number = (value, min, max) => h('input', { type: 'number', required: true, min, max, step: 1, value });
+  const choose = (value, options) => h('select', { value }, options.map(([v, label]) => h('option', { value: v }, label)));
+  const field = (label, input) => h('label', { class: 'shan-field' }, h('span', {}, label), input);
+  const bankroll = number(settings.bankroll, 50, 1000000000);
+  const minimum = number(settings.minimum_bet_percent, 1, 33);
+  const playerFee = number(settings.player_win_fee_percent, 0, 100);
+  const bankerFee = number(settings.banker_profit_fee_percent, 0, 100);
+  const bankerMode = choose(settings.banker_mode, [['rotation', 'အလှည့်ကျ ဒိုင်'], ['bot_only', 'Bot တစ်ဦးတည်း ဒိုင်']]);
+  const mode = choose(settings.mode, [['auto', 'Auto'], ['manual', 'Manual'], ['target', 'ရည်မှန်းနိုင်နှုန်း (စမ်းသပ်)']]);
+  const target = number(settings.player_win_target ?? 50, 40, 60);
+  const catchEnabled = h('input', { type: 'checkbox', checked: settings.catch_enabled });
+  const selected = settings.draw_points ?? Array.from({ length: Math.min(settings.stand_at, 8) }, (_, i) => i);
+  const draws = Array.from({ length: 8 }, (_, i) => h('input', { type: 'checkbox', checked: selected.includes(i) }));
+  const manualRow = h('div', {}, h('p', {}, 'ဒိုင်ဖဲဆွဲမည့် အပေါက်များ'), h('div', { class: 'shan-draws' }, draws.map((input, i) => h('label', {}, input, ` ${i} ပေါက်`))));
+  const targetRow = field('Player နိုင်နှုန်း ရည်မှန်းချက် (%)', target);
+  const updateMode = () => { manualRow.hidden = mode.value !== 'manual'; targetRow.hidden = mode.value !== 'target'; };
+  mode.addEventListener('change', updateMode); updateMode();
+  const form = h('form', { class: 'shan-card', onsubmit: async (event) => {
+    event.preventDefault();
+    const payload = { bankroll: Number(bankroll.value), minimum_bet_percent: Number(minimum.value), player_win_fee_percent: Number(playerFee.value), banker_profit_fee_percent: Number(bankerFee.value), banker_mode: bankerMode.value, mode: mode.value, stand_at: settings.stand_at, catch_enabled: catchEnabled.checked };
+    if (mode.value === 'manual') payload.draw_points = draws.flatMap((input, i) => input.checked ? [i] : []);
+    if (mode.value === 'target') payload.player_win_target = Number(target.value);
+    const button = form.querySelector('button'); button.disabled = true;
+    try { settings = await api.put('/shan/settings', payload); toast('Settings သိမ်းပြီးပါပြီ', 'good'); }
+    catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
+    finally { button.disabled = false; }
+  } }, h('h2', {}, 'Game settings'), h('p', {}, 'အကောက်နှုန်း၊ ဒိုင်စနစ်နှင့် အနည်းဆုံးလောင်းကြေး ပြောင်းလဲမှုများသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),
+  field('Player အနိုင်ငွေ အကောက် (%)', playerFee), field('ဒိုင်အမြတ် အကောက် (%)', bankerFee), field('ဒိုင်စနစ်', bankerMode), field('Bot ဒိုင် မတည်ငွေ (point)', bankroll), field('အနည်းဆုံးလောင်းကြေး (%)', minimum), field('Bot mode', mode), manualRow, targetRow, field('ဖမ်းခြင်း ဖွင့်မည်', catchEnabled), h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
+  const amount = number('', 1, 1000000000), note = h('input', { type: 'text', maxlength: 255, required: true });
+  let pendingKey, requestId, busy = false;
+  async function move(action) {
+    if (busy) return;
+    if (!amount.reportValidity() || !note.reportValidity() || !note.value.trim()) { toast('ပမာဏနှင့် မှတ်ချက် ထည့်ပါ', 'bad'); return; }
+    const key = JSON.stringify([action, amount.value, note.value.trim()]);
+    if (key !== pendingKey) { pendingKey = key; requestId = `house_${crypto.randomUUID().replaceAll('-', '')}`; }
+    busy = true; buttons.forEach(b => b.disabled = true);
+    try { await api.post(`/shan/house-wallet/${action}`, { amount: Number(amount.value), note: note.value.trim(), request_id: requestId }); pendingKey = null; toast('House wallet စာရင်းသိမ်းပြီးပါပြီ', 'good'); await shanSettings(main); }
+    catch (e) { toast(`လုပ်ဆောင်မရပါ: ${e.message}`, 'bad'); }
+    finally { busy = false; buttons.forEach(b => b.disabled = false); }
+  }
+  const buttons = [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => move('deposit') }, 'Point ဖြည့်'), h('button', { type: 'button', class: 'btn', onclick: () => move('withdraw') }, 'Point ထုတ်')];
+  const history = h('div', {}, ...(wallet.transactions ?? []).map(row => h('div', { class: 'shan-entry' }, h('strong', {}, `${row.type} · ${money(row.amount)} point`), h('span', {}, `${dateTime(row.created_at)} · ${row.note ?? ''} · လက်ကျန် ${money(row.balance_after)}`))));
+  mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('div', { class: 'shan-grid' }, form, h('section', { class: 'shan-card' }, h('h2', {}, 'House wallet'), h('p', {}, `လက်ကျန်: ${money(wallet.balance)} point`), field('ဖြည့် / ထုတ်မည့် point', amount), field('မှတ်ချက်', note), h('div', { class: 'shan-actions' }, buttons), h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history)), h('style', {}, `.shan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;max-width:1100px}.shan-card{padding:20px;background:var(--color-surface,#fff);border:1px solid #ddd;border-radius:12px}.shan-field{display:flex;flex-direction:column;gap:6px;margin:12px 0}.shan-field input:not([type=checkbox]),.shan-field select{width:100%;padding:8px}.shan-draws,.shan-actions{display:flex;flex-wrap:wrap;gap:12px}.shan-entry{padding:10px 0;border-bottom:1px solid #ddd}.shan-entry span{display:block;font-size:12px}.shan-card [hidden]{display:none}`));
+}
