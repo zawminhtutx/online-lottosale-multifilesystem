@@ -572,6 +572,26 @@ export const MY = {
   'Over break (extra)': 'ဘရိတ်ကျော် (ကျွံ)',
   'No bets': 'မထိုးရသေး',
   'Wallet requests': 'ငွေသွင်း/ထုတ် တောင်းဆိုမှု',
+
+  // ငွေစာရင်း Report (admin dashboard → Wallet report)
+  'Wallet report': 'ငွေစာရင်း Report',
+  'Every account with the master and agent it belongs to. {count} account(s) listed.':
+    'အကောင့်တစ်ခုစီကို သက်ဆိုင်ရာ master / agent နှင့်တကွ ပြသည်။ စာရင်း {count} ခု။',
+  'Balance is the account\'s wallet now; the movement columns cover the chosen dates (all time when blank).':
+    'လက်ကျန်ငွေသည် ယခုလက်ရှိ ပမာဏ၊ ငွေသွင်း/ထုတ် ကော်လံများမှာ ရွေးထားသောရက်အတွင်း (မရွေးပါက အချိန်အားလုံး) ဖြစ်သည်။',
+  'No accounts match these filters': 'ရွေးထားသည့်အတိုင်း အကောင့် မတွေ့ပါ',
+  'Movements from': 'ငွေလှုပ်ရှားမှု မှ',
+  'Movements to': 'ငွေလှုပ်ရှားမှု အထိ',
+  Movements: 'ငွေလှုပ်ရှားမှု',
+  'Last movement': 'နောက်ဆုံး ငွေလှုပ်ရှားမှု',
+  'Total balance': 'လက်ကျန် စုစုပေါင်း',
+  'Ks held by these accounts': 'ဤအကောင့်များ၏ လက်ကျန်ကျပ်',
+  'All time': 'အချိန်အားလုံး',
+  'Export CSV': 'CSV ထုတ်မည်',
+  'Clear filters': 'ရှာမှု ဖျက်မည်',
+  Role: 'အဆင့်',
+  Auto: 'အော်တို',
+  Manual: 'လက်ဖြင့်',
   Date: 'ရက်စွဲ',
   Pending: 'စောင့်ဆိုင်းဆဲ',
   All: 'အားလုံး',

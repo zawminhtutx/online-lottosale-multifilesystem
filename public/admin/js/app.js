@@ -10,6 +10,7 @@ import prizeAssign from '/common/js/pages/prize-assign.js';
 import walletRequests from '/common/js/pages/wallet-requests.js';
 import slipCancelRequests from './pages/slip-cancel-requests.js';
 import wallet from './pages/wallet.js';
+import walletReport from './pages/wallet-report.js';
 import walletTransfer from '/common/js/pages/wallet-transfer.js';
 import commissions from '/common/js/pages/commissions.js';
 import sale from './pages/sale.js';
@@ -48,6 +49,8 @@ startApp({
     [/^\/prize-assign$/, staffOnly(prizeAssign)],
     [/^\/commissions$/, staffOnly(commissions)],
     [/^\/wallet$/, staffOnly(wallet)],
+    // ငွေစာရင်း report: the admin reads every tree, a master its own, an agent its own users.
+    [/^\/wallet-report$/, walletReport],
     [/^\/wallet-transfer$/, staffOnly(walletTransfer)],
     [/^\/wallet-requests$/, staffOnly(walletRequests)],
     [/^\/slip-cancel-requests$/, staffOnly(slipCancelRequests)],
@@ -65,6 +68,7 @@ startApp({
     { href: '#/prize-assign', icon: '🔗', label: 'Prize set assign', active: (p) => p === '/prize-assign', visible: notAdmin },
     { href: '#/commissions', icon: '%', label: 'Commission', active: (p) => p === '/commissions', visible: notAdmin },
     { href: '#/wallet', icon: '⇄', label: 'Wallet', active: (p) => p === '/wallet', visible: notAdmin },
+    { href: '#/wallet-report', icon: '▤', label: 'Wallet report', active: (p) => p === '/wallet-report' },
     { href: '#/wallet-transfer', icon: '⇆', label: 'ငွေ Transfer', active: (p) => p === '/wallet-transfer', visible: notAdmin },
     { href: '#/wallet-requests', icon: '⇅', label: 'Wallet requests', active: (p) => p === '/wallet-requests', visible: notAdmin },
     { href: '#/slip-cancel-requests', icon: '🗑', label: 'Slip delete requests', active: (p) => p === '/slip-cancel-requests', visible: notAdmin },
