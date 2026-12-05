@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'shan-online-recovery-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'online.db')).href;
@@ -22,6 +23,7 @@ before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
+  await applyLateUserColumns(db);
   await db.execute({ sql: "INSERT INTO settings(key,value) VALUES ('shan_bot_settings',?)", args: [JSON.stringify({ bankroll: 30000, mode: 'auto', stand_at: 5, catch_enabled: true })] });
   const ids = [];
   for (let i = 0; i < 3; i++) {

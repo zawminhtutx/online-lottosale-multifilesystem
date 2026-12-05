@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'game-point-vouchers-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'vouchers.db')).href;
@@ -15,7 +16,7 @@ const { app } = await import('../src/app.js');
 const { signToken } = await import('../src/auth.js');
 const { normalizeVoucherCode, newVoucherCode } = await import('../src/services/game-point-vouchers.js');
 
-let server, base, admin, buyer, buyerId, other;
+let server, base, admin, buyer, buyerId, other, master, masterId, otherMaster;
 const MIGRATIONS = ['030_shan_rooms.sql', '031_shan_game_state.sql', '032_shan_house_wallet.sql',
   '033_shan_presence.sql', '034_game_points.sql', '035_shan_minimum_points.sql', '036_game_point_vouchers.sql'];
 
@@ -23,12 +24,16 @@ before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', ...MIGRATIONS.map((file) => `../db/migrations/${file}`)]) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
+  await applyLateUserColumns(db);
   const account = async (username, role) =>
     signToken(await one(db, `INSERT INTO users(username, password_hash, role, name) VALUES (?, 'unused', ?, ?) RETURNING id, role`, [username, role, username]));
   admin = await account('voucher-admin', 'admin');
   buyer = await account('voucher-buyer', 'user');
   other = await account('voucher-other', 'user');
+  master = await account('voucher-master', 'master');
+  otherMaster = await account('voucher-master2', 'master');
   buyerId = Number((await one(db, "SELECT id FROM users WHERE username = 'voucher-buyer'")).id);
+  masterId = Number((await one(db, "SELECT id FROM users WHERE username = 'voucher-master'")).id);
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -83,10 +88,68 @@ test('the admin prints a run of cards, each with its own code and QR', async () 
   assert.equal((await request('POST', '/api/game-point-vouchers', admin, { points: 0, quantity: 1 })).status, 400);
 });
 
-test('only the admin prints and cancels cards', async () => {
+test('a user never prints cards, and a master only once the admin allows it', async () => {
   assert.equal((await request('POST', '/api/game-point-vouchers', buyer, { points: 100, quantity: 1 })).status, 403);
   assert.equal((await request('GET', '/api/game-point-vouchers', buyer)).status, 403);
   assert.equal((await request('POST', '/api/game-point-vouchers/1/void', buyer)).status, 403);
+
+  // A master is off by default and says so.
+  const refused = await request('POST', '/api/game-point-vouchers', master, { points: 100, quantity: 1 });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /ခွင့်/);
+  assert.equal((await request('GET', '/api/game-point-vouchers', master)).status, 403);
+
+  // Only the admin switches it on, and only for a master.
+  assert.equal((await request('PATCH', `/api/users/${masterId}`, master, { point_card_access: true })).status, 403);
+  assert.equal((await request('PATCH', `/api/users/${buyerId}`, admin, { point_card_access: true })).status, 400);
+  const allowed = await request('PATCH', `/api/users/${masterId}`, admin, { point_card_access: true });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.equal(allowed.body.point_card_access, 1);
+  assert.equal((await request('GET', '/api/auth/me', master)).body.point_card_access, 1);
+  assert.equal((await request('GET', '/api/game-point-vouchers', master)).status, 200);
+});
+
+test('a master sells its own cards and sees nobody else\'s', async () => {
+  const mine = await request('POST', '/api/game-point-vouchers', master, { points: 300, quantity: 2, price: 30000, batch: 'MASTER-A' });
+  assert.equal(mine.status, 201, JSON.stringify(mine.body));
+  const card = mine.body.vouchers[0];
+  assert.equal(card.created_by_username, 'voucher-master');
+
+  // The list is the seller's own stock: the admin's DEC-A run is not in it.
+  const list = await request('GET', '/api/game-point-vouchers', master);
+  assert.ok(list.body.vouchers.length >= 2);
+  assert.ok(list.body.vouchers.every((voucher) => voucher.created_by_username === 'voucher-master'));
+  assert.equal(list.body.can_pick_seller, false);
+  assert.deepEqual(list.body.batches.map((row) => row.batch), ['MASTER-A']);
+
+  // Another master, and the admin's own cards, are out of reach — read, image and cancel alike.
+  assert.equal((await request('GET', `/api/game-point-vouchers/${card.id}`, otherMaster)).status, 403); // not switched on
+  const adminCard = (await request('GET', '/api/game-point-vouchers?batch=DEC-A', admin)).body.vouchers[0];
+  assert.equal((await request('GET', `/api/game-point-vouchers/${adminCard.id}`, master)).status, 404);
+  assert.equal((await request('GET', `/api/game-point-vouchers/${adminCard.id}/qr.png`, master)).status, 404);
+  assert.equal((await request('POST', `/api/game-point-vouchers/${adminCard.id}/void`, master)).status, 404);
+  assert.equal((await request('GET', `/api/game-point-vouchers/${card.id}/qr.png`, master)).headers.get('content-type'), 'image/png');
+
+  // A card a master printed is redeemed like any other.
+  const redeemed = await request('POST', '/api/game-wallet/redeem', other, { code: card.code, request_id: 'master_card_redeem_req_01' });
+  assert.equal(redeemed.status, 200, JSON.stringify(redeemed.body));
+  assert.equal(redeemed.body.points, 300);
+
+  // The admin reads every card and can single out one seller's stock.
+  const asAdmin = await request('GET', `/api/game-point-vouchers?created_by=${masterId}`, admin);
+  assert.equal(asAdmin.body.vouchers.length, 2);
+  assert.equal(asAdmin.body.can_pick_seller, true);
+  assert.ok(asAdmin.body.sellers.some((seller) => seller.username === 'voucher-master' && Number(seller.cards) === 2));
+  assert.ok((await request('GET', '/api/game-point-vouchers', admin)).body.sellers.length >= 2);
+  assert.equal((await request('POST', `/api/game-point-vouchers/${mine.body.vouchers[1].id}/void`, admin)).status, 200);
+
+  // Switching the master off stops new runs; the cards already sold keep working.
+  assert.equal((await request('PATCH', `/api/users/${masterId}`, admin, { point_card_access: false })).body.point_card_access, 0);
+  assert.equal((await request('POST', '/api/game-point-vouchers', master, { points: 300, quantity: 1 })).status, 403);
+  const still = await request('POST', '/api/game-point-vouchers', admin, { points: 300, quantity: 1, batch: 'MASTER-A' });
+  assert.equal(still.status, 201);
+  assert.equal((await request('POST', '/api/game-wallet/redeem', other, { code: still.body.vouchers[0].code, request_id: 'master_off_redeem_req_01' })).status, 200);
+  assert.equal((await request('PATCH', `/api/users/${masterId}`, admin, { point_card_access: true })).body.point_card_access, 1);
 });
 
 test('redeeming a card loads its points once', async () => {
@@ -160,7 +223,7 @@ test('the stock list filters by status, batch and code, and totals what is print
   assert.equal(all.status, 200);
   assert.equal(all.body.totals.cards, all.body.vouchers.length);
   assert.ok(all.body.vouchers.every((voucher) => voucher.qr === undefined)); // images only when asked for
-  assert.deepEqual(all.body.batches.map((batch) => batch.batch).sort(), ['DEC-A', 'DEC-B', 'DEC-C']);
+  assert.deepEqual(all.body.batches.map((batch) => batch.batch).sort(), ['DEC-A', 'DEC-B', 'DEC-C', 'MASTER-A']);
 
   const batch = await request('GET', '/api/game-point-vouchers?batch=DEC-A', admin);
   assert.equal(batch.body.vouchers.length, 3);
@@ -169,10 +232,13 @@ test('the stock list filters by status, batch and code, and totals what is print
   assert.equal(batch.body.totals.points, 1500);
   assert.equal(batch.body.totals.active_price, 150000);
 
-  const redeemed = await request('GET', '/api/game-point-vouchers?status=redeemed', admin);
+  // Only the admin's own DEC-B card was redeemed by the buyer; the master's cards went to another
+  // account, so the sums are read per batch to stay independent of the other tests' runs.
+  const redeemed = await request('GET', '/api/game-point-vouchers?status=redeemed&batch=DEC-B', admin);
   assert.ok(redeemed.body.vouchers.every((voucher) => voucher.status === 'redeemed'));
   assert.equal(redeemed.body.totals.redeemed_points, 1500);
   assert.equal(redeemed.body.vouchers[0].redeemed_by_username, 'voucher-buyer');
+  assert.ok((await request('GET', '/api/game-point-vouchers?status=redeemed', admin)).body.totals.redeemed >= 2);
 
   const one = await request('GET', `/api/game-point-vouchers?search=${batch.body.vouchers[0].code.toLowerCase()}`, admin);
   assert.equal(one.body.vouchers.length, 1);

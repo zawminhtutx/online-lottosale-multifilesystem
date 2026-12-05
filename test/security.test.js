@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'lotto-sec-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(dir, 'test.db')).href;
@@ -63,6 +64,7 @@ before(async () => {
   for (const f of ['schema.sql', 'seed.sql']) {
     await db.executeMultiple(readFileSync(new URL(`../db/${f}`, import.meta.url), 'utf8'));
   }
+  await applyLateUserColumns(db);
   await db.execute({
     sql: `INSERT INTO users (username, password_hash, role, name) VALUES ('admin', ?, 'admin', 'Admin')`,
     args: [await bcrypt.hash('admin123', 4)],

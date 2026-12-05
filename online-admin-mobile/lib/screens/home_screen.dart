@@ -55,12 +55,13 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final t in _allTiles)
         if (t.label != 'Masters' &&
             t.label != 'Admins' &&
-            !_adminOnlyTiles.contains(t.label) &&
+            (!_adminOnlyTiles.contains(t.label) || session.sellsPointCards) &&
             (!_bookTiles.contains(t.label) || session.isBook) &&
             !(session.isAgent && _notForAgent.contains(t.label)))
           t,
   ];
-  // Game point cards are printed money: the admin alone prints and cancels them.
+  // Game point cards are printed money: the admin prints them, and so does a master the admin has
+  // switched on (Session.sellsPointCards).
   static const _adminOnlyTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
   // These tiles are only shown to master (book) accounts.
   static const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};

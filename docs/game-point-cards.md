@@ -1,8 +1,10 @@
 # Game point cards (ဂိမ်းပွိုင့် ကဒ်)
 
-A game point card is a prepaid card the admin prints and sells for cash. The card carries a code
-and a QR of that same code; the buyer loads the points in the user app by scanning the QR with any
-QR app and pasting the code, or by typing the code off the card.
+A game point card is a prepaid card the admin — or a master the admin has switched on — prints and
+sells for cash. The card carries a code and a QR of that same code; the buyer loads the points in
+the user app by scanning the QR with any QR app and pasting the code, or by typing the code off the
+card. The QR can also be sent as an image: the dashboard shares or saves the PNG, and the admin app
+hands it to the phone's share sheet (Viber, Messenger, mail).
 
 The code is the whole secret — 12 characters from an alphabet with no look-alikes (no `0`/`O`,
 `1`/`I`/`L`, `U`), written as `GP-XXXX-XXXX-XXXX`. A printed sheet is therefore money: keep it like
@@ -10,8 +12,9 @@ cash, and cancel any card that goes missing.
 
 ## Before the first run
 
-The cards live in their own table, added by migration 036. Run it once against the live database
-while the app is stopped:
+The cards live in their own table (migration 036), and a master's right to sell them is a column on
+the account (migration 037). Run the migrations once against the live database while the app is
+stopped:
 
 ```
 npm run migrate
@@ -19,6 +22,17 @@ npm run migrate
 
 The game point wallet must be enabled (`settings.game_points_enabled = '1'`, migration 034 sets it);
 without it the card endpoints answer 404.
+
+## Who may sell
+
+The admin always. A master only while the admin has switched it on:
+
+- Dashboard → **Masters** → the **Game point cards** column: *Allow* / *Deny*.
+- Admin app → **Masters** → the account's QR switch, or its page → *ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်*.
+
+A seller sees and cancels only the cards it printed itself; the admin sees every card and can read
+one seller's stock with the **All sellers** filter. Switching a master off stops new runs and leaves
+the cards it already sold working, so nothing a buyer is holding breaks.
 
 ## Printing and selling
 
@@ -31,7 +45,10 @@ Admin dashboard → **Wallet report**'s neighbour in the sidebar, **Game point c
    row for cutting up; the newest 120 cards of a filtered list are printed at a time.
 3. Sell the card at the counter. Nothing is recorded as sold until the buyer redeems it — the list's
    "Unsold value" is what is still out there at the printed price.
-4. A spoiled or missing card: **Cancel**. It can never be redeemed afterwards. A card that has
+4. To send a card to a buyer instead of handing it over: **Send image** (dashboard) or **QR ပုံ ပို့**
+   (admin app) shares the QR as a PNG; the admin app can also send a whole run's images at once.
+   Where the browser has no share sheet the dashboard saves the PNG so it can be attached by hand.
+5. A spoiled or missing card: **Cancel**. It can never be redeemed afterwards. A card that has
    already been used cannot be cancelled, because its points are in a wallet.
 
 A batch can be reprinted at any time: filter by the batch and print the list again.
@@ -56,12 +73,14 @@ expiry, and who redeemed it and when. Printing a run and cancelling a card are a
 
 ## API
 
-All card endpoints are admin-only; redeeming is for the account loading the points.
+The card endpoints are for the admin and a switched-on master (`users.point_card_access`), and a
+master is scoped to its own cards; redeeming is for the account loading the points. The admin grants
+the right with `PATCH /api/users/:id { "point_card_access": true }`.
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | POST | `/api/game-point-vouchers` | Prints a run: `points`, `quantity`, optional `price`, `batch`, `note`, `expires_at`. Returns the cards with their QR as data URLs. |
-| GET | `/api/game-point-vouchers` | The stock with totals and batch labels. Filters: `status`, `batch`, `search`, `from`, `to`, `limit`, `include_qr`. |
+| GET | `/api/game-point-vouchers` | The stock with totals, batch labels and sellers. Filters: `status`, `batch`, `search`, `created_by` (admin), `from`, `to`, `limit`, `include_qr`. |
 | GET | `/api/game-point-vouchers/:id` | One card with a larger QR. |
 | GET | `/api/game-point-vouchers/:id/qr.png` | The QR as a PNG (`size` 120–1024), for printing or sharing. |
 | POST | `/api/game-point-vouchers/:id/void` | Cancels an unsold card. |
@@ -74,5 +93,8 @@ All card endpoints are admin-only; redeeming is for the account loading the poin
   apps.
 - **Printing cards on the Bluetooth thermal printer.** The sheet prints from the dashboard; the
   admin app shows and shares a card but does not send it to the slip printer.
-- **Masters or agents selling cards.** Only the admin prints and cancels them, because the points
-  come out of the house's authority rather than a master's or an agent's wallet.
+- **Agents selling cards.** The right is handed to masters only; an agent sells nothing.
+- **Charging the seller for what it prints.** A master's run costs it nothing today: the points come
+  out of the house's authority, and what the master owes for the cards it sells is settled outside
+  the system. `game_point_vouchers.created_by` and the `price` on each card are what a settlement
+  would be read from.

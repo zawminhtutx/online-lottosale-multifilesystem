@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createClient } from '@libsql/client';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'game-points-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'test.db')).href;
@@ -24,6 +25,7 @@ const { signToken } = await import('../src/auth.js');
 let player, banker;
 before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  await applyLateUserColumns(db);
   player = Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance,unlimited) VALUES ('points-player','x','user','player',1000000,1) RETURNING id")).id);
   banker = Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance) VALUES ('points-banker','x','user','banker',1000000) RETURNING id")).id);
 });
@@ -77,6 +79,7 @@ test('migration refuses active game and nonempty old-unit house wallet', async (
   const scratch = createClient({ url: pathToFileURL(join(directory, 'guard.db')).href });
   try {
     for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql']) await scratch.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+    await applyLateUserColumns(scratch);
     await scratch.execute('UPDATE shan_house_wallet SET balance = 1 WHERE id = 1');
     await assert.rejects(scratch.executeMultiple(readFileSync(new URL('../db/migrations/034_game_points.sql', import.meta.url), 'utf8')), /constraint/i);
     assert.equal(Number((await one(scratch, "SELECT value FROM settings WHERE key = 'schema_version'")).value), 33);

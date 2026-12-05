@@ -79,6 +79,10 @@ export default async function users(main, { query, rerender }) {
       label: t('Hot numbers edit'),
       render: (u) => hotEditToggle(u, rerender),
     },
+    role === 'master' && role0 === 'admin' && {
+      label: t('Game point cards'),
+      render: (u) => pointCardToggle(u, rerender),
+    },
     { label: t('Balance'), align: 'right', render: (u) => balanceCell(u) },
     { label: t('Status'), render: (u) => badge(u.status) },
     role === 'master' && role0 === 'admin' && { label: t('Created'), render: (u) => dateTime(u.created_at) },
@@ -163,6 +167,24 @@ function hotEditToggle(u, rerender) {
     await busy(e.currentTarget, async () => {
       await api.patch(`/users/${u.id}`, { hot_edit: value });
       toast(value ? t('Hot numbers allowed for {name}', { name: u.username }) : t('Hot numbers denied for {name}', { name: u.username }));
+      rerender();
+    }).catch(() => {});
+  };
+  return h('div', { class: 'actions', onclick: (e) => e.stopPropagation() },
+    h('button', { type: 'button', class: on ? 'btn btn-sm btn-good' : 'btn btn-sm', 'aria-pressed': String(on), onclick: set(true) }, `${on ? '✓ ' : ''}${t('Allow')}`),
+    h('button', { type: 'button', class: !on ? 'btn btn-sm btn-danger' : 'btn btn-sm', 'aria-pressed': String(!on), onclick: set(false) }, `${!on ? '✓ ' : ''}${t('Deny')}`));
+}
+
+// The admin lets a master print and sell game point cards, or takes the right back. Cards the
+// master already printed stay valid either way.
+function pointCardToggle(u, rerender) {
+  const on = !!u.point_card_access;
+  const set = (value) => async (e) => {
+    e.stopPropagation();
+    if (value === on) return;
+    await busy(e.currentTarget, async () => {
+      await api.patch(`/users/${u.id}`, { point_card_access: value });
+      toast(value ? t('Card selling allowed for {name}', { name: u.username }) : t('Card selling denied for {name}', { name: u.username }));
       rerender();
     }).catch(() => {});
   };

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createClient } from '@libsql/client';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'shan-minimum-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'test.db')).href;
@@ -20,6 +21,7 @@ const { purchaseGamePoints } = await import('../src/services/game-points.js');
 let user, room;
 before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  await applyLateUserColumns(db);
   user = Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance) VALUES ('min-player','x','user','player',100000) RETURNING id")).id);
   await withTransaction((tx) => purchaseGamePoints(tx, user, 100, 'minimum_purchase_test_01'));
   room = Number((await one(db, 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', [user])).id);
@@ -48,6 +50,7 @@ test('migration preserves existing turn records and foreign keys', async () => {
   const scratch = createClient({ url: pathToFileURL(join(directory, 'existing.db')).href });
   try {
     for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql']) await scratch.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+    await applyLateUserColumns(scratch);
     const person = Number((await one(scratch, "INSERT INTO users(username,password_hash,role,name) VALUES ('old-player','x','user','old') RETURNING id")).id);
     const oldRoom = Number((await one(scratch, 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', [person])).id);
     const turn = Number((await one(scratch, "INSERT INTO shan_banker_turns(room_id,banker_is_bot,initial_bankroll,remaining_bankroll,status) VALUES (?,1,5000,5000,'finished') RETURNING id", [oldRoom])).id);

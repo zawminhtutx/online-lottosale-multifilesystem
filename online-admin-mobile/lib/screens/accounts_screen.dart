@@ -87,6 +87,17 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
+  Future<void> _setPointCards(Map<String, dynamic> u, bool on, Future<void> Function() reload) async {
+    try {
+      await Api.instance.patch('/users/${asInt(u['id'])}', {'point_card_access': on});
+      if (!mounted) return;
+      snack(context, on ? 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့် ပေးပြီး' : 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့် ပိတ်ပြီး');
+      reload();
+    } catch (e) {
+      if (mounted) errorSnack(context, e);
+    }
+  }
+
   Future<void> _setHotEdit(Map<String, dynamic> u, bool on, Future<void> Function() reload) async {
     try {
       await Api.instance.patch('/users/${asInt(u['id'])}', {'hot_edit': on});
@@ -217,6 +228,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
                               child: Switch(
                                 value: asInt(u['hot_edit']) == 1,
                                 onChanged: (on) => _setHotEdit(u, on, reload),
+                              ),
+                            ),
+                          if (canSetHotEdit(session))
+                            Tooltip(
+                              message: 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်',
+                              child: Switch(
+                                value: asInt(u['point_card_access']) == 1,
+                                thumbIcon: const WidgetStatePropertyAll(Icon(Icons.qr_code_2, size: 14)),
+                                onChanged: (on) => _setPointCards(u, on, reload),
                               ),
                             ),
                           isAdmins
@@ -641,6 +661,16 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
     }
   }
 
+  Future<void> _setPointCards(bool on) async {
+    try {
+      await Api.instance.patch('/users/${widget.userId}', {'point_card_access': on});
+      if (mounted) snack(context, on ? 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့် ပေးပြီး' : 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့် ပိတ်ပြီး');
+      _load();
+    } catch (e) {
+      if (mounted) errorSnack(context, e);
+    }
+  }
+
   Future<void> _setHotEdit(bool on) async {
     try {
       await Api.instance.patch('/users/${widget.userId}', {'hot_edit': on});
@@ -883,6 +913,16 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
                   onChanged: _setHotEdit,
                   title: const Text('ဟော့ဂဏန်း ပြင်ခွင့်', style: TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: const Text('ကိုယ့်ဖိုင်ကို ဟော့ဂဏန်း အမြဲပြင်နိုင်သည်။ ခွင့်ပြုလျှင် မျှဝေဖိုင်ကိုလည်း ပြင်နိုင်သည်'),
+                ),
+              ]),
+            if (canSetHotEdit)
+              SectionCard(children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: asInt(u['point_card_access']) == 1,
+                  onChanged: _setPointCards,
+                  title: const Text('ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('ဂိမ်းပွိုင့် ကဒ် (QR) ထုတ်၍ ရောင်းနိုင်သည်။ ပိတ်လိုက်လျှင် ကဒ်အသစ် ထုတ်မရတော့ဘဲ ထုတ်ပြီးကဒ်များကို ဆက်သုံးနိုင်သည်'),
                 ),
               ]),
             if (canSetLedgerMail)

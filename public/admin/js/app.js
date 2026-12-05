@@ -31,6 +31,8 @@ const onlyFor = (allowed, page) => (main, ctx) =>
 const bookOnly = (page) => onlyFor(['master'], page);
 const staffOnly = (page) => onlyFor(['master', 'agent'], page);
 const adminNav = isAdmin;
+// Printing game point cards: the admin always, a master once the admin switches it on.
+const sellsPointCards = (user) => isAdmin(user) || Number(user?.point_card_access) === 1;
 const masterNav = isMaster;
 
 const usersTab = (role) => (path, query) => path === '/users' && (query.get('role') ?? 'agent') === role;
@@ -57,8 +59,9 @@ startApp({
     [/^\/slip-cancel-requests$/, staffOnly(slipCancelRequests)],
     [/^\/settings$/, bookOnly(masterSettings)],
     [/^\/shan-settings$/, onlyFor(['admin'], shanSettings)],
-    // Game point cards are printed money: only the admin prints, shows and cancels them.
-    [/^\/game-point-vouchers$/, onlyFor(['admin'], gamePointVouchers)],
+    // Game point cards are printed money: the admin prints them, and so does a master the admin has
+    // switched on (users.point_card_access). The server refuses everyone else.
+    [/^\/game-point-vouchers$/, onlyFor(['admin', 'master'], gamePointVouchers)],
   ],
   nav: [
     { href: '#/dashboard', icon: '◧', label: 'Dashboard', active: (p) => /^\/(dashboard)?$/.test(p) },
@@ -77,7 +80,7 @@ startApp({
     { href: '#/slip-cancel-requests', icon: '🗑', label: 'Slip delete requests', active: (p) => p === '/slip-cancel-requests', visible: notAdmin },
     { href: '#/settings', icon: '⚙', label: 'Settings', active: (p) => p === '/settings', visible: masterNav },
     { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
-    { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: adminNav },
+    { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: sellsPointCards },
     { href: '#/profile', icon: '👤', label: 'Profile', active: (p) => p === '/profile' },
   ],
 });

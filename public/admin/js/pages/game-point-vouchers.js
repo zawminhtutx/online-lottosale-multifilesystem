@@ -5,7 +5,7 @@
 //
 // The points come out of the house's authority: redeeming credits the buyer's game point wallet and
 // moves no Ks, because the card was already paid for at the counter.
-import { api } from '/common/js/api.js';
+import { api, session } from '/common/js/api.js';
 import { t } from '/common/js/i18n.js';
 import { badge, busy, confirmDialog, dateTime, field, h, input, money, mount, openModal, pageHeader, select, table, toast } from '/common/js/ui.js';
 
@@ -21,13 +21,15 @@ export default async function gamePointVouchers(main, { query, rerender }) {
   const search = query.get('search') ?? '';
   const from = query.get('from') ?? '';
   const to = query.get('to') ?? '';
+  // created_by: whose cards. A master is pinned to its own by the server; the admin may pick a seller.
+  const createdBy = query.get('created_by') ?? '';
 
-  const params = new URLSearchParams(Object.entries({ status, batch, search, from, to }).filter(([, value]) => value));
+  const params = new URLSearchParams(Object.entries({ status, batch, search, from, to, created_by: createdBy }).filter(([, value]) => value));
   const data = await api.get(`/game-point-vouchers${params.size ? `?${params}` : ''}`);
-  const { vouchers, totals, batches } = data;
+  const { vouchers, totals, batches, sellers = [], can_pick_seller: canPickSeller } = data;
 
   const go = (next) => {
-    const merged = new URLSearchParams({ status, batch, search, from, to, ...next });
+    const merged = new URLSearchParams({ status, batch, search, from, to, created_by: createdBy, ...next });
     for (const [key, value] of [...merged]) if (!value) merged.delete(key);
     location.hash = `#/game-point-vouchers${merged.size ? `?${merged}` : ''}`;
   };
@@ -46,12 +48,17 @@ export default async function gamePointVouchers(main, { query, rerender }) {
 
   mount(main,
     pageHeader(t('Game point cards'),
-      t('Printed cards with a QR the buyer scans to load points. {cards} card(s) in this list.', { cards: totals.cards }),
+      session.get()?.user?.role === 'master'
+        ? t('Your own printed cards. The buyer scans the QR to load points. {cards} card(s) in this list.', { cards: totals.cards })
+        : t('Printed cards with a QR the buyer scans to load points. {cards} card(s) in this list.', { cards: totals.cards }),
       newButton, sheetButton, csvButton),
     h('div', { class: 'toolbar' },
       select('status', STATUSES.map(([value, label]) => [value, t(label)]), status, { onchange: (event) => go({ status: event.target.value }) }),
       batches.length > 0 && select('batch', [['', t('All batches')], ...batches.map((row) => [row.batch, `${row.batch} (${row.cards})`])], batch,
         { onchange: (event) => go({ batch: event.target.value }) }),
+      canPickSeller && sellers.length > 0 && select('created_by',
+        [['', t('All sellers')], ...sellers.map((row) => [row.id, `${row.username} (${row.cards})`])], createdBy,
+        { onchange: (event) => go({ created_by: event.target.value }) }),
       searchBox, fromBox, toBox),
     stats(totals),
     table(columns(rerender), vouchers, { empty: t('No cards printed yet') }));
@@ -79,12 +86,14 @@ function columns(rerender) {
     { label: t('Batch'), render: (row) => row.batch ?? '—' },
     { label: t('Status'), render: (row) => h('span', { class: `badge badge-${STATUS_TONE[row.status] ?? 'muted'}` }, t(STATUSES.find(([value]) => value === row.status)?.[1] ?? row.status)) },
     { label: t('Printed'), render: (row) => [dateTime(row.created_at), row.created_by_username && h('div', { class: 'muted' }, row.created_by_username)] },
+    { label: t('Seller'), render: (row) => row.created_by_username ?? '—' },
     { label: t('Expires'), render: (row) => row.expires_at ?? '—' },
     { label: t('Used by'), render: (row) => (row.redeemed_by ? [h('a', { href: `#/users/${row.redeemed_by}` }, row.redeemed_by_username), h('div', { class: 'muted' }, dateTime(row.redeemed_at))] : '—') },
     {
       label: t('QR'),
       render: (row) => h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'btn btn-sm', onclick: (event) => busy(event.target, () => showCard(row.id)).catch(() => {}) }, t('Show QR')),
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: (event) => busy(event.target, () => sendCardImage(row.id)).catch(() => {}) }, t('Send image')),
         row.status === 'active' && h('button', { type: 'button', class: 'btn btn-sm btn-danger', onclick: (event) => cancelCard(row, event.target, rerender) }, t('Cancel'))),
     },
   ];
@@ -119,15 +128,59 @@ function printRun(rerender) {
   });
 }
 
+// The QR as a file, built from the image the server already sent, so sharing needs no second trip.
+function cardFile(card) {
+  const base64 = card.qr.slice(card.qr.indexOf(',') + 1);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new File([bytes], `${card.code}.png`, { type: 'image/png' });
+}
+
+function saveFile(file) {
+  const link = h('a', { href: URL.createObjectURL(file), download: file.name });
+  document.body.append(link);
+  link.click();
+  setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+}
+
+// Sends the card's QR as an image — the phone's share sheet where the browser has one (Viber,
+// Messenger, mail), otherwise it saves the PNG so it can be attached by hand.
+function shareCardFile(card) {
+  const file = cardFile(card);
+  const text = `${card.code} · ${money(card.points)} ${t('point')}`;
+  if (navigator.canShare?.({ files: [file] })) {
+    return navigator.share({ files: [file], title: t('Game point card'), text })
+      .catch((error) => {
+        if (error?.name === 'AbortError') return;
+        saveFile(file);
+        toast(t('Image saved — attach it to your message'));
+      });
+  }
+  saveFile(file);
+  toast(t('Image saved — attach it to your message'));
+  return Promise.resolve();
+}
+
+// From the list: fetch the one card, then share or save its image.
+async function sendCardImage(id) {
+  const card = await api.get(`/game-point-vouchers/${id}`);
+  await shareCardFile(card);
+}
+
 async function showCard(id) {
   const card = await api.get(`/game-point-vouchers/${id}`);
+  const imageButton = h('button', { type: 'button', class: 'btn', onclick: (event) => busy(event.target, () => shareCardFile(card)).catch(() => {}) },
+    t('Send image'));
+  const saveButton = h('button', { type: 'button', class: 'btn', onclick: () => saveFile(cardFile(card)) }, t('Save image'));
   openModal({
     title: t('Game point card'),
     body: h('div', { class: 'qr-card', style: 'text-align:center' },
       h('img', { src: card.qr, alt: card.code, width: 260, height: 260, style: 'image-rendering:pixelated' }),
       h('code', { style: 'display:block;font-size:20px;letter-spacing:2px;margin-top:8px' }, card.code),
       h('div', { class: 'muted' }, `${money(card.points)} ${t('point')}${card.price === null ? '' : ` · ${money(card.price)} ${t('Ks')}`}`),
-      card.expires_at && h('div', { class: 'muted' }, `${t('Expires')}: ${card.expires_at}`)),
+      card.expires_at && h('div', { class: 'muted' }, `${t('Expires')}: ${card.expires_at}`),
+      h('div', { class: 'actions', style: 'justify-content:center;margin-top:10px' }, imageButton, saveButton)),
     submitLabel: t('Print'),
     cancelLabel: t('Close'),
     onSubmit: () => printCards([card]),

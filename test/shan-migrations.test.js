@@ -17,7 +17,7 @@ test('all migrations run on a fresh isolated local database', async () => {
     await import('../scripts/migrate.mjs?repeat=1');
     verify = createClient({ url });
     const version = await verify.execute("SELECT value FROM settings WHERE key = 'schema_version'");
-    assert.equal(Number(version.rows[0].value), 36);
+    assert.equal(Number(version.rows[0].value), 37);
     const tables = await verify.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('shan_rooms','shan_hands','shan_bets','shan_house_wallet','shan_house_transactions','shan_presence_sessions','game_point_wallets','game_point_vouchers')");
     assert.equal(tables.rows.length, 8);
     assert.equal(Number((await verify.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 0);

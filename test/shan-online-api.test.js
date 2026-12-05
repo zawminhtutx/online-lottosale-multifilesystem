@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'shan-online-api-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'online.db')).href;
@@ -24,6 +25,7 @@ before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
+  await applyLateUserColumns(db);
   const users = [];
   for (const [username, role] of [['online-first', 'user'], ['online-second', 'user'], ['online-admin', 'admin']]) {
     const row = (await db.execute({ sql: "INSERT INTO users(username, password_hash, role, name, balance) VALUES (?, 'unused', ?, ?, 20000) RETURNING id, role", args: [username, role, username] })).rows[0];

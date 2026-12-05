@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { enablePointFixture } from './helpers/shan-point-fixture.js';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'shan-game-api-test-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'test.db')).href;
@@ -23,6 +24,7 @@ before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
+  await applyLateUserColumns(db);
   await enablePointFixture(db);
   const rows = [];
   for (const [name, balance] of [['prod-banker', 50000], ['prod-player', 20000]]) {

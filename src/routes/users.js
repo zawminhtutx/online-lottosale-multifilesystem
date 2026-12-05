@@ -285,6 +285,7 @@ const updateSchema = z.object({
   ledger_access: z.boolean().optional(), // admin only, masters: Live Ledger of every tree, not just their own
   sale_over: z.boolean().optional(), // upline: this account may save bets over the unit break
   hot_edit: z.boolean().optional(), // admin only: a master may add / edit term hot numbers
+  point_card_access: z.boolean().optional(), // admin only: a master may print and sell game point cards
   // Admins / agents: KPay / WavePay accounts their users send money to.
   kpay_no: z.string().trim().max(30).nullable().optional(),
   kpay_name: z.string().trim().max(50).nullable().optional(),
@@ -339,6 +340,14 @@ router.patch('/:id', requireRole(...UPLINE_ROLES), async (req, res) => {
     body.hot_edit = body.hot_edit ? 1 : 0;
   }
 
+  // Printing game point cards is selling points for cash, so the admin hands the right to a master
+  // one account at a time and can take it back; cards already printed stay valid.
+  if (body.point_card_access !== undefined) {
+    if (req.user.role !== 'admin') throw forbidden('Only the admin can allow selling game point cards');
+    if (target.role !== 'master') throw badRequest('Game point card selling is for master accounts');
+    body.point_card_access = body.point_card_access ? 1 : 0;
+  }
+
   if (body.email !== undefined) body.email = body.email || null;
   if (body.ledger_recipients !== undefined) {
     if (target.role !== 'master') throw badRequest('Ledger recipient emails are for master accounts');
@@ -373,7 +382,7 @@ router.patch('/:id', requireRole(...UPLINE_ROLES), async (req, res) => {
 
   const sets = [];
   const args = [];
-  for (const key of ['name', 'name_mm', 'phone', 'phone2', 'address', 'email', 'master_name', 'logo', 'ledger_recipients', 'ledger_mail', 'status', 'prize_set_id', 'unlimited', 'ledger_access', 'sale_over', 'hot_edit', ...payKeys]) {
+  for (const key of ['name', 'name_mm', 'phone', 'phone2', 'address', 'email', 'master_name', 'logo', 'ledger_recipients', 'ledger_mail', 'status', 'prize_set_id', 'unlimited', 'ledger_access', 'sale_over', 'hot_edit', 'point_card_access', ...payKeys]) {
     if (body[key] !== undefined) { sets.push(`${key} = ?`); args.push(body[key]); }
   }
   if (body.password) { sets.push('password_hash = ?'); args.push(await bcrypt.hash(body.password, 10)); }
@@ -442,11 +451,12 @@ router.put('/:id/role', requireRole('admin', 'master'), async (req, res) => {
     `UPDATE users SET role = ?, parent_id = ?,
             unlimited = CASE WHEN ? = 'admin' THEN 0 ELSE unlimited END,
             ledger_access = CASE WHEN ? = 'master' THEN ledger_access ELSE 0 END,
+            point_card_access = CASE WHEN ? = 'master' THEN point_card_access ELSE 0 END,
             sale_over = CASE WHEN ? IN ('master', 'agent', 'user') THEN sale_over ELSE 0 END,
             hot_edit = CASE WHEN ? = 'master' THEN hot_edit ELSE 0 END,
             updated_at = datetime('now')
      WHERE id = ? RETURNING ${PUBLIC_USER_COLUMNS}`,
-    [body.role, parentId, body.role, body.role, body.role, body.role, target.id]
+    [body.role, parentId, body.role, body.role, body.role, body.role, body.role, target.id]
   );
   await db.execute({
     sql: `INSERT INTO audit_logs (user_id, action, detail) VALUES (?, 'user.role', ?)`,

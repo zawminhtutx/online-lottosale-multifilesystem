@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,15 +28,22 @@ const _statuses = <String, (String, Color)>{
   'void': ('ပယ်ဖျက်ပြီး', Color(0xFFDC2626)),
 };
 
-ImageProvider? _qrImage(Object? dataUrl) {
+// The server sends each card's QR as a data URL, so the bytes are already here: they paint the
+// preview, and they are what gets written to a file to send in a chat.
+Uint8List? _qrBytes(Object? dataUrl) {
   final text = '$dataUrl';
   final comma = text.indexOf(',');
   if (!text.startsWith('data:image') || comma < 0) return null;
   try {
-    return MemoryImage(base64Decode(text.substring(comma + 1)));
+    return base64Decode(text.substring(comma + 1));
   } catch (_) {
     return null;
   }
+}
+
+ImageProvider? _qrImage(Object? dataUrl) {
+  final bytes = _qrBytes(dataUrl);
+  return bytes == null ? null : MemoryImage(bytes);
 }
 
 class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
@@ -150,6 +158,10 @@ class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
       ),
       actions: [
         TextButton(
+          onPressed: () => _shareRunImages(cards),
+          child: const Text('QR ပုံများ ပို့'),
+        ),
+        TextButton(
           onPressed: () => SharePlus.instance.share(ShareParams(text: cards.cast<Map>().map((card) => '${card['code']}  ${asInt(card['points'])} ပွိုင့်').join('\n'))),
           child: const Text('ကုဒ်များ Share'),
         ),
@@ -197,8 +209,12 @@ class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
             child: const Text('ကုဒ် ကော်ပီ'),
           ),
           TextButton(
+            onPressed: () => _shareImage(card),
+            child: const Text('QR ပုံ ပို့'),
+          ),
+          TextButton(
             onPressed: () => SharePlus.instance.share(ShareParams(text: '$code\n${asInt(card['points'])} ပွိုင့်')),
-            child: const Text('Share'),
+            child: const Text('ကုဒ် Share'),
           ),
           if (card['status'] == 'active')
             TextButton(
@@ -212,6 +228,59 @@ class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
         ],
       ),
     );
+  }
+
+  // The QR as an image file: Viber, Messenger, mail — whatever the phone's share sheet offers. The
+  // file is written to this app's own temp folder, so nothing is left in the gallery.
+  Future<void> _shareImage(Map card) async {
+    final bytes = _qrBytes(card['qr']);
+    if (bytes == null) {
+      _say('QR ပုံ မရပါ');
+      return;
+    }
+    try {
+      final folder = await Directory.systemTemp.createTemp('point-card');
+      final file = File('${folder.path}/${card['code']}.png');
+      await file.writeAsBytes(bytes);
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(file.path, mimeType: 'image/png', name: '${card['code']}.png')],
+        text: '${card['code']}  ${asInt(card['points'])} ပွိုင့်',
+      ));
+    } catch (e) {
+      _say('$e');
+    }
+  }
+
+  // From the list, where the row carries no image yet: read the card, then send its QR.
+  Future<void> _shareCard(int id) async {
+    try {
+      final card = Map<String, dynamic>.from(await Api.instance.get('/game-point-vouchers/$id') as Map);
+      await _shareImage(card);
+    } catch (e) {
+      _say('$e');
+    }
+  }
+
+  // A whole run as images, for sending a shop its sheet of cards at once.
+  Future<void> _shareRunImages(List<dynamic> cards) async {
+    final files = <XFile>[];
+    try {
+      final folder = await Directory.systemTemp.createTemp('point-cards');
+      for (final card in cards.cast<Map>()) {
+        final bytes = _qrBytes(card['qr']);
+        if (bytes == null) continue;
+        final file = File('${folder.path}/${card['code']}.png');
+        await file.writeAsBytes(bytes);
+        files.add(XFile(file.path, mimeType: 'image/png', name: '${card['code']}.png'));
+      }
+      if (files.isEmpty) {
+        _say('QR ပုံ မရပါ');
+        return;
+      }
+      await SharePlus.instance.share(ShareParams(files: files, text: 'ဂိမ်းပွိုင့် ကဒ် ${files.length} ခု'));
+    } catch (e) {
+      _say('$e');
+    }
   }
 
   Future<void> _cancel(Map card) async {
@@ -333,10 +402,17 @@ class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
                         dateTime(card['created_at']),
                         if (card['redeemed_by_username'] != null) 'သုံးသူ ${card['redeemed_by_username']}',
                       ].join(' · ')),
-                      trailing: Text(
-                        (_statuses['${card['status']}'] ?? ('${card['status']}', Colors.grey)).$1,
-                        style: TextStyle(color: (_statuses['${card['status']}'] ?? ('', Colors.grey)).$2, fontWeight: FontWeight.bold),
-                      ),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(
+                          (_statuses['${card['status']}'] ?? ('${card['status']}', Colors.grey)).$1,
+                          style: TextStyle(color: (_statuses['${card['status']}'] ?? ('', Colors.grey)).$2, fontWeight: FontWeight.bold),
+                        ),
+                        IconButton(
+                          tooltip: 'QR ပုံ ပို့',
+                          icon: const Icon(Icons.image_outlined),
+                          onPressed: () => _shareCard(asInt(card['id'])),
+                        ),
+                      ]),
                       onTap: () => _showCard(asInt(card['id'])),
                     ),
                   ),

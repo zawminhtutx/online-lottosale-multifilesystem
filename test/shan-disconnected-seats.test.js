@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'shan-seats-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'test.db')).href;
@@ -18,6 +19,7 @@ const { reconcileDisconnectedSeats } = await import('../src/services/shan-discon
 before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/033_shan_presence.sql'])
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  await applyLateUserColumns(db);
 });
 after(() => { db.close(); try { rmSync(directory, { recursive: true, force: true }); } catch {} });
 

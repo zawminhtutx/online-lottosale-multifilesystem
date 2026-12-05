@@ -579,6 +579,15 @@ export const MY = {
   'Printed cards with a QR the buyer scans to load points. {cards} card(s) in this list.':
     'ဝယ်သူက QR ကို scan ဖတ်၍ ပွိုင့်ဖြည့်နိုင်သော ကဒ်များ။ ဤစာရင်းတွင် ကဒ် {cards} ခု။',
   'Card code': 'ကဒ် ကုဒ်',
+  'Your own printed cards. The buyer scans the QR to load points. {cards} card(s) in this list.':
+    'သင်ထုတ်ထားသော ကဒ်များ။ ဝယ်သူက QR ကို scan ဖတ်၍ ပွိုင့်ဖြည့်သည်။ ဤစာရင်းတွင် ကဒ် {cards} ခု။',
+  'All sellers': 'ထုတ်ရောင်းသူ အားလုံး',
+  Seller: 'ထုတ်ရောင်းသူ',
+  'Send image': 'QR ပုံ ပို့မည်',
+  'Save image': 'QR ပုံ သိမ်းမည်',
+  'Image saved — attach it to your message': 'ပုံ သိမ်းပြီး — မက်ဆေ့ချ်တွင် တွဲပို့ပါ',
+  'Card selling allowed for {name}': '{name} ကို ကဒ်ထုတ်ရောင်းခွင့် ပေးပြီး',
+  'Card selling denied for {name}': '{name} ၏ ကဒ်ထုတ်ရောင်းခွင့် ပိတ်ပြီး',
   'Print new cards': 'ကဒ်အသစ် ထုတ်မည်',
   'Print this list': 'ဤစာရင်း ပရင့်ထုတ်မည်',
   'Printed from': 'ထုတ်သည့်ရက် မှ',

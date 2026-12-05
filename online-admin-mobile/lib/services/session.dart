@@ -25,6 +25,8 @@ class Session extends ChangeNotifier {
   // A master or an agent: has a wallet of its own. Deposits it makes come out of that balance.
   bool get isDownline => isMaster || isAgent;
   bool get canSaveOver => isAdmin || asInt(user?['sale_over']) == 1;
+  // Game point cards: the admin always, a master once the admin switches it on.
+  bool get sellsPointCards => isAdmin || asInt(user?['point_card_access']) == 1;
   String get role => '${user?['role'] ?? ''}';
   String get roleName => isAdmin ? 'Admin' : isMaster ? 'Master' : isAgent ? 'Agent' : '';
   int get id => (user?['id'] as num?)?.toInt() ?? 0;

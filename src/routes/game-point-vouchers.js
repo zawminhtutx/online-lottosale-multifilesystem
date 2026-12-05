@@ -1,18 +1,28 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
 import { z } from 'zod';
-import { db, one, withTransaction } from '../db.js';
+import { db, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
-import { notFound } from '../errors.js';
+import { forbidden, notFound } from '../errors.js';
 import { gamePointsEnabled } from '../services/game-points.js';
-import { VOUCHER_COLUMNS, createVouchers, listVouchers, voidVoucher } from '../services/game-point-vouchers.js';
+import { createVouchers, listVouchers, readVoucher, voidVoucher } from '../services/game-point-vouchers.js';
 
-// Game point cards (ဂိမ်းပွိုင့် ကဒ်): the admin prints a run of codes with their QR, sells them for
-// cash, and the buyer redeems one in the app (POST /api/game-wallet/redeem) to load the points.
-// Only the admin prints and cancels them — the points come out of the house's authority, not out of
-// a master's or an agent's wallet.
+// Game point cards (ဂိမ်းပွိုင့် ကဒ်): a run of codes with their QR is printed, sold for cash, and the
+// buyer redeems one in the app (POST /api/game-wallet/redeem) to load the points.
+//
+// The admin prints cards, and so does a master the admin has switched on
+// (users.point_card_access) — selling points is the house's business, so the right is handed out one
+// master at a time. A seller reaches only the cards it printed itself; the admin reaches every card
+// and can read one seller's stock with created_by. Turning a master off leaves the cards it already
+// printed valid, so nothing a buyer is holding stops working.
 export const router = Router();
-router.use(requireRole('admin'));
+router.use(requireRole('admin', 'master'));
+router.use((req, _res, next) => {
+  if (req.user.role === 'admin' || Number(req.user.point_card_access) === 1) return next();
+  next(forbidden('ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့် မရှိပါ — admin ကို ခွင့်ပြုပေးရန် ဆက်သွယ်ပါ'));
+});
+// null for the admin: every card. A master's own id: the cards it printed.
+const ownerOf = (user) => (user.role === 'admin' ? null : user.id);
 
 const id = z.coerce.number().int().positive();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -22,6 +32,12 @@ const qrDataUrl = (code, width = 240) =>
   QRCode.toDataURL(code, { errorCorrectionLevel: 'M', margin: 1, width, color: { dark: '#000000ff', light: '#ffffffff' } });
 const withQr = async (vouchers, width) =>
   Promise.all(vouchers.map(async (voucher) => ({ ...voucher, qr: await qrDataUrl(voucher.code, width) })));
+
+async function ownCard(req) {
+  const card = await readVoucher(db, id.parse(req.params.voucherId), { ownerId: ownerOf(req.user) });
+  if (!card) throw notFound('That card was not found');
+  return card;
+}
 
 router.post('/', async (req, res) => {
   const body = z.object({
@@ -55,41 +71,46 @@ router.get('/', async (req, res) => {
     status: z.enum(['active', 'redeemed', 'void']).optional(),
     batch: z.string().trim().max(40).optional(),
     search: z.string().trim().max(40).optional(),
+    created_by: id.optional(),
     from: day.optional(),
     to: day.optional(),
     limit: z.coerce.number().int().min(1).max(500).default(200),
     // Printing a sheet needs the images; the plain list does not, so they are asked for.
     include_qr: z.enum(['0', '1']).default('0'),
   }).parse(req.query);
-  const result = await listVouchers(db, q);
+  const owner = ownerOf(req.user);
+  const result = await listVouchers(db, { ...q, createdBy: owner ?? q.created_by });
   res.json({
     ...result,
     vouchers: q.include_qr === '1' ? await withQr(result.vouchers.slice(0, 120), 200) : result.vouchers,
     qr_limit: 120,
+    // The dashboard hides the seller filter when there is nothing to choose.
+    can_pick_seller: owner === null,
   });
 });
 
 router.get('/:voucherId', async (req, res) => {
-  const voucherId = id.parse(req.params.voucherId);
-  const voucher = await one(db, `SELECT ${VOUCHER_COLUMNS} FROM game_point_vouchers WHERE id = ?`, [voucherId]);
-  if (!voucher) throw notFound('That card was not found');
-  res.json({ ...voucher, qr: await qrDataUrl(voucher.code, 420) });
+  const card = await ownCard(req);
+  res.json({ ...card, qr: await qrDataUrl(card.code, 420) });
 });
 
-// The card's QR as an image, for a print sheet or a mobile share. Both apps send the bearer token
-// with the request, so an unsold code is never served to a stranger.
+// The card's QR as an image: the dashboard downloads or shares it, the admin app saves it to send
+// in a chat. Both send the bearer token with the request, so an unsold code is never served to a
+// stranger, and a master is served only its own cards.
 router.get('/:voucherId/qr.png', async (req, res) => {
-  const voucherId = id.parse(req.params.voucherId);
+  const card = await ownCard(req);
   const width = z.coerce.number().int().min(120).max(1024).default(420).parse(req.query.size ?? 420);
-  const voucher = await one(db, 'SELECT code FROM game_point_vouchers WHERE id = ?', [voucherId]);
-  if (!voucher) throw notFound('That card was not found');
-  const png = await QRCode.toBuffer(voucher.code, { errorCorrectionLevel: 'M', margin: 1, width, type: 'png' });
-  res.set('content-type', 'image/png').set('cache-control', 'private, max-age=86400').send(png);
+  const png = await QRCode.toBuffer(card.code, { errorCorrectionLevel: 'M', margin: 1, width, type: 'png' });
+  res
+    .set('content-type', 'image/png')
+    .set('content-disposition', `inline; filename="${card.code}.png"`)
+    .set('cache-control', 'private, max-age=86400')
+    .send(png);
 });
 
 router.post('/:voucherId/void', async (req, res) => {
   const voucherId = id.parse(req.params.voucherId);
-  const voucher = await withTransaction((tx) => voidVoucher(tx, { actorId: req.user.id, id: voucherId }));
+  const voucher = await withTransaction((tx) => voidVoucher(tx, { actorId: req.user.id, id: voucherId, ownerId: ownerOf(req.user) }));
   await db.execute({
     sql: `INSERT INTO audit_logs (user_id, action, detail) VALUES (?, 'game_point_voucher.void', ?)`,
     args: [req.user.id, JSON.stringify({ id: voucher.id, points: voucher.points, batch: voucher.batch })],
