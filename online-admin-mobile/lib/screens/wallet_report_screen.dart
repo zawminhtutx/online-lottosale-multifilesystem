@@ -31,7 +31,7 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
   String masterId = '';
   String agentId = '';
   String search = '';
-  bool showAll = false; // accounts that never played are left out until asked for
+  bool playedOnly = false; // every player is listed; this narrows it to the ones who have played
   DateTime? from, to;
   List<Map> masters = const [];
   List<Map> agents = const [];
@@ -47,7 +47,7 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
       if (search.isNotEmpty) 'search': search,
       if (from != null) 'from': _date(from),
       if (to != null) 'to': _date(to),
-      if (showAll) 'all': '1',
+      if (playedOnly) 'played_only': '1',
     };
     final path = query.isEmpty
         ? '/game-wallet/report'
@@ -95,7 +95,7 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
   }
 
   Future<void> _clear() async {
-    setState(() { role = ''; masterId = ''; agentId = ''; search = ''; showAll = false; from = null; to = null; });
+    setState(() { role = ''; masterId = ''; agentId = ''; search = ''; playedOnly = false; from = null; to = null; });
     await _loader.currentState?.reload();
   }
 
@@ -176,10 +176,10 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
                     },
                   ),
                 FilterChip(
-                  label: const Text('မကစားသူများပါ'),
-                  selected: showAll,
+                  label: const Text('ကစားဖူးသူများသာ'),
+                  selected: playedOnly,
                   onSelected: (value) async {
-                    setState(() => showAll = value);
+                    setState(() => playedOnly = value);
                     await reload();
                   },
                 ),

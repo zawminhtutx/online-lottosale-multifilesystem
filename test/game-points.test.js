@@ -181,19 +181,24 @@ test('game wallet report shows each account win or loss under its master and age
     assert.equal(row('report-loser').net, -1500);
     assert.equal(row('report-direct').net, 0);
 
-    // Accounts that never played stay out until they are asked for.
-    assert.equal(row('report-quiet'), undefined);
-    assert.ok((await read('?all=1')).accounts.some((entry) => entry.username === 'report-quiet'));
+    // Every player is in the report, played or not; played_only narrows it to the ones who have.
+    assert.ok(row('report-quiet'));
+    assert.equal(row('report-quiet').net, 0);
+    assert.equal(row('report-quiet').balance, 0);
+    assert.ok(!(await read('?played_only=1')).accounts.some((entry) => entry.username === 'report-quiet'));
     assert.ok(!report.accounts.some((entry) => entry.role === 'admin'));
 
     // Filters: role, master, agent, free text and a date window over the sums.
     assert.ok((await read('?role=user')).accounts.every((entry) => entry.role === 'user'));
-    const underMaster = await read(`?master_id=${Number(master.id)}`);
+    const underMaster = await read(`?master_id=${Number(master.id)}&played_only=1`);
     assert.deepEqual(underMaster.accounts.map((entry) => entry.username).sort(), ['report-direct', 'report-loser', 'report-winner']);
-    const underAgent = await read(`?agent_id=${Number(agent.id)}`);
+    // The master and its agent are in the tree too, so the unnarrowed list holds them as well.
+    assert.deepEqual((await read(`?master_id=${Number(master.id)}`)).accounts.map((entry) => entry.username).sort(),
+      ['report-agent', 'report-direct', 'report-loser', 'report-master', 'report-quiet', 'report-winner']);
+    const underAgent = await read(`?agent_id=${Number(agent.id)}&played_only=1`);
     assert.deepEqual(underAgent.accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
     assert.deepEqual((await read('?search=report-winner')).accounts.map((entry) => entry.username), ['report-winner']);
-    const quietWindow = await read('?from=2000-01-01&to=2000-01-02&all=1');
+    const quietWindow = await read('?from=2000-01-01&to=2000-01-02');
     assert.equal(quietWindow.totals.net, 0);
     assert.equal(quietWindow.accounts.find((entry) => entry.username === 'report-winner').balance, 7500);
 
@@ -204,10 +209,10 @@ test('game wallet report shows each account win or loss under its master and age
     assert.equal(underAgent.totals.accounts, 2);
 
     // Each upline reads its own tree only; a bettor has no report at all.
-    const asMaster = await read('', master);
+    const asMaster = await read('?played_only=1', master);
     assert.deepEqual(asMaster.accounts.map((entry) => entry.username).sort(), ['report-direct', 'report-loser', 'report-winner']);
     assert.ok(!asMaster.accounts.some((entry) => entry.username === 'report-outsider'));
-    assert.deepEqual((await read('', agent)).accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
+    assert.deepEqual((await read('?played_only=1', agent)).accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
     assert.equal(await status('', winner), 403);
     assert.equal(await status('?from=nope', admin), 400);
   } finally { await new Promise((resolve) => server.close(resolve)); }

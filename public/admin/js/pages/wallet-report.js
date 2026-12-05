@@ -32,14 +32,14 @@ export default async function walletReport(main, { query }) {
   const search = query.get('search') ?? '';
   const from = query.get('from') ?? '';
   const to = query.get('to') ?? '';
-  // Accounts that never played are left out until they are asked for.
-  const all = query.get('all') === '1' ? '1' : '';
+  // Every player is listed, played or not; this narrows it to the ones who have.
+  const playedOnly = query.get('played_only') === '1' ? '1' : '';
   const viewer = session.get()?.user;
   const pickMaster = viewer?.role === 'admin';
   const pickAgent = viewer?.role !== 'agent';
 
   const params = new URLSearchParams(
-    Object.entries({ role, master_id: masterId, agent_id: agentId, search, from, to, all }).filter(([, value]) => value));
+    Object.entries({ role, master_id: masterId, agent_id: agentId, search, from, to, played_only: playedOnly }).filter(([, value]) => value));
   const [report, masters, agents] = await Promise.all([
     api.get(`/game-wallet/report${params.size ? `?${params}` : ''}`),
     pickMaster ? api.get('/users?role=master') : [],
@@ -48,7 +48,7 @@ export default async function walletReport(main, { query }) {
   const { accounts, totals } = report;
 
   const go = (next) => {
-    const merged = new URLSearchParams({ role, master_id: masterId, agent_id: agentId, search, from, to, all, ...next });
+    const merged = new URLSearchParams({ role, master_id: masterId, agent_id: agentId, search, from, to, played_only: playedOnly, ...next });
     for (const [key, value] of [...merged]) if (!value) merged.delete(key);
     location.hash = `#/wallet-report${merged.size ? `?${merged}` : ''}`;
   };
@@ -60,15 +60,15 @@ export default async function walletReport(main, { query }) {
   const toBox = input('to', { type: 'date', value: to, title: 'ကစားသည့်ရက် အထိ' });
   toBox.addEventListener('change', () => go({ to: toBox.value }));
 
-  const allButton = h('button', { type: 'button', class: all ? 'btn btn-good' : 'btn', onclick: () => go({ all: all ? '' : '1' }) },
-    all ? '✓ မကစားသူများပါ ပြထား' : 'မကစားသူများပါ ပြမည်');
+  const playedButton = h('button', { type: 'button', class: playedOnly ? 'btn btn-good' : 'btn', onclick: () => go({ played_only: playedOnly ? '' : '1' }) },
+    playedOnly ? '✓ ကစားဖူးသူများသာ' : 'ကစားဖူးသူများသာ ပြမည်');
   const exportButton = h('button', { type: 'button', class: 'btn', onclick: () => downloadCsv(accounts, { from, to }) }, t('Export CSV'));
   const clearButton = h('button', { type: 'button', class: 'btn', onclick: () => (location.hash = '#/wallet-report') }, t('Clear filters'));
 
   mount(main,
     pageHeader('ဂိမ်းပွိုင့် ငွေစာရင်း (အရှုံး / အနိုင်)',
-      `Game wallet မှ ထိုးငွေ၊ အနိုင်နှင့် အရှုံးအနိုင်ကို သက်ဆိုင်ရာ master / agent အလိုက် ပြသည်။ အကောင့် ${money(totals.accounts)} ခု။`,
-      allButton, exportButton, clearButton),
+      `Game wallet (ဂိမ်းပွိုင့်) မှ ထိုးငွေ၊ အနိုင်နှင့် အရှုံးအနိုင်ကို ကစားသူတိုင်းအတွက် သက်ဆိုင်ရာ master / agent အလိုက် ပြသည် (ကျပ်ငွေစာရင်း မပါ)။ အကောင့် ${money(totals.accounts)} ခု။`,
+      playedButton, exportButton, clearButton),
     h('div', { class: 'toolbar' },
       select('role', roleOptions.map(([value, label]) => [value, t(label)]), role, { onchange: (event) => go({ role: event.target.value }) }),
       pickMaster && select('master_id', [['', t('All masters')], ...masters.map((row) => [row.id, accountLabel(row)])], masterId,

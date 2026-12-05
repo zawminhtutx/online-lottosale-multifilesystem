@@ -42,8 +42,9 @@ router.post('/purchase', requireRole(...WALLET_ROLES), async (req, res) => {
 // read as a group. Points bought with Ks and points loaded off a card are shown too, but they are
 // not part of the win or loss: that figure is the game's own result (stakes, winnings, refunds).
 //
-// Scope follows the account tree: the admin reads every account, a master its own agents and users,
-// an agent its own users.
+// Scope follows the account tree: the admin reads every player in the system, a master its own
+// agents and users, an agent its own users. Every account is listed, played or not, so the report
+// is the whole book rather than only today's busy seats.
 const GAME_RESULT_TYPES = ['bet', 'win', 'refund'];
 const GAME_TOPUP_TYPES = ['purchase', 'voucher'];
 const reportDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -58,8 +59,9 @@ router.get('/report', requireRole(...UPLINE_ROLES), async (req, res) => {
       search: z.string().trim().max(50).optional(),
       from: reportDay.optional(),
       to: reportDay.optional(),
-      // By default only accounts that hold points or have played; everyone in the tree with all=1.
-      all: z.enum(['0', '1']).default('0'),
+      // Every player in the tree is listed, whether they have played or not — a report of all the
+      // accounts, not only the busy ones. played_only=1 narrows it to those with a wallet or a bet.
+      played_only: z.enum(['0', '1']).default('0'),
       limit: z.coerce.number().int().min(1).max(2000).default(500),
     })
     .parse(req.query);
@@ -79,7 +81,7 @@ router.get('/report', requireRole(...UPLINE_ROLES), async (req, res) => {
     inner.push("(u.username LIKE ? ESCAPE '!' OR u.name LIKE ? ESCAPE '!' OR u.name_mm LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!')");
     innerArgs.push(needle, needle, needle, needle);
   }
-  if (q.all === '0') inner.push('(w.user_id IS NOT NULL OR m.user_id IS NOT NULL)');
+  if (q.played_only === '1') inner.push('(w.user_id IS NOT NULL OR m.user_id IS NOT NULL)');
   const outer = ['1 = 1'];
   const outerArgs = [];
   if (q.master_id) { outer.push('master_id = ?'); outerArgs.push(q.master_id); }
@@ -139,6 +141,6 @@ router.get('/report', requireRole(...UPLINE_ROLES), async (req, res) => {
       players_ahead: accounts.filter((row) => Number(row.net) > 0).length,
       players_behind: accounts.filter((row) => Number(row.net) < 0).length,
     },
-    filters: { role: q.role ?? '', master_id: q.master_id ?? null, agent_id: q.agent_id ?? null, from: q.from ?? '', to: q.to ?? '', all: q.all, limit: q.limit },
+    filters: { role: q.role ?? '', master_id: q.master_id ?? null, agent_id: q.agent_id ?? null, from: q.from ?? '', to: q.to ?? '', played_only: q.played_only, limit: q.limit },
   });
 });
