@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createClient } from '@libsql/client';
+
+test('all migrations run on a fresh isolated local database', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'shan-migrations-'));
+  const url = pathToFileURL(join(directory, 'local.db')).href;
+  process.env.TURSO_DATABASE_URL = url;
+  delete process.env.TURSO_AUTH_TOKEN;
+  let verify;
+  try {
+    await import('../scripts/migrate.mjs');
+    await import('../scripts/migrate.mjs?repeat=1');
+    verify = createClient({ url });
+    const version = await verify.execute("SELECT value FROM settings WHERE key = 'schema_version'");
+    assert.equal(Number(version.rows[0].value), 35);
+    const tables = await verify.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('shan_rooms','shan_hands','shan_bets','shan_house_wallet','shan_house_transactions','shan_presence_sessions')");
+    assert.equal(tables.rows.length, 6);
+    assert.equal(Number((await verify.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 0);
+  } finally {
+    verify?.close();
+    try { rmSync(directory, { recursive: true, force: true }); } catch { /* SQLite may still hold the database on Windows. */ }
+  }
+});

@@ -1,0 +1,124 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { all, db, one, withTransaction } from '../db.js';
+import { requireRole } from '../auth.js';
+import { badRequest, notFound } from '../errors.js';
+import { config } from '../config.js';
+import { joinOnlinePublicRoom, onlineShanEnabled, startOnlinePublicBotIfNeeded } from '../services/shan-online-public.js';
+import { finishTestBotBanker } from '../services/shan-banker.js';
+
+export const router = Router();
+router.use(requireRole('user', 'agent', 'master'));
+const idSchema = z.coerce.number().int().positive();
+
+router.get('/features', async (_req, res) => res.json({ online_public_room: await onlineShanEnabled(db) }));
+
+router.use(async (_req, _res, next) => {
+  const local = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
+  if (local || await onlineShanEnabled(db)) return next();
+  next(notFound());
+});
+
+router.post('/public-room/join', async (req, res) => {
+  if (!await onlineShanEnabled(db)) throw notFound();
+  res.json(await withTransaction((tx) => joinOnlinePublicRoom(tx, req.user.id)));
+});
+
+router.post('/rooms', async (req, res) => {
+  const room = await withTransaction(async (tx) => {
+    const row = await one(tx, `INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id, owner_id, status, created_at`, [req.user.id]);
+    await tx.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [row.id, req.user.id] });
+    if (await onlineShanEnabled(tx)) await startOnlinePublicBotIfNeeded(tx, row.id, { first: true });
+    return row;
+  });
+  res.status(201).json(room);
+});
+
+router.get('/rooms', async (req, res) => {
+  res.json(await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at FROM shan_rooms r
+    JOIN shan_room_members m ON m.room_id = r.id WHERE m.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`, [req.user.id]));
+});
+
+router.get('/rooms/:roomId', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const room = await one(db, `SELECT r.id, r.owner_id, r.created_at FROM shan_rooms r
+    JOIN shan_room_members m ON m.room_id = r.id
+    WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
+  if (!room) throw notFound('Room not found');
+  room.members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM shan_room_members m
+    JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
+  res.json(room);
+});
+
+router.post('/rooms/:roomId/leave', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  await withTransaction(async (tx) => {
+    const room = await one(tx, `SELECT r.owner_id FROM shan_rooms r JOIN shan_room_members m ON m.room_id = r.id
+      WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
+    if (!room) throw notFound('Room not found');
+    const localPublic = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:') &&
+      (await one(tx, `SELECT value FROM settings WHERE key = 'shan_local_public_room'`))?.value === String(roomId);
+    const onlinePublic = await onlineShanEnabled(tx) &&
+      (await one(tx, `SELECT value FROM settings WHERE key = 'shan_online_public_room'`))?.value === String(roomId);
+    const publicRoom = localPublic || onlinePublic;
+    const active = await one(tx, `SELECT id, banker_is_bot, banker_user_id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId]);
+    if (active) {
+      const held = await one(tx, `SELECT b.id FROM shan_bets b JOIN shan_hands h ON h.id = b.hand_id
+        WHERE h.turn_id = ? AND b.user_id = ? AND b.status = 'held'`, [active.id, req.user.id]);
+      if (held || !active.banker_is_bot) throw badRequest('Cannot leave while your bet or banker turn is active');
+    }
+    await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, req.user.id] });
+    const next = await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? ORDER BY joined_at, user_id LIMIT 1', [roomId]);
+    if (!next && !publicRoom) {
+      if (active?.banker_is_bot) await finishTestBotBanker(tx, active.id, { emptyRoom: true });
+      await tx.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [roomId] });
+      await tx.execute({ sql: `UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'`, args: [roomId] });
+    } else if (next && room.owner_id === req.user.id) {
+      await tx.execute({ sql: 'UPDATE shan_rooms SET owner_id = ? WHERE id = ?', args: [next.user_id, roomId] });
+    }
+  });
+  res.json({ ok: true });
+});
+
+router.post('/rooms/:roomId/invites', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const inviteeId = z.object({ user_id: z.number().int().positive() }).parse(req.body).user_id;
+  if (inviteeId === req.user.id) throw badRequest('Cannot invite yourself');
+  const invite = await withTransaction(async (tx) => {
+    const member = await one(tx, `SELECT r.id FROM shan_rooms r JOIN shan_room_members m ON m.room_id = r.id
+      WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
+    if (!member) throw notFound('Room not found');
+    const target = await one(tx, `SELECT id FROM users WHERE id = ? AND role IN ('user', 'agent', 'master') AND status = 'active'`, [inviteeId]);
+    if (!target) throw notFound('User not found');
+    if (await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [roomId, inviteeId])) throw badRequest('User already in room');
+    if (await one(tx, `SELECT id FROM shan_invites WHERE room_id = ? AND invitee_id = ? AND status = 'pending'`, [roomId, inviteeId])) throw badRequest('Invitation already pending');
+    return one(tx, `INSERT INTO shan_invites(room_id, inviter_id, invitee_id) VALUES (?, ?, ?) RETURNING id, room_id, inviter_id, invitee_id, status, created_at`, [roomId, req.user.id, inviteeId]);
+  });
+  res.status(201).json(invite);
+});
+
+router.get('/invites', async (req, res) => {
+  res.json(await all(db, `SELECT i.id, i.room_id, i.inviter_id, i.created_at, u.username AS inviter_username
+    FROM shan_invites i JOIN users u ON u.id = i.inviter_id JOIN shan_rooms r ON r.id = i.room_id
+    WHERE i.invitee_id = ? AND i.status = 'pending' AND r.status = 'open' ORDER BY i.id DESC`, [req.user.id]));
+});
+
+router.post('/invites/:inviteId/respond', async (req, res) => {
+  const inviteId = idSchema.parse(req.params.inviteId);
+  const { accept } = z.object({ accept: z.boolean() }).parse(req.body);
+  const result = await withTransaction(async (tx) => {
+    const invite = await one(tx, `SELECT i.id, i.room_id FROM shan_invites i JOIN shan_rooms r ON r.id = i.room_id
+      WHERE i.id = ? AND i.invitee_id = ? AND i.status = 'pending' AND r.status = 'open'`, [inviteId, req.user.id]);
+    if (!invite) throw notFound('Invitation not found');
+    if (accept) {
+      const current = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+        WHERE t.room_id = ? AND t.status = 'active' AND
+          (h.status = 'playing' OR (h.status = 'betting' AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')))
+        ORDER BY h.id DESC LIMIT 1`, [invite.room_id]);
+      await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)', args: [invite.room_id, req.user.id, current?.id ?? null] });
+    }
+    await tx.execute({ sql: `UPDATE shan_invites SET status = ? WHERE id = ?`, args: [accept ? 'accepted' : 'declined', inviteId] });
+    return { room_id: invite.room_id, status: accept ? 'accepted' : 'declined' };
+  });
+  res.json(result);
+});

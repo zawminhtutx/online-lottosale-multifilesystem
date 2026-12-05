@@ -12,6 +12,7 @@ import 'profile_screen.dart';
 import 'report_screen.dart';
 import 'slips_screen.dart';
 import 'win_number_screen.dart';
+import 'shan_rooms_screen.dart';
 
 class _MenuItem {
   final String label;
@@ -49,6 +50,7 @@ class _HomeShellState extends State<HomeShell> {
     _MenuItem('စလစ်', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
     _MenuItem('စာရင်းများကြည့်', Icons.percent, const Color(0xFFEF4444), (_) => const ReportScreen()),
     _MenuItem('ပေါက်ဂဏန်း', Icons.emoji_events, const Color(0xFFA855F7), (_) => const WinNumberScreen()),
+    _MenuItem('ရှမ်းကိုးမီး Room', Icons.style, const Color(0xFFB45309), (_) => const ShanRoomsScreen()),
   ];
   // No menu button any more: tapping the balance card opens the profile (deposit / withdraw
   // requests, wallet history, password, Bluetooth printer).

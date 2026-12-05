@@ -1,0 +1,121 @@
+import { one } from '../db.js';
+import { badRequest, notFound } from '../errors.js';
+import { applyGamePoints } from './game-points.js';
+import { canCoverMinimumBet, closeBankerTurn } from './shan-settlement.js';
+import { nextBanker } from './shan-rotation.js';
+import { snapshotShanFees, shanTurnFees } from './shan-fees.js';
+import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
+import { currentMinimumBetPercent, snapshotMinimumBetPercent, turnMinimumBetPercent } from './shan-bet-policy.js';
+
+// Local-test bot bankroll is virtual and must not be connected to real wallets.
+export async function startTestBotBanker(tx, { roomId, userId }) {
+  const room = await one(tx, `SELECT id FROM shan_rooms WHERE id = ? AND owner_id = ? AND status = 'open'`, [roomId, userId]);
+  if (!room) throw notFound('Room not found');
+  const count = await one(tx, 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', [roomId]);
+  const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
+  if (Number(count.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) throw badRequest('Bot is unavailable with three or more players');
+  if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) throw badRequest('Banker turn already active');
+  const next = await nextBanker(tx, roomId);
+  if (next && !next.is_bot) throw badRequest('It is another banker\'s turn');
+  const stored = await one(tx, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
+  const bankroll = stored ? JSON.parse(stored.value).bankroll : 50;
+  if (!Number.isSafeInteger(bankroll) || bankroll < 50 || bankroll > 1000000000) throw badRequest('Invalid bot bankroll setting');
+  const botPolicySettings = stored ? JSON.parse(stored.value) : {};
+  if (!canCoverMinimumBet(bankroll, bankroll, botPolicySettings.minimum_bet_percent ?? 10)) throw badRequest('Bankroll cannot cover the minimum bet');
+  const turn = await one(tx, `INSERT INTO shan_banker_turns(room_id, banker_is_bot, initial_bankroll, remaining_bankroll, status)
+    VALUES (?, 1, ?, ?, 'active') RETURNING id, room_id, banker_is_bot, initial_bankroll, hands_played, status`, [roomId, bankroll, bankroll]);
+  await snapshotShanFees(tx, turn.id);
+  await snapshotMinimumBetPercent(tx, turn.id);
+  return turn;
+}
+
+// Internal building block for a funded bot: the caller must own the transaction.
+// It is deliberately not exposed through the local virtual-bot endpoint.
+export async function startFundedBotBanker(tx, { roomId, userId }) {
+  const turn = await startTestBotBanker(tx, { roomId, userId });
+  await moveShanHouseFunds(tx, { requestId: `shan_house_hold_turn_${turn.id}`, type: 'bankroll_hold',
+    amount: turn.initial_bankroll, turnId: turn.id });
+  await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_funded_bot_${turn.id}`, '1'] });
+  return turn;
+}
+
+// Local databases upgraded to the house ledger exercise the funded path.
+// Older isolated test fixtures without migration 032 retain the virtual bot.
+export async function startLocalBotBanker(tx, options) {
+  const ledger = await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'");
+  return ledger ? startFundedBotBanker(tx, options) : startTestBotBanker(tx, options);
+}
+
+export async function finishTestBotBanker(tx, turnId, { emptyRoom = false } = {}) {
+  const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 1 AND status = 'active'`, [turnId]);
+  if (!turn) throw notFound('Active bot turn not found');
+  if (emptyRoom && await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? LIMIT 1', [turn.room_id])) throw badRequest('Room is not empty');
+  if (!emptyRoom && turn.hands_played < 5 && canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is not complete');
+  if (emptyRoom) await tx.execute({ sql: `UPDATE shan_hands SET status = 'settled', settled_at = datetime('now')
+    WHERE turn_id = ? AND status = 'betting' AND NOT EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = shan_hands.id AND b.status = 'held')`, args: [turnId] });
+  if (await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
+    (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId])) throw badRequest('Hand is not settled');
+  const fees = await shanTurnFees(tx, turnId);
+  const { commission, bankerReturn } = closeBankerTurn(turn.initial_bankroll, turn.remaining_bankroll, fees.banker_profit_fee_percent);
+  const funded = await one(tx, 'SELECT value FROM settings WHERE key = ?', [`shan_funded_bot_${turnId}`]);
+  if (funded && bankerReturn) await moveShanHouseFunds(tx, { requestId: `shan_house_return_turn_${turnId}`,
+    type: 'bankroll_return', amount: bankerReturn, turnId });
+  if (funded && commission) await moveShanHouseFunds(tx, { requestId: `shan_house_fee_turn_${turnId}`,
+    type: 'fee', amount: commission, turnId });
+  await tx.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished', commission = ?, finished_at = datetime('now') WHERE id = ?`, args: [commission, turnId] });
+  return { turnId, bankerReturn, commission };
+}
+
+// These primitives are internal and require a single caller-owned write transaction.
+export async function startHumanBanker(tx, { roomId, userId, bankroll }) {
+  if (![roomId, userId, bankroll].every(Number.isSafeInteger) || roomId < 1 || userId < 1 || bankroll < 50) throw badRequest('Invalid banker bankroll');
+  if (!canCoverMinimumBet(bankroll, bankroll, await currentMinimumBetPercent(tx))) throw badRequest('Bankroll cannot cover the minimum bet');
+  const member = await one(tx, `SELECT u.id FROM users u JOIN shan_room_members m ON m.user_id = u.id
+    JOIN shan_rooms r ON r.id = m.room_id WHERE u.id = ? AND u.role IN ('user', 'agent', 'master') AND u.status = 'active' AND r.id = ? AND r.status = 'open'`, [userId, roomId]);
+  if (!member) throw notFound('Room or user not found');
+  if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) throw badRequest('Banker turn already active');
+  const next = await nextBanker(tx, roomId);
+  if (next && (next.is_bot || next.user_id !== userId)) throw badRequest('It is another banker\'s turn');
+  await applyGamePoints(tx, userId, -bankroll, 'bet', { note: `Shan room ${roomId}: banker bankroll` });
+  const turn = await one(tx, `INSERT INTO shan_banker_turns(room_id, banker_user_id, banker_is_bot, initial_bankroll, remaining_bankroll, status)
+    VALUES (?, ?, 0, ?, ?, 'active') RETURNING id, room_id, banker_user_id, initial_bankroll, remaining_bankroll, hands_played, status`, [roomId, userId, bankroll, bankroll]);
+  await snapshotShanFees(tx, turn.id);
+  await snapshotMinimumBetPercent(tx, turn.id);
+  return turn;
+}
+
+export async function finishHumanBanker(tx, turnId) {
+  if (!Number.isSafeInteger(turnId) || turnId < 1) throw badRequest('Invalid banker turn');
+  const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 0 AND status = 'active'`, [turnId]);
+  if (!turn) throw notFound('Active banker turn not found');
+  if (turn.banker_taken_over) throw badRequest('Banker has been replaced');
+  if (turn.hands_played < 5 && canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is not complete');
+  const unsettled = await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
+    (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
+  if (unsettled) throw badRequest('Hand is not settled');
+  const fees = await shanTurnFees(tx, turnId);
+  const { commission, bankerReturn } = closeBankerTurn(turn.initial_bankroll, turn.remaining_bankroll, fees.banker_profit_fee_percent);
+  await creditShanHouseFee(tx, { amount: commission, requestId: `shan_house_human_fee_turn_${turnId}`, turnId, note: `Banker profit fee for turn ${turnId}` });
+  if (bankerReturn) await applyGamePoints(tx, turn.banker_user_id, bankerReturn, 'refund', { note: `Shan banker turn ${turnId}: bankroll return; fee ${commission}` });
+  await tx.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished', commission = ?, finished_at = datetime('now') WHERE id = ?`, args: [commission, turnId] });
+  return { turnId, bankerReturn, commission };
+}
+
+// Settle an accepted disconnect takeover once, returning the remaining
+// bankroll to its owner after the normal profit fee.
+export async function finishDisconnectedBanker(tx, turnId) {
+  const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 0
+    AND banker_taken_over = 1 AND rules_accepted_at IS NOT NULL AND status = 'active'`, [turnId]);
+  if (!turn) throw notFound('Disconnected banker turn not found');
+  const unsettled = await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
+    (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
+  if (unsettled) throw badRequest('Hand is not settled');
+  const fees = await shanTurnFees(tx, turnId);
+  const { commission, bankerReturn } = closeBankerTurn(turn.initial_bankroll, turn.remaining_bankroll, fees.banker_profit_fee_percent);
+  await creditShanHouseFee(tx, { amount: commission, requestId: `shan_house_human_fee_turn_${turnId}`,
+    turnId, note: `Banker profit fee for disconnected turn ${turnId}` });
+  if (bankerReturn) await applyGamePoints(tx, turn.banker_user_id, bankerReturn, 'refund', { note: `Shan disconnected banker turn ${turnId}: bankroll return; fee ${commission}` });
+  await tx.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished', commission = ?, forfeited_bankroll = 0,
+    finished_at = datetime('now') WHERE id = ?`, args: [commission, turnId] });
+  return { turnId, bankerReturn, commission };
+}

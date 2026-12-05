@@ -11,7 +11,7 @@ import '../widgets/dash_style.dart';
 import '../widgets/responsive_layout.dart';
 import 'printer_settings_screen.dart';
 
-// ကိုယ်ရေးအချက်အလက် — the user's details and balance, ငွေဖြည့် / ငွေထုတ် requests (the agent
+// ကိုယ်ရေးအချက်အလက် — the user's details and balance, ပွိုင့်ဖြည့် / ပွိုင့်လဲ requests (the agent
 // approves them in the agent dashboard), request and wallet history, change password, Bluetooth
 // printer and logout.
 class ProfileScreen extends StatefulWidget {
@@ -31,8 +31,8 @@ const _requestStatus = <String, (String, Color)>{
 };
 
 const _walletType = <String, String>{
-  'deposit': 'ငွေသွင်း',
-  'withdraw': 'ငွေထုတ်',
+  'deposit': 'ပွိုင့်ဖြည့်',
+  'withdraw': 'ပွိုင့်လဲ',
   'transfer_in': 'ငွေလွှဲဝင်',
   'transfer_out': 'ငွေလွှဲထွက်',
   'bet': 'ထိုးငွေ',
@@ -83,7 +83,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (ctx) => _RequestSheet(type: type),
     );
     if (sent == true) {
-      _snack(type == 'deposit' ? 'ငွေဖြည့် တောင်းဆိုပြီးပါပြီ — အတည်ပြုရန် စောင့်ပါ' : 'ငွေထုတ် တောင်းဆိုပြီးပါပြီ — အတည်ပြုရန် စောင့်ပါ', Colors.teal);
+      _snack(type == 'deposit' ? 'ပွိုင့်ဖြည့် တောင်းဆိုပြီးပါပြီ — အတည်ပြုရန် စောင့်ပါ' : 'ပွိုင့်လဲ တောင်းဆိုပြီးပါပြီ — အတည်ပြုရန် စောင့်ပါ', Colors.teal);
       setState(() => tab = 0);
       _load();
     }
@@ -173,8 +173,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final u = session.user ?? const {};
-    // Dashboard look: indigo gradient, glass cards, ငွေဖြည့် on the light highlight with dark text,
-    // ငွေထုတ် as a dark pill.
+    // Dashboard look: indigo gradient, glass cards, ပွိုင့်ဖြည့် on the light highlight with dark text,
+    // ပွိုင့်လဲ as a dark pill.
     return DashScaffold(
       title: const Text('ကိုယ်ရေးအချက်အလက်', style: TextStyle(fontWeight: FontWeight.w700)),
       actions: [
@@ -221,14 +221,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Expanded(
               child: _pillButton(
                 icon: Icons.add_circle,
-                label: 'ငွေဖြည့်',
+                label: 'ပွိုင့်ဖြည့်',
                 light: true,
                 onTap: () => _request('deposit'),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: _pillButton(icon: Icons.remove_circle, label: 'ငွေထုတ်', onTap: () => _request('withdraw')),
+              child: _pillButton(icon: Icons.remove_circle, label: 'ပွိုင့်လဲ', onTap: () => _request('withdraw')),
             ),
           ]),
           const SizedBox(height: 12),
@@ -277,7 +277,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               side: BorderSide(color: Dash.glassBorder),
             ),
             segments: const [
-              ButtonSegment(value: 0, label: Text('ငွေဖြည့်/ထုတ် တောင်းဆိုမှု')),
+              ButtonSegment(value: 0, label: Text('ပွိုင့်ဖြည့်/လဲ တောင်းဆိုမှု')),
               ButtonSegment(value: 1, label: Text('ငွေစာရင်း')),
             ],
             selected: {tab},
@@ -336,7 +336,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Icon(r['type'] == 'deposit' ? Icons.add_circle : Icons.remove_circle,
                     color: r['type'] == 'deposit' ? Dash.green : Dash.amber),
                 const SizedBox(width: 8),
-                Text(r['type'] == 'deposit' ? 'ငွေဖြည့်' : 'ငွေထုတ်', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                Text(r['type'] == 'deposit' ? 'ပွိုင့်ဖြည့်' : 'ပွိုင့်လဲ', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                 const SizedBox(width: 8),
                 () {
                   final (label, color) = _requestStatus[r['status']] ?? ('${r['status']}', Colors.grey);
@@ -432,7 +432,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-// ငွေဖြည့် / ငွေထုတ် request form.
+// ပွိုင့်ဖြည့် / ပွိုင့်လဲ request form.
 class _RequestSheet extends StatefulWidget {
   final String type;
   const _RequestSheet({required this.type});
@@ -536,7 +536,7 @@ class _RequestSheetState extends State<_RequestSheet> {
           Row(children: [
             Icon(deposit ? Icons.add_circle : Icons.remove_circle, color: color),
             const SizedBox(width: 8),
-            Text(deposit ? 'ငွေဖြည့် တောင်းဆိုရန်' : 'ငွေထုတ် တောင်းဆိုရန်', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: color)),
+            Text(deposit ? 'ပွိုင့်ဖြည့် တောင်းဆိုရန်' : 'ပွိုင့်လဲ တောင်းဆိုရန်', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: color)),
             const Spacer(),
             IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
           ]),

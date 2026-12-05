@@ -1,0 +1,45 @@
+import { one } from '../db.js';
+import { badRequest, notFound } from '../errors.js';
+import { applyBalance } from './wallet.js';
+
+// Old isolated test fixtures remain readable; online game must require v34.
+export async function gamePointsEnabled(tx) {
+  return Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'game_points_enabled' AND value = '1'"));
+}
+export async function shanPointsGameReady(tx) {
+  const version = await one(tx, "SELECT value FROM settings WHERE key = 'schema_version'");
+  return Number(version?.value) >= 35 && await gamePointsEnabled(tx);
+}
+
+export async function gamePointBalance(tx, userId) {
+  if (!await gamePointsEnabled(tx)) return Number((await one(tx, 'SELECT balance FROM users WHERE id = ?', [userId]))?.balance ?? 0);
+  return Number((await one(tx, 'SELECT balance FROM game_point_wallets WHERE user_id = ?', [userId]))?.balance ?? 0);
+}
+
+export async function applyGamePoints(tx, userId, delta, type, extra = {}) {
+  if (!Number.isSafeInteger(delta)) throw badRequest('Invalid point amount');
+  if (!await gamePointsEnabled(tx)) return applyBalance(tx, userId, delta, type, extra);
+  await tx.execute({ sql: 'INSERT OR IGNORE INTO game_point_wallets(user_id) VALUES (?)', args: [userId] });
+  const row = await one(tx, `UPDATE game_point_wallets SET balance = balance + ?, updated_at = datetime('now')
+    WHERE user_id = ? AND balance + ? >= 0 AND balance + ? <= 9007199254740991 RETURNING balance`, [delta, userId, delta, delta]);
+  if (!row) throw badRequest('Insufficient game points or balance limit exceeded');
+  await tx.execute({ sql: 'INSERT INTO game_point_transactions(user_id, delta, balance_after, type, request_id, note) VALUES (?, ?, ?, ?, ?, ?)',
+    args: [userId, delta, row.balance, type, extra.requestId ?? null, extra.note ?? null] });
+  return Number(row.balance);
+}
+
+export async function purchaseGamePoints(tx, userId, points, requestId) {
+  if (!await gamePointsEnabled(tx)) throw notFound('Game point wallet is unavailable');
+  if (!Number.isSafeInteger(points) || points <= 0 || points > Math.floor(Number.MAX_SAFE_INTEGER / 100) ||
+      typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) throw badRequest('Invalid point purchase');
+  const prior = await one(tx, 'SELECT delta, balance_after, type FROM game_point_transactions WHERE user_id = ? AND request_id = ?', [userId, requestId]);
+  if (prior) {
+    if (prior.type !== 'purchase' || prior.delta !== points) throw badRequest('Request ID already used');
+    return { points, balance: Number(prior.balance_after), replay: true };
+  }
+  const cost = points * 100;
+  // Never use unlimited lottery credit for purchasing game points.
+  await applyBalance(tx, userId, -cost, 'withdraw', { note: `Game point purchase ${requestId}: ${points} points` });
+  const balance = await applyGamePoints(tx, userId, points, 'purchase', { requestId, note: `Purchased for ${cost}` });
+  return { points, cost, balance, replay: false };
+}

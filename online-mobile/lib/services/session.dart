@@ -3,12 +3,17 @@ import 'package:intl/intl.dart';
 
 import 'api.dart';
 import 'company.dart';
+import 'presence.dart';
 
 // The app's navigator: signing out closes every open screen so Login shows (see _signedOut).
 final navigatorKey = GlobalKey<NavigatorState>();
 
 // Who is signed in (an OnlineLotto "user" account) plus their current balance.
-class Session extends ChangeNotifier {
+class Session extends ChangeNotifier with WidgetsBindingObserver {
+  Session() {
+    WidgetsBinding.instance.addObserver(this);
+  }
+  final Presence _presence = Presence();
   Map<String, dynamic>? user;
   bool ready = false;
 
@@ -28,6 +33,7 @@ class Session extends ChangeNotifier {
     if (Api.instance.token != null) {
       try {
         user = Map<String, dynamic>.from(await Api.instance.get('/auth/me') as Map);
+        _presence.start();
         await Company.load();
       } catch (e) {
         // Offline at start-up keeps the token (the next screen retries); a rejected token signs out.
@@ -42,10 +48,11 @@ class Session extends ChangeNotifier {
   Future<void> login(String username, String password, {bool remember = true}) async {
     final res = await Api.instance.post('/auth/login', {'username': username, 'password': password}) as Map;
     final u = Map<String, dynamic>.from(res['user'] as Map);
-    if (u['role'] != 'user') throw ApiException('ဤ App သည် ကစားသူ အကောင့်များအတွက်သာ ဖြစ်သည်');
+    if (!['user', 'agent', 'master'].contains(u['role'])) throw ApiException('ဤ App သည် ကစားသူ အကောင့်များအတွက်သာ ဖြစ်သည်');
     await Api.instance.setToken(res['token'] as String, persist: remember);
     await Api.instance.setRememberedUsername(remember ? username : null);
     user = u;
+    _presence.start();
     await Company.load();
     notifyListeners();
   }
@@ -64,9 +71,26 @@ class Session extends ChangeNotifier {
   }
 
   void _signedOut() {
+    _presence.stop();
     if (user == null) return;
     user = null;
     navigatorKey.currentState?.popUntil((route) => route.isFirst);
     notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && user != null) {
+      _presence.start();
+    } else if (state != AppLifecycleState.resumed) {
+      _presence.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _presence.stop();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 }

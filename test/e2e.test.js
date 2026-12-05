@@ -2017,7 +2017,7 @@ test('all delete: with sales an Excel backup first, then every term, folder and 
   assert.equal((await wipe({ confirm: 'DELETE' })).status, 200);
 });
 
-test('Sale over-break: admin always, master/agent only when the admin allows it', async () => {
+test('Sale over-break: admin bypasses limits; explicit agent/master override still requires permission', async () => {
   const admin = await login('admin', 'admin123');
   const master = (await call('POST', '/api/users', admin, { username: 'so_master', password: 'pass123', role: 'master', name: 'SO Master' })).body;
   const outsider = (await call('POST', '/api/users', admin, { username: 'so_out_m', password: 'pass123', role: 'master', name: 'Other master' })).body;
@@ -2048,7 +2048,8 @@ test('Sale over-break: admin always, master/agent only when the admin allows it'
 
   const trimmed = await place(admin, '71', 8);
   assert.equal(trimmed.status, 201, JSON.stringify(trimmed.body));
-  assert.deepEqual(trimmed.body.adjustments.map((a) => [a.number, a.saved, a.reason]), [['71', 5, 'break']]);
+  assert.deepEqual(trimmed.body.adjustments, []);
+  assert.equal(trimmed.body.items[0].units, 8);
 
   const adminOver = await place(admin, '72', 8, { save_over: true });
   assert.equal(adminOver.status, 201, JSON.stringify(adminOver.body));

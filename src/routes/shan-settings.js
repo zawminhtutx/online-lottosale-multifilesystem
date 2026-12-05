@@ -1,0 +1,63 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { all, db, one, withTransaction } from '../db.js';
+import { requireRole } from '../auth.js';
+import { currentShanFees, defaultShanFees } from '../services/shan-fees.js';
+import { moveShanHouseFunds } from '../services/shan-house-wallet.js';
+import { canCoverMinimumBet } from '../services/shan-settlement.js';
+import { badRequest } from '../errors.js';
+
+export const router = Router();
+const key = 'shan_bot_settings';
+const schema = z.object({
+  bankroll: z.number().int().min(50).max(1000000000),
+  mode: z.enum(['auto', 'manual', 'target']),
+  stand_at: z.number().int().min(0).max(9),
+  catch_enabled: z.boolean(),
+  player_win_target: z.number().int().min(40).max(60).optional(),
+  draw_points: z.array(z.number().int().min(0).max(7)).max(8).refine((values) => new Set(values).size === values.length, 'Duplicate draw point').optional(),
+  player_win_fee_percent: z.number().int().min(0).max(100).optional(),
+  banker_profit_fee_percent: z.number().int().min(0).max(100).optional(),
+  banker_mode: z.enum(['rotation', 'bot_only']).optional(),
+  minimum_bet_percent: z.number().int().min(1).max(33).optional(),
+}).strict().refine((value) => value.mode !== 'target' || value.player_win_target !== undefined, { message: 'Target is required in target mode' });
+// Initial values are placeholders for local testing; the admin can change them.
+const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, banker_mode: 'rotation', minimum_bet_percent: 10, ...defaultShanFees };
+
+router.get('/fees', requireRole('user', 'agent', 'master', 'admin'), async (_req, res) => res.json(await currentShanFees(db)));
+
+router.get('/house-wallet', requireRole('admin'), async (_req, res) => {
+  const wallet = await one(db, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
+  const transactions = await all(db, 'SELECT id, type, amount, balance_after, actor_id, turn_id, note, created_at FROM shan_house_transactions ORDER BY id DESC LIMIT 50');
+  res.json({ balance: wallet.balance, transactions });
+});
+
+router.post('/house-wallet/:action', requireRole('admin'), async (req, res) => {
+  const type = z.enum(['deposit', 'withdraw']).parse(req.params.action);
+  const { amount, request_id: requestId, note } = z.object({ amount: z.number().int().positive().max(1000000000),
+    request_id: z.string().regex(/^[a-zA-Z0-9_-]{16,100}$/), note: z.string().trim().min(1).max(255) }).strict().parse(req.body);
+  const result = await withTransaction((tx) => moveShanHouseFunds(tx, { requestId, type, amount, actorId: req.user.id, note }));
+  res.json(result);
+});
+
+router.get('/settings', requireRole('admin'), async (_req, res) => {
+  const row = await one(db, 'SELECT value FROM settings WHERE key = ?', [key]);
+  res.json(row ? { ...defaults, ...schema.parse(JSON.parse(row.value)) } : defaults);
+});
+
+router.put('/settings', requireRole('admin'), async (req, res) => {
+  const parsed = schema.parse(req.body);
+  const currentFees = await currentShanFees(db);
+  const previous = await one(db, 'SELECT value FROM settings WHERE key = ?', [key]);
+  const settings = { ...parsed, player_win_fee_percent: parsed.player_win_fee_percent ?? currentFees.player_win_fee_percent,
+    banker_profit_fee_percent: parsed.banker_profit_fee_percent ?? currentFees.banker_profit_fee_percent,
+    banker_mode: parsed.banker_mode ?? (previous ? JSON.parse(previous.value).banker_mode : null) ?? 'rotation',
+    minimum_bet_percent: parsed.minimum_bet_percent ?? (previous ? JSON.parse(previous.value).minimum_bet_percent : null) ?? 10 };
+  if (!canCoverMinimumBet(settings.bankroll, settings.bankroll, settings.minimum_bet_percent)) throw badRequest('Bankroll is too small for the configured minimum and maximum multiplier');
+  await db.execute({
+    sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [key, JSON.stringify(settings)],
+  });
+  res.json(settings);
+});

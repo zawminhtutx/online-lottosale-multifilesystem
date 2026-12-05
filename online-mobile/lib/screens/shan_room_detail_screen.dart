@@ -1,0 +1,554 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show ImageFilter;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../services/api.dart';
+import '../services/session.dart';
+import '../services/sound_service.dart';
+import 'shan_table.dart';
+import 'shan_catch_animation.dart';
+
+class ShanRoomDetailScreen extends StatefulWidget {
+  const ShanRoomDetailScreen({super.key, required this.roomId, this.onlinePublic = false});
+  final int roomId;
+  final bool onlinePublic;
+  @override
+  State<ShanRoomDetailScreen> createState() => _ShanRoomDetailScreenState();
+}
+
+class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
+  static const localTest = bool.fromEnvironment('SHAN_LOCAL_GAME');
+  late Future<dynamic> _room;
+  late Future<dynamic> _game;
+  bool _busy = false;
+  String? _pendingBetId;
+  int? _pendingBetHand, _pendingBetStake;
+  Timer? _timer;
+  Timer? _countdownTimer;
+  int _serverOffsetMs = 0;
+  bool _polling = false;
+  int _revision = 0;
+  bool _soundEnabled = true;
+  Object? _cueHand;
+  int _cueCards = 0;
+  bool _cuePrompt = false;
+  final Set<Object> _seenCatches = {};
+  final List<Map> _catchQueue = [];
+  bool _catchEventsInitialized = false;
+  Object? _lastBankerId;
+  Map? _activeCatch;
+  Timer? _catchTimer;
+  int _roomDialogs = 0;
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    _room = _load();
+    _game = _loadGame();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _poll());
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _countdownTimer?.cancel();
+    _catchTimer?.cancel();
+    SystemChrome.setPreferredOrientations([]);
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    if (!mounted || _busy || _polling || (ModalRoute.of(context)?.isCurrent != true && _roomDialogs == 0) ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _polling = true;
+    final revision = _revision;
+    try {
+      final values = await Future.wait([_load(), _loadGame()]);
+      if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
+      if (mounted && !_busy && revision == _revision && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() { _room = Future.value(values[0]); _game = Future.value(values[1]); });
+      }
+    } catch (_) {
+      // Keep the last view; the next poll or manual refresh can retry.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<dynamic> _load() => Api.instance.get('/shan/rooms/${widget.roomId}');
+  Future<dynamic> _loadGame() async {
+    final game = await Api.instance.get('/shan/rooms/${widget.roomId}/game') as Map;
+    final wallet = await Api.instance.get('/game-wallet') as Map;
+    game['game_point_balance'] = wallet['balance'];
+    final hand = game['hand'] as Map?;
+    if (hand?['server_now_ms'] is num) _serverOffsetMs = (hand!['server_now_ms'] as num).toInt() - DateTime.now().millisecondsSinceEpoch;
+    if (!mounted) return game;
+    final turn = game['turn'] as Map?;
+    if (turn != null) _lastBankerId = turn['banker_is_bot'] == true ? null : turn['banker_user_id'];
+    _observeCatches(game['catch_events'] as List? ?? const []);
+    if (_cueHand != hand?['id']) {
+      _cueHand = hand?['id'];
+      _cueCards = 0;
+      _cuePrompt = false;
+    }
+    final count = (hand?['own_cards'] as List? ?? []).length;
+    final actions = hand?['available_actions'] as List? ?? [];
+    final prompt = actions.contains('draw');
+    if (_soundEnabled && count > _cueCards) unawaited(SoundService.instance.shanDeal());
+    if (_soundEnabled && prompt && !_cuePrompt) unawaited(SoundService.instance.shanPrompt());
+    _cueCards = count;
+    _cuePrompt = prompt;
+    return game;
+  }
+
+  void _observeCatches(List events) {
+    final batches = <Object, List<Map>>{};
+    for (final raw in events) {
+      if (raw is! Map || raw['id'] == null) continue;
+      final isNew = _seenCatches.add(raw['id']);
+      if (!_catchEventsInitialized || !isNew) continue;
+      if ((raw['batch_size'] as num? ?? 1) > 1 && raw['hand_id'] != null) {
+        final handId = raw['hand_id'] as Object;
+        final batch = batches.putIfAbsent(handId, () {
+          final entries = <Map>[];
+          _catchQueue.add({'id': 'batch-$handId', 'batch': entries});
+          return entries;
+        });
+        batch.add(Map.of(raw));
+      } else {
+        _catchQueue.add(Map.of(raw));
+      }
+    }
+    _catchEventsInitialized = true;
+    if (_activeCatch == null && _catchQueue.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _showNextCatch(); });
+    }
+  }
+
+  void _showNextCatch() {
+    if (_roomDialogs > 0 || _activeCatch != null || _catchQueue.isEmpty) return;
+    setState(() => _activeCatch = _catchQueue.removeAt(0));
+    _catchTimer = Timer(ShanCatchAnimation.durationFor(_activeCatch!), () {
+      if (!mounted) return;
+      setState(() => _activeCatch = null);
+      _showNextCatch();
+      if (_activeCatch == null && _catchQueue.isEmpty) unawaited(context.read<Session>().refresh());
+    });
+  }
+
+  Object? _replayBanker(Map event) {
+    final batch = event['batch'];
+    final first = batch is List && batch.isNotEmpty && batch.first is Map ? batch.first as Map : event;
+    return first.containsKey('banker_user_id') ? first['banker_user_id'] : _lastBankerId;
+  }
+
+  Widget _resultTile(Map result, {bool previous = false}) {
+    final won = result['outcome'] == 'win';
+    final bankerCards = result['banker_cards'] as List? ?? [];
+    final playerCards = result['player_cards'] as List? ?? [];
+    String cards(List values) => values.map((card) => '${card['rank']} ${card['suit']}').join(', ');
+    final amount = won
+        ? 'အနိုင်ငွေ: ${result['payout']} · အကောက်: ${result['fee']} point'
+        : 'ရှုံးငွေ: ${(result['stake'] as int) * (result['multiplier'] as int)} point';
+    return ListTile(
+      title: Text('${previous ? 'ယခင်လက် — ' : ''}${won ? 'နိုင်သည်' : 'ရှုံးသည်'}'),
+      subtitle: Text('အဆ: ${result['multiplier']} · $amount\nကိုယ့်ဖဲ: ${cards(playerCards)}\nဒိုင်ဖဲ: ${cards(bankerCards)}'),
+      isThreeLine: true,
+    );
+  }
+
+  Future<void> _perform(String path, [Map<String, dynamic> body = const {}]) async {
+    if (_busy || _activeCatch != null) return;
+    _revision++;
+    setState(() => _busy = true);
+    try {
+      await Api.instance.post(path, body);
+      if (!mounted) return;
+      final game = await _loadGame();
+      if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
+      if (mounted) setState(() { _game = Future.value(game); });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<T?> _showRoomDialog<T>(WidgetBuilder builder) async {
+    _roomDialogs++;
+    try { return await showDialog<T>(context: context, builder: builder); }
+    finally {
+      _roomDialogs--;
+      if (mounted && _roomDialogs == 0 && _catchQueue.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _showNextCatch(); });
+      }
+    }
+  }
+
+  Future<int?> _amount(String title, {int? minimum}) async {
+    return _showRoomDialog<int>((_) => _AmountDialog(title: title, minimum: minimum));
+  }
+
+  Future<void> _showRules(Map game) async {
+    final turn = game['turn'] as Map?;
+    Map rates;
+    try { rates = turn ?? await Api.instance.get('/shan/fees') as Map; }
+    catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
+    if (!mounted) return;
+    await _showRoomDialog<void>((ctx) => AlertDialog(
+      title: const Text('ကစားပွဲ စည်းကမ်းများ'),
+      content: SingleChildScrollView(child: Text(
+        'ဒိုင်တစ်ဦး အများဆုံး ၅ လက် ကစားမည်။ ဒိုင်ငွေဖြင့် အများဆုံးအလျော်ကို မကာမိသော လောင်းကြေးကို လက်မခံပါ။\n\n'
+        '${localTest || widget.onlinePublic ? 'Bot ဒိုင် အများပွဲတွင် ပထမဆုံးလောင်းပြီး ၃၀ စက္ကန့်အကြာ ဖဲဝေမည်။ တစ်ယောက်တည်းဆို ချက်ချင်းဝေမည်။\n\nဖဲဝေပြီး ထိုးသား offline ဖြစ်ကြောင်း သိရှိပါက ၁၅ စက္ကန့်စောင့်မည်။ ပြန်မလာပါက ရပ်ခွင့်ရှိလျှင် ရပ်ပြီး၊ မဖြစ်မနေ ဆွဲရမည့်ဖဲကို ဆွဲမည်။\n\n' : ''}'
+        'Player အနိုင်ငွေ၏ ${rates['player_win_fee_percent']}% နှင့် ဒိုင်အလှည့်ပြီး အမြတ်၏ ${rates['banker_profit_fee_percent']}% ကောက်မည်။'
+        '${localTest || widget.onlinePublic ? '\n\nလူဒိုင် offline ဖြစ်ကြောင်း သိပြီး ၁၅ စက္ကန့်အတွင်း ပြန်မလာပါက လက်ရှိပွဲကို အလိုအလျောက် ရှင်းပြီး ဒိုင်အလှည့် အဆုံးသတ်မည်။ ကျန်မတည်ငွေကို သတ်မှတ်ထားသော အမြတ်ခ နုတ်ပြီး ပြန်ပေးမည်။' : ''}',
+      )),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်'))],
+    ));
+  }
+
+  Future<void> _startBanker() async {
+    Map fees;
+    try {
+      fees = await Api.instance.get('/shan/fees') as Map;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
+    if (!mounted) return;
+    final accepted = await _showRoomDialog<bool>((ctx) => AlertDialog(
+      title: const Text('ဒိုင်စည်းကမ်းများ'),
+      content: SingleChildScrollView(child: Text(
+        'ဒိုင်တစ်ကြိမ်လျှင် အများဆုံး ၅ လက် ကစားမည်။ မတည်ငွေကုန်ပါက ဒိုင်အလှည့်ပြီးမည်။ '
+        'Player အနိုင်ငွေ၏ ${fees['player_win_fee_percent']}% နှင့် ဒိုင်အလှည့်ပြီး အမြတ်၏ ${fees['banker_profit_fee_percent']}% ကောက်မည်။\n\n'
+        'လူဒိုင် offline ဖြစ်ကြောင်း သိပြီး ၁၅ စက္ကန့်အတွင်း ပြန်မလာလျှင် '
+        'လက်ရှိပွဲကို အလိုအလျောက် ရှင်း၍ ဒိုင်အလှည့် အဆုံးသတ်မည်။ ကျန်မတည်ငွေကို သတ်မှတ်ထားသော အမြတ်ခ နုတ်ပြီး ပြန်ပေးမည်။ '
+        '${localTest ? 'ဤလုပ်ဆောင်ချက်ကို local test mode တွင်သာ စမ်းသပ်နိုင်သည်။' : widget.onlinePublic ? '' : 'ဤလုပ်ဆောင်ချက်ကို ယခု room တွင် မဖွင့်ရသေးပါ။'}',
+      )),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလက်ခံပါ')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖတ်ပြီး လက်ခံသည်'))],
+    ));
+    if (accepted != true || !mounted) return;
+    final amount = await _amount('ဒိုင်မတည်ငွေ', minimum: 50);
+    if (amount != null && mounted) await _perform('${_gameBase()}/rooms/${widget.roomId}/banker', {'bankroll': amount, 'accept_rules': true, 'expected_fees': fees});
+  }
+
+  Future<void> _bet(int handId, int minimum) async {
+    if (_busy || _activeCatch != null) return;
+    int? stake = _pendingBetId != null && _pendingBetHand == handId ? _pendingBetStake : null;
+    stake ??= await _amount('လောင်းကြေး', minimum: minimum);
+    if (stake == null || !mounted) return;
+    _revision++;
+    if (_pendingBetHand != handId || _pendingBetId == null) {
+      final random = Random.secure();
+      _pendingBetId = List.generate(24, (_) => random.nextInt(16).toRadixString(16)).join();
+      _pendingBetHand = handId;
+      _pendingBetStake = stake;
+    }
+    setState(() => _busy = true);
+    try {
+      await Api.instance.post('${_gameBase()}/hands/$handId/bets', {'stake': stake, 'request_id': _pendingBetId});
+      if (_soundEnabled) unawaited(SoundService.instance.shanChip());
+      final game = await _loadGame();
+      if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
+      _pendingBetId = null;
+      if (mounted) setState(() { _game = Future.value(game); });
+    } catch (e) {
+      // Preserve the same request ID on uncertain network errors so retry cannot double debit.
+      if (e is ApiException && e.status >= 400 && e.status < 500) _pendingBetId = null;
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _leave() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Room မှ ထွက်မည်လား?'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မထွက်ပါ')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထွက်မည်'))],
+    ));
+    if (confirmed != true || !mounted) return;
+    _revision++;
+    try {
+      await Api.instance.post('/shan/rooms/${widget.roomId}/leave', {});
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  String _gameBase() => localTest ? '/shan/local' : '/shan';
+
+  List<Widget> _quickActions(Map room, Map game, Object? userId) {
+    final turn = game['turn'] as Map?;
+    final hand = game['hand'] as Map?;
+    final owner = room['owner_id'] == userId;
+    final base = _gameBase();
+    final button = <Widget>[];
+    void add(String label, VoidCallback action) => button.add(Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: FilledButton(onPressed: _busy || _activeCatch != null ? null : action, child: Text(label)),
+    ));
+    if (turn == null) {
+      final next = game['next_banker'] as Map?;
+      if (next == null || (next['is_bot'] != true && next['user_id'] == userId)) add('ဒိုင်လုပ်မည်', _startBanker);
+      if (localTest && owner && (next == null || next['is_bot'] == true)) add('Bot ဒိုင်', () => _perform('/shan/local/rooms/${widget.roomId}/bot'));
+      return button;
+    }
+    final isBanker = turn['banker_is_bot'] != true && turn['banker_user_id'] == userId;
+    final botOwner = localTest && turn['banker_is_bot'] == true && owner;
+    final handId = hand?['id'];
+    final status = hand?['status'];
+    final bet = hand?['my_bet'] as Map?;
+    final actions = hand?['available_actions'] as List? ?? [];
+    if (hand == null || status == 'settled') {
+      if (isBanker) add('လက်သစ်', () => _perform('$base/turns/${turn['id']}/hands'));
+      if (botOwner) add('လက်သစ်', () => _perform('/shan/local/turns/${turn['id']}/bot/next'));
+    } else if (status == 'betting') {
+      if (!isBanker && bet == null && hand['wait_for_next_hand'] != true) add('လောင်းမည်', () => _bet(handId as int, turn['minimum_bet'] as int));
+      if (isBanker) add('ဖဲဝေမည်', () => _perform('$base/hands/$handId/deal'));
+      if (botOwner && hand['auto_deal_at'] == null && (hand['bets'] as List? ?? []).isNotEmpty) add('ဖဲဝေမည်', () => _perform('/shan/local/hands/$handId/bot/deal'));
+    } else if (status == 'playing') {
+      if (actions.contains('draw')) add('ဖဲဆွဲမည်', () => _perform('$base/hands/$handId/draw'));
+      if (actions.contains('stand')) add('ရပ်မည်', () => _perform('$base/hands/$handId/stand'));
+      if (isBanker) {
+        if (hand['banker_can_draw'] == true) add('ဒိုင်ဖဲဆွဲ', () => _perform('$base/hands/$handId/banker-draw'));
+        add('လက်ရှင်းမည်', () => _perform('$base/hands/$handId/finish'));
+      }
+    }
+    return button;
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xff101f24),
+    body: FutureBuilder<dynamic>(future: _room, builder: (context, roomSnapshot) {
+      if (!roomSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+      return FutureBuilder<dynamic>(future: _game, builder: (context, gameSnapshot) {
+        if (!gameSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final room = roomSnapshot.data as Map;
+        final game = gameSnapshot.data as Map;
+        final hand = game['hand'] as Map?;
+        final bet = hand?['my_bet'] as Map?;
+        final session = context.watch<Session>();
+        final name = session.name;
+        final result = bet?['status'] == 'settled' ? bet : null;
+        final deadline = (hand?['action_deadline_ms'] as num?)?.toInt();
+        final remaining = deadline == null ? null : max(0, ((deadline - DateTime.now().millisecondsSinceEpoch - _serverOffsetMs) / 1000).ceil());
+        return Stack(fit: StackFit.expand, children: [
+          Positioned.fill(child: ShanTable(game: game, userId: session.user?['id'], members: room['members'] as List? ?? const [],
+            hideSettlementCards: _activeCatch?['batch'] is List,
+            showCaughtCards: _activeCatch?['user_id'] == session.user?['id'] && _activeCatch?['hand_id'] == hand?['id'])),
+          if (_activeCatch != null) Positioned.fill(child: ShanCatchAnimation(key: ValueKey(_activeCatch!['id']), event: _activeCatch!, userId: session.user?['id'], members: room['members'] as List? ?? const [], bankerId: _replayBanker(_activeCatch!))),
+          SafeArea(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back, color: Colors.white), tooltip: 'နောက်သို့'),
+            Padding(padding: const EdgeInsets.only(top: 12), child: Text('ROOM #${widget.roomId}', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
+            const Spacer(),
+            if (remaining != null && hand?['action_turn_user_id'] == session.user?['id']) Padding(padding: const EdgeInsets.only(top: 12), child: Text('ဖဲရွေးချိန် $remaining စက္ကန့်', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
+            if (result != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(result['outcome'] == 'win' ? 'နိုင်သည်  +${result['payout']} (အကောက် ${result['fee']})' : 'ရှုံးသည်  -${(result['stake'] as int) * (result['multiplier'] as int)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+            const Spacer(),
+            IconButton(onPressed: () => setState(() { _soundEnabled = !_soundEnabled; }), icon: Icon(_soundEnabled ? Icons.volume_up : Icons.volume_off, color: Colors.white), tooltip: _soundEnabled ? 'အသံပိတ်မည်' : 'အသံဖွင့်မည်'),
+            IconButton(onPressed: _activeCatch == null ? () => _showRules(game) : null, icon: const Icon(Icons.info_outline, color: Colors.white), tooltip: 'ကစားပွဲ စည်းကမ်းများ'),
+            IconButton(onPressed: () => setState(() { _revision++; _room = _load(); _game = _loadGame(); }), icon: const Icon(Icons.refresh, color: Colors.white), tooltip: 'ပြန်စစ်မည်'),
+            Builder(builder: (ctx) => IconButton(onPressed: () => Scaffold.of(ctx).openEndDrawer(), icon: const Icon(Icons.menu, color: Colors.white), tooltip: 'အသေးစိတ်')),
+            IconButton(onPressed: _leave, icon: const Icon(Icons.exit_to_app, color: Colors.white), tooltip: 'Room မှထွက်မည်'),
+          ]))),
+          Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(top: false, child: ClipRect(child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: const BoxDecoration(gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x0014262a), Color(0x5514262a)],
+            )),
+            child: Row(children: [
+              CircleAvatar(backgroundColor: const Color(0xffd0a75f), child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: const TextStyle(color: Color(0xff152b2d)))),
+              const SizedBox(width: 8),
+              Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Text('Game point ${session.money((game['game_point_balance'] as num?) ?? 0)}  •  ထိုးငွေ ${session.money((bet?['stake'] as num?) ?? 0)} point', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xffffdc91), fontSize: 11)),
+              ])),
+              Flexible(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: _quickActions(room, game, session.user?['id'])))),
+            ]),
+          ))))),
+        ]);
+      });
+    }),
+    endDrawer: Drawer(width: 380, child: SafeArea(child: FutureBuilder<dynamic>(future: _room, builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
+      if (snapshot.hasError) return const Center(child: Text('Room စာရင်း ရယူ၍မရပါ'));
+      final room = snapshot.data as Map;
+      final members = room['members'] as List;
+      return ListView(children: [
+        FutureBuilder<dynamic>(future: _game, builder: (context, gameSnapshot) {
+          if (gameSnapshot.connectionState != ConnectionState.done && !gameSnapshot.hasData) return const ListTile(title: Text('ဖဲပွဲကို စစ်ဆေးနေသည်...'));
+          if (gameSnapshot.hasError) return const ListTile(title: Text('ဖဲပွဲအခြေအနေ ရယူ၍မရပါ'));
+          final game = gameSnapshot.data as Map;
+          final turn = game['turn'] as Map?;
+          final hand = game['hand'] as Map?;
+          final lastResult = game['last_result'] as Map?;
+          final myId = context.read<Session>().user?['id'];
+          final isOwner = room['owner_id'] == myId;
+          if (turn == null) {
+            final next = game['next_banker'] as Map?;
+            final canBeBanker = next == null || (next['is_bot'] != true && next['user_id'] == myId);
+            final canStartBot = next == null || next['is_bot'] == true;
+            return Column(children: [
+            const ListTile(title: Text('ဒိုင်အလှည့် မစရသေးပါ')),
+            if (lastResult != null) _resultTile(lastResult, previous: true),
+            if (next != null) ListTile(title: Text(next['is_bot'] == true ? 'နောက်ဒိုင်: Bot' : 'နောက်ဒိုင်: user #${next['user_id']}')),
+            if (canBeBanker) TextButton(onPressed: _busy ? null : _startBanker, child: const Text('ဒိုင်လုပ်မည်')),
+            if (localTest && isOwner && canStartBot) TextButton(onPressed: _busy ? null : () => _perform('/shan/local/rooms/${widget.roomId}/bot'), child: const Text('Bot ဒိုင်ဖြင့် စမ်းမည်')),
+            ]);
+          }
+          final myBet = hand?['my_bet'] as Map?;
+          final actions = hand?['available_actions'] as List? ?? [];
+          final isBanker = turn['banker_is_bot'] != true && turn['banker_user_id'] == myId;
+          final controlsBot = turn['banker_is_bot'] == true && isOwner;
+          final handId = hand?['id'] as int?;
+          final status = hand?['status'];
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ListTile(dense: true, title: Text(turn['banker_is_bot'] == true ? 'ဒိုင်: Bot' : 'ဒိုင် user #${turn['banker_user_id']}'), subtitle: Text('လက် ${hand?['number'] ?? '-'}  •  ပြီးသောလက် ${turn['hands_played']} / ၅')),
+            if (turn['player_win_target'] != null) ListTile(dense: true, title: Text('Bot နိုင်နှုန်းရည်မှန်းချက်: player ${turn['player_win_target']}%'), subtitle: const Text('Bot ၏ ဆွဲ/ရပ်ပုံကို ချိန်ညှိထားသည်။ အမှန်တကယ်နိုင်နှုန်း အာမမခံပါ။')),
+            if (turn['initial_bankroll'] != null) ListTile(dense: true, title: Text('စတင်မတည်ငွေ: ${turn['initial_bankroll']} point')),
+            if (turn['minimum_bet'] != null) ListTile(dense: true, title: Text('အနည်းဆုံး: ${turn['minimum_bet']} point'), subtitle: const Text('လောင်းကြေး၏ ၃ ဆကို ယာယီထိန်းထားမည်')),
+            if (hand?['wait_for_next_hand'] == true) const ListTile(dense: true, title: Text('လက်ရှိလက်ပြီးမှ စတင်ကစားနိုင်ပါမည်')),
+            if (((hand?['players'] as List?) ?? []).any((player) => player['user_id'] == myId && player['caught'] == true) && status == 'playing')
+              const ListTile(dense: true, title: Text('ဒိုင်ဖမ်းထားသည်။ အခြားအိမ်များပြီးမှ ငွေရှင်းပါမည်။')),
+            if (myBet != null && myBet['status'] == 'held') ListTile(dense: true, title: Text('လောင်းထားငွေ: ${myBet['stake']} point')),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: Wrap(spacing: 8, children: [
+              if (isBanker && (hand == null || status == 'settled')) OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/turns/${turn['id']}/hands'), child: const Text('လက်သစ်ဖွင့်')),
+              if (controlsBot && (hand == null || status == 'settled')) OutlinedButton(onPressed: _busy ? null : () => _perform('/shan/local/turns/${turn['id']}/bot/next'), child: const Text('Bot လက်သစ်')),
+              if (!isBanker && handId != null && status == 'betting' && myBet == null && hand?['wait_for_next_hand'] != true) OutlinedButton(onPressed: _busy ? null : () => _bet(handId, turn['minimum_bet'] as int), child: Text(_pendingBetId != null && _pendingBetHand == handId ? 'လောင်းကြေး ပြန်စစ်/ပို့' : 'လောင်းမည်')),
+              if (isBanker && handId != null && status == 'betting') OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/deal'), child: const Text('ဖဲဝေမည်')),
+              if (controlsBot && handId != null && status == 'betting' && hand?['auto_deal_at'] == null) OutlinedButton(onPressed: _busy ? null : () => _perform('/shan/local/hands/$handId/bot/deal'), child: const Text('Bot ဖဲဝေ')),
+              if (!isBanker && handId != null && status == 'playing') ...[
+                if (actions.contains('draw')) OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/draw'), child: const Text('ဖဲဆွဲမည်')),
+                if (actions.contains('stand')) OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/stand'), child: const Text('ရပ်မည်')),
+              ],
+              if (isBanker && handId != null && status == 'playing') ...[
+                if (hand?['banker_can_draw'] == true) OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/banker-draw'), child: const Text('ဒိုင်ဖဲဆွဲ')),
+                OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/finish'), child: const Text('လက်ရှင်းမည်')),
+                ...((hand?['players'] as List?) ?? []).where((player) => player['card_count'] == 3 && player['caught'] != true).map((player) => OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/catch', {'user_id': player['user_id']}), child: Text(player['is_bot'] == true ? 'ဖမ်း: Bot' : "ဖမ်း: #${player['user_id']}"))),
+              ],
+            ])),
+            if (myBet != null && myBet['status'] == 'settled') _resultTile(myBet),
+            if (lastResult != null && lastResult['hand_id'] != hand?['id']) _resultTile(lastResult, previous: true),
+          ]);
+        }),
+        ExpansionTile(title: Text('Room ကစားသူများ (${members.length})'), children: [
+          ...members.map((member) => ListTile(
+            dense: true,
+            leading: const CircleAvatar(child: Icon(Icons.person)),
+            title: Text('${member['name_mm'] ?? member['name'] ?? member['username']}'),
+            subtitle: Text('@${member['username']}'),
+            trailing: member['id'] == room['owner_id'] ? const Text('Room ဦးဆောင်သူ') : null,
+          )),
+        ]),
+      ]);
+    }))),
+  );
+}
+
+class _AmountDialog extends StatefulWidget {
+  const _AmountDialog({required this.title, this.minimum});
+  final String title;
+  final int? minimum;
+
+  @override
+  State<_AmountDialog> createState() => _AmountDialogState();
+}
+
+class _AmountDialogState extends State<_AmountDialog> {
+  final _controller = TextEditingController();
+  bool _replaceOnDigit = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.minimum != null) _controller.text = '${widget.minimum}';
+  }
+
+  void _key(String key) {
+    setState(() {
+      _error = null;
+      if (key == 'C') {
+        _controller.clear();
+        _replaceOnDigit = false;
+      } else if (key == '⌫') {
+        if (_controller.text.isNotEmpty) _controller.text = _controller.text.substring(0, _controller.text.length - 1);
+        _replaceOnDigit = false;
+      } else {
+        final next = _replaceOnDigit ? key : '${_controller.text}$key';
+        if (next.length <= 15) _controller.text = next;
+        _replaceOnDigit = false;
+      }
+    });
+  }
+
+  void _increase(int amount) {
+    final value = int.tryParse(_controller.text) ?? 0;
+    final next = value + amount;
+    if (next > 9007199254740991) return;
+    setState(() { _controller.text = '$next'; _replaceOnDigit = false; _error = null; });
+  }
+
+  void _submit() {
+    final value = int.tryParse(_controller.text);
+    if (value == null || value <= 0 || (widget.minimum != null && value < widget.minimum!)) {
+      setState(() => _error = widget.minimum == null ? 'ပမာဏ ထည့်ပါ' : 'အနည်းဆုံး ${widget.minimum} point လောင်းရပါမည်');
+      return;
+    }
+    Navigator.pop(context, value);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 600),
+      child: SingleChildScrollView(padding: const EdgeInsets.all(12), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: _controller, readOnly: true, showCursor: false,
+              decoration: InputDecoration(labelText: 'point', isDense: true, errorText: _error)),
+            if (widget.minimum != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('အနည်းဆုံး ${widget.minimum} point', style: Theme.of(context).textTheme.bodySmall)),
+            Wrap(spacing: 4, children: [
+              TextButton(onPressed: () => _increase(500), child: const Text('+500')),
+              TextButton(onPressed: () => _increase(1000), child: const Text('+1,000')),
+            ]),
+            Wrap(spacing: 4, children: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('ပယ်ဖျက်')),
+              FilledButton(onPressed: _submit, child: const Text('အတည်ပြု')),
+            ]),
+          ])),
+          const SizedBox(width: 12),
+          SizedBox(width: 190, child: GridView.count(crossAxisCount: 3, childAspectRatio: 1.7, shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [for (final key in ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'])
+              TextButton(onPressed: () => _key(key), child: Text(key))],
+          )),
+        ]),
+      ])),
+    ),
+  );
+}

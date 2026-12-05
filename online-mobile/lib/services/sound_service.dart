@@ -27,6 +27,15 @@ class SoundService {
   final AudioPlayer _enter = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _shanDeal = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _shanPrompt = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _shanChip = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
 
   Future<void> _play(AudioPlayer player, String asset) async {
     try {
@@ -49,4 +58,8 @@ class SoundService {
 
   // ENTER.
   Future<void> enter() => _play(_enter, 'sounds/digit_entry.wav');
+
+  Future<void> shanDeal() => _play(_shanDeal, 'sounds/keybuttonpress.wav');
+  Future<void> shanPrompt() => _play(_shanPrompt, 'sounds/digit_entry.wav');
+  Future<void> shanChip() => _play(_shanChip, 'sounds/submit.wav');
 }

@@ -21,6 +21,7 @@ import 'wallet_transfer_screen.dart';
 import 'active_terms_screen.dart';
 import 'purchase_terms_screen.dart';
 import 'settings_screen.dart';
+import 'shan_bot_settings_screen.dart';
 
 class _Tile {
   final String label;
@@ -138,6 +139,12 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: Text('Lotto ${session.roleName}'),
         actions: [
+          if (session.isAdmin)
+            IconButton(
+              icon: const Icon(Icons.style),
+              tooltip: 'ရှမ်းကိုးမီး Bot Settings',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShanBotSettingsScreen())),
+            ),
           if (!session.isAdmin)
             Stack(
               clipBehavior: Clip.none,

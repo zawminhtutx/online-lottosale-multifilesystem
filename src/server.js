@@ -4,11 +4,17 @@ import { attachLive } from './live.js';
 import { startAutoOpen } from './services/auto-open.js';
 import { startLedgerMail } from './services/ledger-mail.js';
 import { startLedgerTelegram } from './services/ledger-telegram.js';
+import { startLocalRecovery, startOnlineRecovery } from './services/shan-local-recovery.js';
+import { startLocalBotClock, startOnlineBotClock } from './services/shan-local-clock.js';
 
-const server = app.listen(config.port, () => {
+const localTest = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
+const server = app.listen(config.port, localTest ? '127.0.0.1' : undefined, () => {
   console.log(`OnlineLotto API listening on http://localhost:${config.port}`);
 });
 attachLive(server);
+// The local worker is restricted to the isolated file-backed test environment.
+if (localTest) { startLocalRecovery(); startLocalBotClock(); }
+else if (process.env.SHAN_ONLINE_GAME === '1') { startOnlineRecovery(); startOnlineBotClock(); }
 startAutoOpen(); // draft terms become Active at their open time
 startLedgerMail(); // closed master terms email 00-99 / 000-999 to the chosen accounts
 startLedgerTelegram(); // closed master terms telegram 00-99 / 000-999 to the chosen chat IDs

@@ -21,6 +21,15 @@ import { router as prizeRoutes } from './routes/prizes.js';
 import { router as settingsRoutes } from './routes/settings.js';
 import { router as aiRoutes } from './routes/ai.js';
 import { router as masterSettingsRoutes } from './routes/master-settings.js';
+import { router as shanPresenceRoutes } from './routes/shan-presence.js';
+import { router as shanRoomRoutes } from './routes/shan-rooms.js';
+import { router as shanSettingsRoutes } from './routes/shan-settings.js';
+import { router as shanGameViewRoutes } from './routes/shan-game-view.js';
+import { router as shanGameRoutes } from './routes/shan-game.js';
+import { router as shanLocalGameRoutes } from './routes/shan-local-game.js';
+import { router as gameWalletRoutes } from './routes/game-wallet.js';
+import { onlineShanEnabled } from './services/shan-online-public.js';
+import { localShanRoomPresenceEnabled, renewShanPresence } from './services/shan-online-presence.js';
 
 export const app = express();
 
@@ -76,6 +85,20 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api/auth', authRoutes);
 
 app.use('/api', authenticate);
+// Foreground game polling also renews presence, so a temporary WebSocket
+// failure cannot make an actively playing user look disconnected.
+app.use('/api/shan', async (req, _res, next) => {
+  try {
+    const room = req.path.match(/^\/rooms\/(\d+)\/game$/);
+    if (req.method === 'GET' && room && (await onlineShanEnabled(db) || await localShanRoomPresenceEnabled(db))) {
+      const roomId = Number(room[1]);
+      const member = Number.isSafeInteger(roomId) && (await db.execute({ sql: `SELECT 1 FROM shan_room_members m
+        JOIN shan_rooms r ON r.id = m.room_id WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open' LIMIT 1`, args: [roomId, req.user.id] })).rows[0];
+      if (member) await renewShanPresence(db, `room:${roomId}:${req.user.id}`, req.user.id, Date.now() + 15000);
+    }
+    next();
+  } catch (error) { next(error); }
+});
 app.get('/api/meta', async (req, res) => {
   const [betTypes, prizeRates] = await Promise.all([
     all(db, 'SELECT * FROM bet_types WHERE is_active = 1 ORDER BY id'),
@@ -85,6 +108,7 @@ app.get('/api/meta', async (req, res) => {
 });
 app.use('/api/users', userRoutes);
 app.use('/api/wallet', walletRoutes);
+app.use('/api/game-wallet', gameWalletRoutes);
 app.use('/api/wallet-requests', walletRequestRoutes);
 app.use('/api/slip-cancel-requests', slipCancelRequestRoutes);
 app.use('/api/sales-data', salesDataRoutes);
@@ -96,6 +120,12 @@ app.use('/api/prize-sets', prizeRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/master-settings', masterSettingsRoutes);
+app.use('/api/shan', shanPresenceRoutes);
+app.use('/api/shan', shanSettingsRoutes);
+app.use('/api/shan', shanGameViewRoutes);
+app.use('/api/shan', shanGameRoutes);
+app.use('/api/shan/local', shanLocalGameRoutes);
+app.use('/api/shan', shanRoomRoutes);
 
 // Client-side routes of the online web app (/login, /terms, /sale/3, ...) load its index.html.
 app.get(/^\/(?!api\/|admin\/|agent\/|common\/).*/, (req, res, next) => {

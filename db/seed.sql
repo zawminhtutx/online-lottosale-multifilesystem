@@ -15,4 +15,4 @@ INSERT OR IGNORE INTO prize_rates (prize_set_id, bet_type_id, side, multiplier, 
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('current_term_id', NULL),
   ('default_unit_price', '25'),
-  ('schema_version', '27');  -- new databases start at the latest version; see db/migrations
+  ('schema_version', '28');  -- base schema includes migration 028; later migrations still run

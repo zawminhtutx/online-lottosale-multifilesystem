@@ -8,7 +8,7 @@
     "dev": "node --watch src/server.js",
     "migrate": "node scripts/migrate.mjs",
     "create-admin": "node scripts/create-admin.mjs",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "check-i18n": "node scripts/check-i18n.mjs",
     "backup": "node scripts/backup.mjs",
     "db-status": "node scripts/db-status.mjs",
