@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canCoverMinimumBet, closeBankerTurn, minimumBet, requiredBetReserve, settlePlayerLoss, settlePlayerWin } from '../src/services/shan-settlement.js';
+import { sameSuitMultiplier } from '../src/services/shan-cards.js';
 
 test('win pays only available bankroll and charges fee on actual profit', () => {
   assert.deepEqual(settlePlayerWin(1500, 1000, 2, 3000), { bankroll: 0, profit: 1500, commission: 75, playerReturn: 4425 });
@@ -32,4 +33,30 @@ test('configured rates charge only profit and use whole kyat rounding', () => {
   assert.deepEqual(closeBankerTurn(10000, 12000, 17), { commission: 340, bankerReturn: 11660 });
   assert.equal(closeBankerTurn(10000, 8000, 100).commission, 0);
   assert.throws(() => closeBankerTurn(10000, 12000, 101), /Invalid fee percent/);
+});
+
+// The multiplier comes off the winning hand's cards: two of one suit pay double, three pay triple.
+// A bet reserves three times the stake, so a triple loss is always covered and a triple win is
+// paid as far as the bankroll reaches.
+test('same-suit hands pay double and triple all the way through a settlement', () => {
+  const c = (rank, suit) => ({ rank, suit });
+  assert.equal(sameSuitMultiplier([c('4', 'spades'), c('5', 'spades')]), 2);
+  assert.equal(sameSuitMultiplier([c('2', 'hearts'), c('3', 'hearts'), c('4', 'hearts')]), 3);
+  assert.equal(sameSuitMultiplier([c('2', 'hearts'), c('3', 'hearts'), c('4', 'clubs')]), 1);
+
+  const stake = 1000;
+  const reserved = requiredBetReserve(stake, 5000, 10000, 10);
+  assert.equal(reserved, 3000);
+  // Three of one suit: the player is paid three times the stake, the fee comes off that profit.
+  const triple = settlePlayerWin(50000, stake, 3, reserved, 5);
+  assert.equal(triple.profit, 3000);
+  assert.equal(triple.commission, 150);
+  assert.equal(triple.playerReturn, 3000 + 3000 - 150);
+  // Two of one suit: double.
+  assert.equal(settlePlayerWin(50000, stake, 2, reserved, 5).profit, 2000);
+  // A triple loss takes the whole reserve and leaves nothing to refund.
+  const lost = settlePlayerLoss(50000, stake, 3, reserved);
+  assert.equal(lost.loss, 3000);
+  assert.equal(lost.refund, 0);
+  assert.equal(settlePlayerLoss(50000, stake, 2, reserved).refund, 1000);
 });
