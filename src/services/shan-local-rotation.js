@@ -8,7 +8,8 @@ export async function startNextLocalBot(tx, roomId) {
   if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) return null;
   const next = await nextBanker(tx, roomId);
   if (!next?.is_bot) return null;
-  const room = await one(tx, `SELECT owner_id FROM shan_rooms WHERE id = ? AND status = 'open'`, [roomId]);
+  const room = await one(tx, `SELECT owner_id FROM shan_rooms WHERE id = ? AND status = 'open'
+    AND (expires_at IS NULL OR expires_at > datetime('now'))`, [roomId]);
   if (!room) return null;
   const ledger = await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'");
   if (ledger) {

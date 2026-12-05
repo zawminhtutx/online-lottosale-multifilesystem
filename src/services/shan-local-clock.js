@@ -12,6 +12,7 @@ import { playerDraw, playerStand, retirePlayerSeat } from './shan-deal.js';
 import { playerActions } from './shan-actions.js';
 import { playLocalPublicBot } from './shan-local-bot-player.js';
 import { turnMinimumBetPercent } from './shan-bet-policy.js';
+import { closeExpiredShanRooms } from './shan-room-time.js';
 import { minimumBet } from './shan-settlement.js';
 
 export const localClockStartedAt = Date.now();
@@ -37,6 +38,8 @@ export async function localBotBettingDeadline(tx, handId, startedAt = localClock
 
 // One caller-owned transaction per hand makes polling and retries safe.
 export async function reconcileLocalBotClock(now = Date.now(), startedAt = localClockStartedAt, roomSettingKey = 'shan_local_public_room') {
+  // A rented room whose hours have run out closes here, at a moment with no hand in play.
+  await closeExpiredShanRooms(db, new Date(now), { withTransaction });
   const playing = await all(db, `SELECT h.id, h.private_state FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
     WHERE h.status = 'playing' AND t.status = 'active'`);
   const botRows = await all(db, "SELECT value FROM settings WHERE key IN ('shan_local_bot_player_id', 'shan_local_funded_bot_player_id')");

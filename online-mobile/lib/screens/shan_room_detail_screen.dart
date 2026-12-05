@@ -41,6 +41,11 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   Map? _activeCatch;
   Timer? _catchTimer;
   int _roomDialogs = 0;
+  // When the room's rented time runs out, on this phone's clock. Null: the room never expires.
+  int? _roomEndsAtMs;
+  bool _roomClosed = false;
+  String? _cashoutRequestId;
+  int? _cashoutPoints;
   @override
   void initState() {
     super.initState();
@@ -73,18 +78,106 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       if (mounted && !_busy && revision == _revision && ModalRoute.of(context)?.isCurrent == true) {
         setState(() { _room = Future.value(values[0]); _game = Future.value(values[1]); });
       }
-    } catch (_) {
-      // Keep the last view; the next poll or manual refresh can retry.
+    } catch (error) {
+      // A room that has run out of time is no longer served to its players: leave rather than sit
+      // on a dead table. Anything else keeps the last view for the next poll.
+      if (error is ApiException && error.status == 404) _leaveClosedRoom();
     } finally {
       _polling = false;
     }
   }
 
-  Future<dynamic> _load() => Api.instance.get('/shan/rooms/${widget.roomId}');
+  Future<dynamic> _load() async {
+    final room = await Api.instance.get('/shan/rooms/${widget.roomId}') as Map;
+    final left = (room['time_left_ms'] as num?)?.toInt();
+    _roomEndsAtMs = left == null ? null : DateTime.now().millisecondsSinceEpoch + left;
+    return room;
+  }
+
+  // The room closes itself when its hours are up; the server then stops serving it to its players.
+  void _leaveClosedRoom() {
+    if (_roomClosed || !mounted) return;
+    _roomClosed = true;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ဖွင့်ချိန် ပြည့်သွားပါပြီ — Room ပိတ်လိုက်ပါပြီ')));
+    Navigator.of(context).maybePop();
+  }
+
+  String _clock(int ms) {
+    final total = ms ~/ 1000;
+    final hours = total ~/ 3600;
+    final minutes = (total % 3600) ~/ 60;
+    final seconds = total % 60;
+    String two(int value) => value.toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:${two(minutes)}:${two(seconds)}' : '${two(minutes)}:${two(seconds)}';
+  }
+
+  // Points back to money, at 100 Ks a point less the fee the admin set. The fee is on the screen
+  // before the player confirms, and again in what comes back.
+  Future<void> _cashout(int available, int feePercent) async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final points = int.tryParse(controller.text.trim()) ?? 0;
+        final gross = points * 100;
+        final fee = gross * feePercent ~/ 100;
+        return AlertDialog(
+          title: const Text('ပွိုင့် → ငွေ ပြန်လဲမည်'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('သုံးနိုင်သော ပွိုင့်: $available'),
+            const Text('ပွိုင့် ၁ = ၁၀၀ ကျပ်'),
+            Text('ငွေအဖြစ် ပြန်ပြောင်းပါက ပြောင်းရွှေ့ခ $feePercent% ကို ပြန်လည်ရယူမည် ဖြစ်ပါသည်။',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => refresh(() {}),
+              decoration: const InputDecoration(labelText: 'ပြန်လဲမည့် ပွိုင့်'),
+            ),
+            if (points > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+              'ကျပ် $gross — ပြောင်းရွှေ့ခ $fee = လက်ခံရမည် ${gross - fee} ကျပ်',
+              style: const TextStyle(fontWeight: FontWeight.bold))),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('မလုပ်တော့')),
+            FilledButton(
+              onPressed: points > 0 && points <= available ? () => Navigator.pop(ctx, points) : null,
+              child: const Text('ပြန်လဲမည်'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (confirmed == null || !mounted) return;
+    if (_cashoutPoints != confirmed) {
+      final random = Random.secure();
+      _cashoutRequestId = 'cashout_${List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join()}';
+      _cashoutPoints = confirmed;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await Api.instance.post('/game-wallet/cashout', {'points': confirmed, 'request_id': _cashoutRequestId}) as Map;
+      _cashoutRequestId = null;
+      _cashoutPoints = null;
+      if (!mounted) return;
+      await context.read<Session>().refresh();
+      if (!mounted) return;
+      setState(() { _revision++; _room = _load(); _game = _loadGame(); });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        'ပွိုင့် ${result['points']} → ${result['credited']} ကျပ် ထည့်ပြီးပါပြီ (ပြောင်းရွှေ့ခ ${result['fee']} ကျပ်)')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
   Future<dynamic> _loadGame() async {
     final game = await Api.instance.get('/shan/rooms/${widget.roomId}/game') as Map;
     final wallet = await Api.instance.get('/game-wallet') as Map;
     game['game_point_balance'] = wallet['balance'];
+    // What cashing points back out keeps, so the room can say so before the player confirms.
+    game['cashout_fee_percent'] = wallet['cashout_fee_percent'] ?? 5;
     final hand = game['hand'] as Map?;
     if (hand?['server_now_ms'] is num) _serverOffsetMs = (hand!['server_now_ms'] as num).toInt() - DateTime.now().millisecondsSinceEpoch;
     if (!mounted) return game;
@@ -383,6 +476,24 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
           ))),
           SafeArea(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(padding: const EdgeInsets.only(top: 12), child: Text('${room['name'] ?? 'ROOM #${widget.roomId}'}', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
+            if (_roomEndsAtMs != null) Builder(builder: (_) {
+              final left = _roomEndsAtMs! - DateTime.now().millisecondsSinceEpoch;
+              final ending = left <= 5 * 60 * 1000;
+              return Padding(padding: const EdgeInsets.only(top: 10, left: 8), child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: ending ? const Color(0xcc5b1a1a) : const Color(0xcc14262a),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: ending ? const Color(0xaaff8a80) : const Color(0x66ffdc91)),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.timer_outlined, size: 13, color: ending ? const Color(0xffffb4a9) : const Color(0xffffdc91)),
+                  const SizedBox(width: 4),
+                  Text(left <= 0 ? 'ချိန်ပြည့်' : _clock(left),
+                    style: TextStyle(color: ending ? const Color(0xffffb4a9) : const Color(0xffffdc91), fontSize: 12, fontWeight: FontWeight.bold)),
+                ]),
+              ));
+            }),
             const Spacer(),
             if (remaining != null && hand?['action_turn_user_id'] == session.user?['id']) Padding(padding: const EdgeInsets.only(top: 12), child: Text('ဖဲရွေးချိန် $remaining စက္ကန့်', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
             if (result != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(result['outcome'] == 'win' ? 'နိုင်သည်  +${result['payout']} (အကောက် ${result['fee']})' : 'ရှုံးသည်  -${(result['stake'] as int) * (result['multiplier'] as int)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
@@ -469,6 +580,17 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
             if (myBet != null && myBet['status'] == 'settled') _resultTile(myBet),
             if (lastResult != null && lastResult['hand_id'] != hand?['id']) _resultTile(lastResult, previous: true),
           ]);
+        }),
+        FutureBuilder<dynamic>(future: _game, builder: (context, walletSnapshot) {
+          final game = walletSnapshot.data as Map?;
+          final available = (game?['game_point_balance'] as num?)?.toInt() ?? 0;
+          final feePercent = (game?['cashout_fee_percent'] as num?)?.toInt() ?? 5;
+          return ListTile(
+            leading: const Icon(Icons.currency_exchange),
+            title: const Text('ပွိုင့် → ငွေ ပြန်လဲမည်'),
+            subtitle: Text('သုံးနိုင် $available point · ပွိုင့် ၁ = ၁၀၀ ကျပ် · ပြောင်းရွှေ့ခ $feePercent% ပြန်လည်ရယူမည်'),
+            onTap: _busy || available <= 0 ? null : () => _cashout(available, feePercent),
+          );
         }),
         ExpansionTile(title: Text('Room ကစားသူများ (${members.length})'), children: [
           ...members.map((member) => ListTile(

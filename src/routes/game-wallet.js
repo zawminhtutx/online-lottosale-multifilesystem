@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { all, db, likeContains, withTransaction } from '../db.js';
 import { UPLINE_ROLES, readScope, requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
-import { gamePointBalance, gamePointsEnabled, purchaseGamePoints } from '../services/game-points.js';
+import { cashoutFeePercent, cashoutGamePoints, gamePointBalance, gamePointsEnabled, purchaseGamePoints } from '../services/game-points.js';
 import { shanPointsGameReady } from '../services/game-points.js';
 import { onlineShanEnabled } from '../services/shan-online-public.js';
 import { redeemVoucher } from '../services/game-point-vouchers.js';
@@ -16,7 +16,7 @@ router.get('/', requireRole(...WALLET_ROLES), async (req, res) => {
   if (!await gamePointsEnabled(db)) throw notFound('Game point wallet is unavailable');
   const balance = await gamePointBalance(db, req.user.id);
   const transactions = await all(db, 'SELECT id, delta, balance_after, type, note, created_at FROM game_point_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 30', [req.user.id]);
-  res.json({ balance, currency_per_point: 100, transactions });
+  res.json({ balance, currency_per_point: 100, cashout_fee_percent: await cashoutFeePercent(db), transactions });
 });
 // A printed card is redeemed here: the code is the whole secret, so guessing is rate limited per
 // address on top of the 60 bits of code. Points land in the game point wallet; no Ks move, the card
@@ -26,6 +26,14 @@ router.post('/redeem', requireRole(...WALLET_ROLES), redeemLimiter, async (req, 
   if (!await gamePointsEnabled(db)) throw notFound('Game point wallet is unavailable');
   const { code, request_id: requestId } = z.object({ code: z.string().trim().min(6).max(40), request_id: z.string() }).strict().parse(req.body);
   res.json(await withTransaction((tx) => redeemVoucher(tx, { userId: req.user.id, code, requestId })));
+});
+
+// Points back to money. The 5% the house keeps (or whatever the admin set) is shown to the player
+// in the game room before they confirm, and taken off what lands in their lottery wallet.
+router.post('/cashout', requireRole(...WALLET_ROLES), async (req, res) => {
+  if (!await gamePointsEnabled(db)) throw notFound('Game point wallet is unavailable');
+  const { points, request_id: requestId } = z.object({ points: z.number().int().positive().safe(), request_id: z.string() }).strict().parse(req.body);
+  res.json(await withTransaction((tx) => cashoutGamePoints(tx, req.user.id, points, requestId)));
 });
 
 router.post('/purchase', requireRole(...WALLET_ROLES), async (req, res) => {

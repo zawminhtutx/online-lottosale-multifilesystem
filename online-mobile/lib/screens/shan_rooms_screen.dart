@@ -18,6 +18,8 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   Timer? _timer;
   bool _acting = false;
   bool onlinePublic = false;
+  // What opening a room costs: points an hour and the hours on offer (empty while rooms are free).
+  Map<String, dynamic> roomRent = const {};
   bool gameAvailable = false;
   int _revision = 0;
 
@@ -66,6 +68,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         players = result[2] as List;
         gameAvailable = true;
         onlinePublic = features['online_public_room'] == true;
+        roomRent = Map<String, dynamic>.from(features['room_rent'] as Map? ?? const {});
         error = null;
         loading = false;
       });
@@ -97,15 +100,44 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
     }
   }
 
+  // A room is rented by the hour: the points come out of the opener's wallet up front and the room
+  // closes itself when the time is up. While the price is zero there is nothing to choose.
   Future<void> _createRoom() async {
     final controller = TextEditingController();
-    final name = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Room အမည်'),
-      content: TextField(controller: controller, autofocus: true, maxLength: 60, decoration: const InputDecoration(hintText: 'Room အမည် ထည့်ပါ')),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပယ်ဖျက်')),
-        FilledButton(onPressed: () { final value = controller.text.trim(); if (value.isNotEmpty) Navigator.pop(ctx, value); }, child: const Text('ဖွဲ့မည်'))],
-    ));
-    if (name != null && mounted) await _action(() => Api.instance.post('/shan/rooms', {'name': name}));
+    final price = (roomRent['hour_price'] as num?)?.toInt() ?? 0;
+    final options = (roomRent['options'] as List? ?? const []).cast<Map>();
+    var hours = options.isEmpty ? 1 : (options.first['hours'] as num).toInt();
+    final created = await showDialog<Map<String, Object>>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+      title: const Text('Room ဖွဲ့မည်'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(controller: controller, autofocus: true, maxLength: 60, decoration: const InputDecoration(labelText: 'Room အမည်', hintText: 'Room အမည် ထည့်ပါ')),
+        if (price > 0) ...[
+          const Text('ဖွင့်ချိန် ရွေးပါ — ပွိုင့်ကို ကြိုတင် ဖြတ်မည်။ နာရီပြည့်ပါက room အလိုအလျောက် ပိတ်ပါမည်။'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final option in options)
+              ChoiceChip(
+                label: Text('${(option['hours'] as num).toInt()} နာရီ · ${(option['points'] as num).toInt()} point'),
+                selected: hours == (option['hours'] as num).toInt(),
+                onSelected: (_) => refresh(() => hours = (option['hours'] as num).toInt()),
+              ),
+          ]),
+        ] else
+          const Text('Room ဖွင့်ခ မရှိပါ — အချိန်ကန့်သတ်ချက်လည်း မရှိပါ။'),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပယ်ဖျက်')),
+        FilledButton(
+          onPressed: () {
+            final value = controller.text.trim();
+            if (value.isEmpty) return;
+            Navigator.pop(ctx, {'name': value, if (price > 0) 'hours': hours});
+          },
+          child: Text(price > 0 ? 'ဖွင့်မည် (${price * hours} point)' : 'ဖွဲ့မည်'),
+        ),
+      ],
+    )));
+    if (created != null && mounted) await _action(() => Api.instance.post('/shan/rooms', created));
   }
 
   Future<void> _closeRoom(Map room) async {

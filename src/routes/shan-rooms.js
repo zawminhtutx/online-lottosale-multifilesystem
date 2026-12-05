@@ -7,12 +7,17 @@ import { config } from '../config.js';
 import { joinOnlinePublicRoom, onlineShanEnabled, startOnlinePublicBotIfNeeded } from '../services/shan-online-public.js';
 import { finishTestBotBanker } from '../services/shan-banker.js';
 import { gamePointBalances } from '../services/game-points.js';
+import { chargeRoomTime, roomHourPrice, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
 
 export const router = Router();
 router.use(requireRole('user', 'agent', 'master'));
 const idSchema = z.coerce.number().int().positive();
 
-router.get('/features', async (_req, res) => res.json({ online_public_room: await onlineShanEnabled(db) }));
+router.get('/features', async (_req, res) => res.json({
+  online_public_room: await onlineShanEnabled(db),
+  // What opening a room costs and for how long, so the app can offer the hours before charging.
+  room_rent: await roomRentTerms(db),
+}));
 
 router.use(async (_req, _res, next) => {
   const local = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
@@ -25,13 +30,23 @@ router.post('/public-room/join', async (req, res) => {
   res.json(await withTransaction((tx) => joinOnlinePublicRoom(tx, req.user.id)));
 });
 
+// Opening a room buys its time: the hours are charged to the player's game points up front and the
+// room closes itself when they run out. While the price is zero the room is free and never expires.
 router.post('/rooms', async (req, res) => {
-  const { name } = z.object({ name: z.string().trim().min(1).max(60).optional() }).strict().parse(req.body);
+  const { name, hours } = z.object({
+    name: z.string().trim().min(1).max(60).optional(),
+    hours: z.number().int().min(1).max(24).optional(),
+  }).strict().parse(req.body);
   const room = await withTransaction(async (tx) => {
+    const price = await roomHourPrice(tx);
     const row = await one(tx, `INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id, owner_id, status, created_at`, [req.user.id]);
     await tx.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [row.id, req.user.id] });
     if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_room_name:${row.id}`, name] });
     row.name = name ?? null;
+    const rent = await chargeRoomTime(tx, { userId: req.user.id, roomId: row.id, hours: price === 0 ? null : (hours ?? 1) });
+    row.expires_at = rent.expiresAt;
+    row.paid_hours = rent.hours;
+    row.paid_points = rent.points;
     if (await onlineShanEnabled(tx)) await startOnlinePublicBotIfNeeded(tx, row.id, { first: true });
     return row;
   });
@@ -47,7 +62,7 @@ router.get('/rooms', async (req, res) => {
 
 router.get('/rooms/:roomId', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
-  const room = await one(db, `SELECT r.id, r.owner_id, r.created_at,
+  const room = await one(db, `SELECT r.id, r.owner_id, r.created_at, r.expires_at, r.paid_hours, r.paid_points,
     (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name FROM shan_rooms r
     JOIN shan_room_members m ON m.room_id = r.id
     WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
@@ -57,6 +72,9 @@ router.get('/rooms/:roomId', async (req, res) => {
   // The table shows each seat's player and point balance, so the room view
   // carries the same public figures the seats render.
   const botIds = new Set((await all(db, "SELECT value FROM settings WHERE key IN ('shan_local_bot_player_id', 'shan_local_funded_bot_player_id')")).map((row) => Number(row.value)));
+  // The table shows a timer, so the room carries the time left and the clock it was read against.
+  room.server_now_ms = Date.now();
+  room.time_left_ms = roomTimeLeftMs(room.expires_at, room.server_now_ms);
   const balances = await gamePointBalances(db, room.members.map((member) => member.id));
   for (const member of room.members) {
     member.is_bot = botIds.has(Number(member.id));

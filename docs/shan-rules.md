@@ -55,6 +55,28 @@ the new game's first hand. In **Bot တစ်ဦးတည်း ဒိုင်*
 starts straight away; in **အလှည့်ကျ ဒိုင်** mode the seat passes round, and a human banker's game starts
 when that player takes the seat.
 
+## Renting a room
+
+A room is rented by the hour. The admin sets the price (ရှမ်းကိုးမီး Settings → **Room ဖွင့်ခ**):
+points an hour, and how many hours a player may buy at once. A price of **0** leaves rooms free and
+without a clock, which is how they worked before.
+
+Opening a room charges the hours to the opener's game points up front (`game_point_transactions`
+type `room`) and stamps the room with when the time runs out. Every player at the table sees the
+timer, which turns red in the last five minutes.
+
+When the time is up the room closes **at a safe moment**: a hand in play is always finished first, so
+no stake is lost to the clock. No new hand or banker's turn starts on borrowed time. Closing ends
+the banker's turn — a human banker's bankroll goes back, less the usual profit fee — empties the
+room and cancels its pending invitations. The public room is never closed this way.
+
+## Points back to money
+
+In the game room: **ပွိုင့် → ငွေ ပြန်လဲမည်**. Points return to the lottery wallet at the rate they
+were bought at, 100 Ks a point, less the cash-out fee the admin sets (**5%** by default). The player
+is shown the fee and the exact amount they will receive before they confirm, and the reply repeats
+both. Each cash-out carries a request id, so a retry pays once.
+
 ## Seats that cannot act
 
 A seat whose bet is no longer held — refunded, or settled by a catch at three — is closed and the

@@ -20,7 +20,7 @@ const { minimumBet } = await import('../src/services/shan-settlement.js');
 const { purchaseGamePoints } = await import('../src/services/game-points.js');
 let user, room;
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql', '../db/migrations/038_shan_room_time.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   await applyLateUserColumns(db);
   user = Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance) VALUES ('min-player','x','user','player',100000) RETURNING id")).id);
   await withTransaction((tx) => purchaseGamePoints(tx, user, 100, 'minimum_purchase_test_01'));

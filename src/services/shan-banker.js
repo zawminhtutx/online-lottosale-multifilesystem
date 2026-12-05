@@ -84,12 +84,14 @@ export async function startHumanBanker(tx, { roomId, userId, bankroll }) {
   return turn;
 }
 
-export async function finishHumanBanker(tx, turnId) {
+export async function finishHumanBanker(tx, turnId, { force = false } = {}) {
   if (!Number.isSafeInteger(turnId) || turnId < 1) throw badRequest('Invalid banker turn');
   const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 0 AND status = 'active'`, [turnId]);
   if (!turn) throw notFound('Active banker turn not found');
   if (turn.banker_taken_over) throw badRequest('Banker has been replaced');
-  if (turn.hands_played < 5 && canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is not complete');
+  // force: the room's rented time is up, so the turn ends where it stands. Every settled hand is
+  // still checked below — only the "five hands or broke" rule is waived.
+  if (!force && turn.hands_played < 5 && canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is not complete');
   const unsettled = await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
     (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
   if (unsettled) throw badRequest('Hand is not settled');

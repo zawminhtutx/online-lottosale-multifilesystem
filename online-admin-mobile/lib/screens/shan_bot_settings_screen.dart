@@ -15,6 +15,9 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   final minimumBetPercent = TextEditingController();
   final walletAmount = TextEditingController();
   final walletNote = TextEditingController();
+  final roomHourPrice = TextEditingController();
+  final roomMaxHours = TextEditingController();
+  final cashoutFee = TextEditingController();
   int houseBalance = 0;
   List<dynamic> houseTransactions = [];
   List<Map<String, dynamic>> masters = [];
@@ -31,7 +34,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { bankroll.dispose(); playerFee.dispose(); bankerFee.dispose(); minimumBetPercent.dispose(); walletAmount.dispose(); walletNote.dispose(); super.dispose(); }
+  void dispose() { bankroll.dispose(); playerFee.dispose(); bankerFee.dispose(); minimumBetPercent.dispose(); walletAmount.dispose(); walletNote.dispose(); roomHourPrice.dispose(); roomMaxHours.dispose(); cashoutFee.dispose(); super.dispose(); }
 
   Future<void> _load() async {
     try {
@@ -39,6 +42,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
       final wallet = await Api.instance.get('/shan/house-wallet') as Map;
       final game = await Api.instance.get('/shan/game-mode') as Map;
       // Who may print and sell game point cards: the admin hands the right to a master here.
+      final rent = await Api.instance.get('/shan/room-settings') as Map;
       final accounts = (await Api.instance.get('/users?role=master') as List)
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
@@ -58,6 +62,9 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         catchEnabled = value['catch_enabled'] == true;
         gameEnabled = game['enabled'] == true;
         masters = accounts;
+        roomHourPrice.text = '${asInt(rent['hour_price'])}';
+        roomMaxHours.text = '${asInt(rent['max_hours'])}';
+        cashoutFee.text = '${asInt(rent['cashout_fee_percent'])}';
         loading = false;
         error = null;
       });
@@ -100,6 +107,27 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
       walletAmount.clear(); walletNote.clear();
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('House wallet စာရင်းသိမ်းပြီးပါပြီ')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  // Room rent is charged to the player who opens a room, by the hour, and the room closes itself
+  // when the time is up. The cash-out percentage is what the house keeps when points go back to money.
+  Future<void> _saveRoomSettings() async {
+    final price = int.tryParse(roomHourPrice.text.trim());
+    final hours = int.tryParse(roomMaxHours.text.trim());
+    final fee = int.tryParse(cashoutFee.text.trim());
+    if (price == null || price < 0 || hours == null || hours < 1 || hours > 24 || fee == null || fee < 0 || fee > 100) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ဖွင့်ခ (၀ သို့မဟုတ် အထက်)၊ နာရီ (၁–၂၄) နှင့် ပြန်လဲခ (၀–၁၀၀%) ကို မှန်ကန်စွာ ထည့်ပါ')));
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      await Api.instance.put('/shan/room-settings', {'hour_price': price, 'max_hours': hours, 'cashout_fee_percent': fee});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ဖွင့်ခ သိမ်းပြီးပါပြီ')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
@@ -175,6 +203,14 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
           for (final entry in houseTransactions) ListTile(title: Text('${entry['type']}  ${entry['amount']} point'),
             subtitle: Text('${entry['created_at']} • ${entry['note'] ?? ''}'), trailing: Text('${entry['balance_after']}')),
         ]),
+        const SizedBox(height: 16),
+        Text('Room ဖွင့်ခ (နာရီအလိုက်)', style: Theme.of(context).textTheme.titleMedium),
+        const Text('Room ဖွင့်သူ၏ ဂိမ်းပွိုင့်မှ ကြိုတင်ဖြတ်မည်။ နာရီပြည့်လျှင် ကစားနေသောလက် ပြီးဆုံးချိန်တွင် room အလိုအလျောက် ပိတ်မည်။ ဖွင့်ခ ၀ ဆိုလျှင် အခမဲ့ဖြစ်ပြီး အချိန်ကန့်သတ်ချက် မရှိပါ။'),
+        TextField(controller: roomHourPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '၁ နာရီ ဖွင့်ခ (point)')),
+        TextField(controller: roomMaxHours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'အများဆုံး ဝယ်နိုင်သော နာရီ (၁–၂၄)')),
+        TextField(controller: cashoutFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'ပွိုင့် → ငွေ ပြန်လဲခ (%)', suffixText: '%')),
+        const Text('ပွိုင့် ၁ = ၁၀၀ ကျပ်။ ပြန်လဲသည့်အခါ ဤ % ကို ဖြတ်မည်ဖြစ်ကြောင်း player ကို ကစားခန်းတွင် ပြပြီးမှ အတည်ပြုခိုင်းသည်။'),
+        FilledButton(onPressed: saving ? null : _saveRoomSettings, child: const Text('Room ဖွင့်ခ သိမ်းမည်')),
         const SizedBox(height: 16),
         Text('ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်', style: Theme.of(context).textTheme.titleMedium),
         const Text('Admin သည် အမြဲ ထုတ်ရောင်းနိုင်သည်။ Master တစ်ဦးစီကို ဤနေရာမှ ခွင့်ပြု / ပိတ်နိုင်သည်။ ပိတ်လိုက်ပါက ကဒ်အသစ် ထုတ်မရတော့ဘဲ ထုတ်ပြီးကဒ်များကို ဝယ်သူများ ဆက်သုံးနိုင်သည်။'),

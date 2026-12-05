@@ -7,7 +7,8 @@ import { turnMinimumBetPercent } from './shan-bet-policy.js';
 export async function openNextHand(tx, turnId) {
   if (!Number.isSafeInteger(turnId) || turnId < 1) throw badRequest('Invalid banker turn');
   const turn = await one(tx, `SELECT t.id, t.hands_played, t.initial_bankroll, t.remaining_bankroll FROM shan_banker_turns t
-    JOIN shan_rooms r ON r.id = t.room_id WHERE t.id = ? AND t.status = 'active' AND r.status = 'open'`, [turnId]);
+    JOIN shan_rooms r ON r.id = t.room_id WHERE t.id = ? AND t.status = 'active' AND r.status = 'open'
+      AND (r.expires_at IS NULL OR r.expires_at > datetime('now'))`, [turnId]);
   if (!turn) throw notFound('Active banker turn not found');
   if (turn.hands_played >= 5 || !canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is complete');
   if (await one(tx, `SELECT id FROM shan_hands WHERE turn_id = ? AND status <> 'settled'`, [turnId])) throw badRequest('Previous hand is not settled');

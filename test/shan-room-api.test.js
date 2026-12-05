@@ -29,7 +29,7 @@ const { reconcileLocalBotClock } = await import('../src/services/shan-local-cloc
 let server, base, first, second, outsider, admin;
 
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql']) {
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
@@ -814,4 +814,72 @@ test('the fifth hand ends the game and the next one starts with the new players'
   } finally {
     await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_bot_settings', ?)", args: [settings] });
   }
+});
+
+// A room is rented by the hour: the points are charged when it opens, the table is told how long is
+// left, and the room closes itself when the time runs out — but never while a hand is in play.
+test('a rented room is paid for by the hour and closes itself when the time is up', async () => {
+  const firstId = Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id);
+  await db.execute({ sql: 'UPDATE users SET balance = 60000 WHERE id = ?', args: [firstId] });
+  const points = async () => Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [firstId] })).rows[0].balance);
+  const priceSetting = async (value) => db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_room_hour_price', ?)", args: [String(value)] });
+  const sqliteUtc = (at) => new Date(at).toISOString().slice(0, 19).replace('T', ' ');
+
+  // While the price is zero a room is free and never expires, as it always was.
+  await priceSetting(0);
+  const free = await request('POST', '/api/shan/rooms', first, {});
+  assert.equal(free.status, 201);
+  assert.equal(free.body.expires_at, null);
+  assert.equal((await request('GET', `/api/shan/rooms/${free.body.id}`, first)).body.time_left_ms, null);
+  await request('POST', `/api/shan/rooms/${free.body.id}/leave`, first, {});
+
+  await priceSetting(1000);
+  const before = await points();
+  // The hours are checked against the admin's limit before anything is charged.
+  assert.equal((await request('POST', '/api/shan/rooms', first, { hours: 99 })).status, 400);
+  assert.equal(await points(), before);
+
+  const rented = await request('POST', '/api/shan/rooms', first, { name: 'Rented', hours: 2 });
+  assert.equal(rented.status, 201, JSON.stringify(rented.body));
+  assert.equal(rented.body.paid_hours, 2);
+  assert.equal(rented.body.paid_points, 2000);
+  assert.ok(rented.body.expires_at);
+  assert.equal(await points(), before - 2000);
+  const entry = (await db.execute({ sql: "SELECT type, delta FROM game_point_transactions WHERE user_id = ? AND type = 'room' ORDER BY id DESC LIMIT 1", args: [firstId] })).rows[0];
+  assert.equal(Number(entry.delta), -2000);
+
+  // The table reads the time left off the room, against the server's own clock.
+  const view = await request('GET', `/api/shan/rooms/${rented.body.id}`, first);
+  assert.ok(view.body.time_left_ms > 0 && view.body.time_left_ms <= 2 * 60 * 60 * 1000);
+  assert.ok(view.body.server_now_ms > 0);
+
+  // Time runs out while a hand is in play: the room stays open until that hand is settled.
+  const room = rented.body.id;
+  const turn = await withTransaction((tx) => startTestBotBanker(tx, { roomId: room, userId: firstId }));
+  const hand = await withTransaction((tx) => openNextHand(tx, turn.id));
+  const stake = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body.turn.minimum_bet;
+  await withTransaction((tx) => holdBet(tx, { handId: hand.id, userId: firstId, stake, requestId: 'rented_room_bet_req_01' }));
+  await db.execute({ sql: "UPDATE shan_rooms SET expires_at = datetime('now', '-1 minute') WHERE id = ?", args: [room] });
+  await reconcileLocalBotClock(Date.now(), Date.now());
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room] })).rows[0].status, 'open');
+  // No new hand opens on borrowed time either.
+  await assert.rejects(withTransaction((tx) => openNextHand(tx, turn.id)), /not found|not settled/i);
+
+  // The hand ends; the next pass closes the room and hands the bankroll back.
+  await db.execute({ sql: "UPDATE shan_bets SET status = 'refunded' WHERE hand_id = ?", args: [hand.id] });
+  await db.execute({ sql: "UPDATE shan_hands SET status = 'settled', settled_at = datetime('now') WHERE id = ?", args: [hand.id] });
+  await reconcileLocalBotClock(Date.now(), Date.now());
+  const closed = (await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room] })).rows[0];
+  assert.equal(closed.status, 'closed');
+  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', args: [room] })).rows[0].n), 0);
+  assert.equal(Number((await db.execute({ sql: "SELECT COUNT(*) AS n FROM shan_banker_turns WHERE room_id = ? AND status = 'active'", args: [room] })).rows[0].n), 0);
+  assert.equal((await request('GET', `/api/shan/rooms/${room}`, first)).status, 404);
+
+  // The public room is never closed by the clock, whatever its expiry says.
+  const publicRoom = (await request('POST', '/api/shan/local/public-room/join', first, {})).body.id;
+  await db.execute({ sql: "UPDATE shan_rooms SET expires_at = ? WHERE id = ?", args: [sqliteUtc(Date.now() - 60000), publicRoom] });
+  await reconcileLocalBotClock(Date.now(), Date.now());
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [publicRoom] })).rows[0].status, 'open');
+  await db.execute({ sql: 'UPDATE shan_rooms SET expires_at = NULL WHERE id = ?', args: [publicRoom] });
+  await priceSetting(0);
 });

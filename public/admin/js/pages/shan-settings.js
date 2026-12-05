@@ -3,8 +3,8 @@ import { h, mount, pageHeader, toast, money, dateTime } from '/common/js/ui.js';
 
 export default async function shanSettings(main) {
   mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, 'Loading…'));
-  let settings, wallet, gameMode, masters;
-  try { [settings, wallet, gameMode, masters] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet'), api.get('/shan/game-mode'), api.get('/users?role=master')]); }
+  let settings, wallet, gameMode, masters, rent;
+  try { [settings, wallet, gameMode, masters, rent] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet'), api.get('/shan/game-mode'), api.get('/users?role=master'), api.get('/shan/room-settings')]); }
   catch (e) { mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`), h('button', { onclick: () => shanSettings(main) }, 'ပြန်စမ်းမည်')); return; }
   const number = (value, min, max) => h('input', { type: 'number', required: true, min, max, step: 1, value });
   const choose = (value, options) => h('select', { value }, options.map(([v, label]) => h('option', { value: v }, label)));
@@ -52,6 +52,38 @@ export default async function shanSettings(main) {
     finally { busy = false; buttons.forEach(b => b.disabled = false); }
   }
   const buttons = [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => move('deposit') }, 'Point ဖြည့်'), h('button', { type: 'button', class: 'btn', onclick: () => move('withdraw') }, 'Point ထုတ်')];
+  const hourPrice = number(rent.hour_price, 0, 100000000);
+  const maxHours = number(rent.max_hours, 1, 24);
+  const cashoutFee = number(rent.cashout_fee_percent, 0, 100);
+  const rentPreview = h('p', { class: 'muted' });
+  const paintRent = () => {
+    const price = Number(hourPrice.value);
+    const hours = Number(maxHours.value);
+    rentPreview.textContent = price === 0
+      ? 'ဖွင့်ခ ၀ ဖြစ်နေသဖြင့် room များ အခမဲ့ ဖြစ်ပြီး အချိန်ကန့်သတ်ချက် မရှိပါ။'
+      : `${hours} နာရီအထိ ဝယ်နိုင်မည် — ၁ နာရီ ${money(price)} point၊ ${hours} နာရီ ${money(price * hours)} point။ နာရီပြည့်ပါက room အလိုအလျောက် ပိတ်မည်။`;
+  };
+  for (const input of [hourPrice, maxHours]) input.addEventListener('input', paintRent);
+  paintRent();
+  const rentForm = h('form', { class: 'shan-card', onsubmit: async (event) => {
+    event.preventDefault();
+    const button = rentForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      rent = await api.put('/shan/room-settings', { hour_price: Number(hourPrice.value), max_hours: Number(maxHours.value), cashout_fee_percent: Number(cashoutFee.value) });
+      paintRent();
+      toast('Room ဖွင့်ခ သိမ်းပြီးပါပြီ', 'good');
+    } catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
+    finally { button.disabled = false; }
+  } },
+    h('h2', {}, 'Room ဖွင့်ခ နှင့် ပွိုင့်ပြန်လဲခ'),
+    h('p', {}, 'Room ဖွင့်သူ၏ ဂိမ်းပွိုင့်မှ နာရီအလိုက် ကြိုတင် ဖြတ်မည်။ နာရီပြည့်လျှင် ကစားနေသောလက် ပြီးဆုံးပြီးချိန်တွင် room ပိတ်မည်။'),
+    field('၁ နာရီ ဖွင့်ခ (point)', hourPrice),
+    field('အများဆုံး ဝယ်နိုင်သော နာရီ', maxHours),
+    field('ပွိုင့် → ငွေ ပြန်လဲခ (%)', cashoutFee),
+    rentPreview,
+    h('p', { class: 'muted' }, 'ပွိုင့် ၁ = ၁၀၀ ကျပ်။ ပြန်လဲသည့်အခါ အထက်ပါ % ကို ဖြတ်တောက်မည်ဖြစ်ကြောင်း player ကို ကစားခန်းတွင် ပြပြီးမှ အတည်ပြုခိုင်းသည်။'),
+    h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
   const cardSellers = h('section', { class: 'shan-card' },
     h('h2', {}, 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်'),
     h('p', {}, 'Admin သည် အမြဲ ထုတ်ရောင်းနိုင်သည်။ Master တစ်ဦးစီကို ဤနေရာမှ ခွင့်ပြု / ပိတ်နိုင်သည်။'),
@@ -78,5 +110,5 @@ export default async function shanSettings(main) {
       return row;
     })));
   const history = h('div', {}, ...(wallet.transactions ?? []).map(row => h('div', { class: 'shan-entry' }, h('strong', {}, `${row.type} · ${money(row.amount)} point`), h('span', {}, `${dateTime(row.created_at)} · ${row.note ?? ''} · လက်ကျန် ${money(row.balance_after)}`))));
-  mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('div', { class: 'shan-grid' }, form, h('section', { class: 'shan-card' }, h('h2', {}, 'House wallet'), h('p', {}, `လက်ကျန်: ${money(wallet.balance)} point`), field('ဖြည့် / ထုတ်မည့် point', amount), field('မှတ်ချက်', note), h('div', { class: 'shan-actions' }, buttons), h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history), cardSellers), h('style', {}, `.shan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;max-width:1100px}.shan-card{padding:20px;background:var(--color-surface,#fff);border:1px solid #ddd;border-radius:12px}.shan-field{display:flex;flex-direction:column;gap:6px;margin:12px 0}.shan-field input:not([type=checkbox]),.shan-field select{width:100%;padding:8px}.shan-draws,.shan-actions{display:flex;flex-wrap:wrap;gap:12px}.shan-entry{padding:10px 0;border-bottom:1px solid #ddd}.shan-entry span{display:block;font-size:12px}.shan-card [hidden]{display:none}`));
+  mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('div', { class: 'shan-grid' }, form, h('section', { class: 'shan-card' }, h('h2', {}, 'House wallet'), h('p', {}, `လက်ကျန်: ${money(wallet.balance)} point`), field('ဖြည့် / ထုတ်မည့် point', amount), field('မှတ်ချက်', note), h('div', { class: 'shan-actions' }, buttons), h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history), rentForm, cardSellers), h('style', {}, `.shan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;max-width:1100px}.shan-card{padding:20px;background:var(--color-surface,#fff);border:1px solid #ddd;border-radius:12px}.shan-field{display:flex;flex-direction:column;gap:6px;margin:12px 0}.shan-field input:not([type=checkbox]),.shan-field select{width:100%;padding:8px}.shan-draws,.shan-actions{display:flex;flex-wrap:wrap;gap:12px}.shan-entry{padding:10px 0;border-bottom:1px solid #ddd}.shan-entry span{display:block;font-size:12px}.shan-card [hidden]{display:none}`));
 }

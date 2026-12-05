@@ -25,7 +25,8 @@ export async function startOnlinePublicBotIfNeeded(tx, roomId, { first = false }
   const next = await nextBanker(tx, roomId);
   if (next && !next.is_bot) return null;
   if (!first && !next) return null;
-  const room = await one(tx, "SELECT owner_id FROM shan_rooms WHERE id = ? AND status = 'open'", [roomId]);
+  const room = await one(tx, `SELECT owner_id FROM shan_rooms WHERE id = ? AND status = 'open'
+    AND (expires_at IS NULL OR expires_at > datetime('now'))`, [roomId]);
   if (!room) return null;
   const members = await one(tx, 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', [roomId]);
   const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");

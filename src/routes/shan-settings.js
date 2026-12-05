@@ -7,6 +7,8 @@ import { moveShanHouseFunds } from '../services/shan-house-wallet.js';
 import { canCoverMinimumBet } from '../services/shan-settlement.js';
 import { badRequest } from '../errors.js';
 import { onlineShanEnabled } from '../services/shan-online-public.js';
+import { roomRentTerms } from '../services/shan-room-time.js';
+import { cashoutFeePercent } from '../services/game-points.js';
 
 export const router = Router();
 const key = 'shan_bot_settings';
@@ -56,6 +58,36 @@ router.post('/house-wallet/:action', requireRole('admin'), async (req, res) => {
     request_id: z.string().regex(/^[a-zA-Z0-9_-]{16,100}$/), note: z.string().trim().min(1).max(255) }).strict().parse(req.body);
   const result = await withTransaction((tx) => moveShanHouseFunds(tx, { requestId, type, amount, actorId: req.user.id, note }));
   res.json(result);
+});
+
+// Room rent and the cash-out fee. Each is a plain number in its own settings row, so they can be
+// changed without touching the bot's own settings.
+const roomSettingsSchema = z.object({
+  hour_price: z.number().int().min(0).max(100000000),
+  max_hours: z.number().int().min(1).max(24),
+  cashout_fee_percent: z.number().int().min(0).max(100),
+}).strict();
+
+router.get('/room-settings', requireRole('admin'), async (_req, res) => {
+  const [terms, feePercent] = await Promise.all([roomRentTerms(db), cashoutFeePercent(db)]);
+  res.json({ ...terms, cashout_fee_percent: feePercent });
+});
+
+router.put('/room-settings', requireRole('admin'), async (req, res) => {
+  const body = roomSettingsSchema.parse(req.body);
+  const rows = [
+    ['shan_room_hour_price', String(body.hour_price)],
+    ['shan_room_max_hours', String(body.max_hours)],
+    ['game_point_cashout_fee_percent', String(body.cashout_fee_percent)],
+  ];
+  await withTransaction(async (tx) => {
+    for (const [settingKey, value] of rows) {
+      await tx.execute({ sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, args: [settingKey, value] });
+    }
+  });
+  const [terms, feePercent] = await Promise.all([roomRentTerms(db), cashoutFeePercent(db)]);
+  res.json({ ...terms, cashout_fee_percent: feePercent });
 });
 
 router.get('/settings', requireRole('admin'), async (_req, res) => {

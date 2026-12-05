@@ -24,7 +24,7 @@ const { app } = await import('../src/app.js');
 const { signToken } = await import('../src/auth.js');
 let player, banker;
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql', '../db/migrations/038_shan_room_time.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   await applyLateUserColumns(db);
   player = Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance,unlimited) VALUES ('points-player','x','user','player',1000000,1) RETURNING id")).id);
   banker = Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance) VALUES ('points-banker','x','user','banker',1000000) RETURNING id")).id);
@@ -215,5 +215,65 @@ test('game wallet report shows each account win or loss under its master and age
     assert.deepEqual((await read('?played_only=1', agent)).accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
     assert.equal(await status('', winner), 403);
     assert.equal(await status('?from=nope', admin), 400);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
+});
+
+// Points go back to money at the rate they were bought at, less the fee the admin sets. The player
+// is told that fee in the game room before they confirm; here it is only taken off what they get.
+test('cashing points out credits the lottery wallet less the fee', async () => {
+  const user = await one(db, "INSERT INTO users(username,password_hash,role,name,balance) VALUES ('cashout-player','x','user','player',0) RETURNING id,role");
+  const admin = await one(db, "INSERT INTO users(username,password_hash,role,name) VALUES ('cashout-admin','x','admin','admin') RETURNING id,role");
+  await db.execute({ sql: 'INSERT INTO game_point_wallets(user_id,balance) VALUES (?,?)', args: [Number(user.id), 1000] });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const headers = (who) => ({ authorization: `Bearer ${signToken(who)}`, 'content-type': 'application/json' });
+  const post = (path, who, body) => fetch(`${base}${path}`, { method: 'POST', headers: headers(who), body: JSON.stringify(body) });
+  try {
+    // The wallet says what cashing out costs, so the room can show it before asking.
+    const wallet = await (await fetch(`${base}/game-wallet`, { headers: headers(user) })).json();
+    assert.equal(wallet.cashout_fee_percent, 5);
+    assert.equal(wallet.currency_per_point, 100);
+
+    // 400 points = 40,000 Ks gross; 5% = 2,000 kept, 38,000 into the wallet.
+    const out = await post('/game-wallet/cashout', user, { points: 400, request_id: 'cashout_request_000001' });
+    assert.equal(out.status, 200);
+    const body = await out.json();
+    assert.deepEqual(
+      { points: body.points, gross: body.gross, fee: body.fee, credited: body.credited, balance: body.balance, wallet: body.wallet_balance, percent: body.fee_percent },
+      { points: 400, gross: 40000, fee: 2000, credited: 38000, balance: 600, wallet: 38000, percent: 5 });
+    assert.equal(Number((await one(db, 'SELECT balance FROM users WHERE id = ?', [Number(user.id)])).balance), 38000);
+    assert.equal(Number((await one(db, 'SELECT balance FROM game_point_wallets WHERE user_id = ?', [Number(user.id)])).balance), 600);
+
+    // The same request id answers the same way instead of cashing out twice.
+    const replay = await (await post('/game-wallet/cashout', user, { points: 400, request_id: 'cashout_request_000001' })).json();
+    assert.equal(replay.replay, true);
+    assert.equal(Number((await one(db, 'SELECT balance FROM game_point_wallets WHERE user_id = ?', [Number(user.id)])).balance), 600);
+
+    assert.equal((await post('/game-wallet/cashout', user, { points: 700, request_id: 'cashout_request_000002' })).status, 400); // more than is held
+    assert.equal((await post('/game-wallet/cashout', user, { points: 0, request_id: 'cashout_request_000003' })).status, 400);
+    assert.equal((await post('/game-wallet/cashout', user, { points: 10, request_id: 'short' })).status, 400);
+    assert.equal((await post('/game-wallet/cashout', admin, { points: 10, request_id: 'cashout_request_000004' })).status, 403);
+
+    // The admin's price list: room rent by the hour and this very fee.
+    assert.equal((await fetch(`${base}/shan/room-settings`, { headers: headers(user) })).status, 403);
+    const put = await fetch(`${base}/shan/room-settings`, { method: 'PUT', headers: headers(admin),
+      body: JSON.stringify({ hour_price: 500, max_hours: 3, cashout_fee_percent: 10 }) });
+    assert.equal(put.status, 200);
+    const terms = await put.json();
+    assert.equal(terms.hour_price, 500);
+    assert.equal(terms.max_hours, 3);
+    assert.equal(terms.cashout_fee_percent, 10);
+    assert.deepEqual(terms.options, [{ hours: 1, points: 500 }, { hours: 2, points: 1000 }, { hours: 3, points: 1500 }]);
+    assert.equal((await fetch(`${base}/shan/room-settings`, { headers: headers(admin) })).status, 200);
+    assert.equal((await fetch(`${base}/shan/features`, { headers: headers(user) }).then((r) => r.json())).room_rent.hour_price, 500);
+
+    // The new fee is the one taken from here on.
+    const dearer = await (await post('/game-wallet/cashout', user, { points: 100, request_id: 'cashout_request_000005' })).json();
+    assert.equal(dearer.fee_percent, 10);
+    assert.equal(dearer.fee, 1000);
+    assert.equal(dearer.credited, 9000);
+    await fetch(`${base}/shan/room-settings`, { method: 'PUT', headers: headers(admin),
+      body: JSON.stringify({ hour_price: 0, max_hours: 6, cashout_fee_percent: 5 }) });
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
