@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../services/api.dart';
+import '../services/session.dart';
 import 'shan_room_detail_screen.dart';
-import 'online_players_screen.dart';
-import 'game_wallet_screen.dart';
 
 class ShanRoomsScreen extends StatefulWidget {
   const ShanRoomsScreen({super.key});
@@ -97,6 +97,26 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
     }
   }
 
+  Future<void> _createRoom() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Room အမည်'),
+      content: TextField(controller: controller, autofocus: true, maxLength: 60, decoration: const InputDecoration(hintText: 'Room အမည် ထည့်ပါ')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပယ်ဖျက်')),
+        FilledButton(onPressed: () { final value = controller.text.trim(); if (value.isNotEmpty) Navigator.pop(ctx, value); }, child: const Text('ဖွဲ့မည်'))],
+    ));
+    if (name != null && mounted) await _action(() => Api.instance.post('/shan/rooms', {'name': name}));
+  }
+
+  Future<void> _closeRoom(Map room) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Room ဖျက်မည်'), content: Text('${room['name'] ?? 'Room #${room['id']}'} ကို ဖျက်မလား။'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ပယ်ဖျက်')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖျက်မည်'))],
+    ));
+    if (confirmed == true && mounted) await _action(() => Api.instance.post('/shan/rooms/${room['id']}/close', {}));
+  }
+
   void _invite(dynamic room) {
     showModalBottomSheet<void>(
       context: context,
@@ -138,13 +158,13 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Game Room'),
+      title: const Text('ရှမ်းကိုးမီး Room'),
       actions: [
         IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
       ],
     ),
     floatingActionButton: !gameAvailable || error != null ? null : FloatingActionButton.extended(
-      onPressed: () => _action(() => Api.instance.post('/shan/rooms', {})),
+      onPressed: _createRoom,
       icon: const Icon(Icons.add),
       label: const Text('Room ဖွဲ့မည်'),
     ),
@@ -162,8 +182,6 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         : ListView(
             padding: const EdgeInsets.only(bottom: 90),
             children: [
-              ListTile(leading: const CircleAvatar(child: Icon(Icons.people)), title: const Text('Online ကစားသူများ'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OnlinePlayersScreen()))),
-              ListTile(leading: const CircleAvatar(child: Icon(Icons.account_balance_wallet)), title: const Text('Game point wallet'), subtitle: const Text('ငွေ ၁၀၀ = ၁ point'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GameWalletScreen()))),
               if (const bool.fromEnvironment('SHAN_LOCAL_GAME') || onlinePublic) ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.groups)),
                 title: const Text('အများသုံး Room'),
@@ -185,7 +203,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
               ...invites.map(
                 (i) => ListTile(
                   title: Text(
-                    '${i['inviter_username']} က Room #${i['room_id']} သို့ ဖိတ်သည်',
+                    '${i['inviter_username']} က ${i['room_name'] ?? 'Room #${i['room_id']}'} သို့ ဖိတ်သည်',
                   ),
                   subtitle: Row(
                     children: [
@@ -216,15 +234,16 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
               if (rooms.isEmpty) const ListTile(title: Text('Room မရှိသေးပါ')),
               ...rooms.map(
                 (r) => ListTile(
-                  title: Text('Room #${r['id']}'),
+                  title: Text('${r['name'] ?? 'Room #${r['id']}'}'),
                   onTap: () async {
                     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: r['id'] as int, onlinePublic: onlinePublic)));
                     if (mounted) _reload();
                   },
-                  trailing: TextButton(
-                    onPressed: () => _invite(r),
-                    child: const Text('သူငယ်ချင်းဖိတ်မည်'),
-                  ),
+                  trailing: Wrap(spacing: 4, children: [
+                    TextButton(onPressed: () => _invite(r), child: const Text('ဖိတ်မည်')),
+                    if (r['owner_id'] == context.read<Session>().user?['id'] && r['member_count'] == 1)
+                      IconButton(onPressed: () => _closeRoom(r as Map), icon: const Icon(Icons.delete_outline), tooltip: 'Room ဖျက်မည်'),
+                  ]),
                 ),
               ),
             ],

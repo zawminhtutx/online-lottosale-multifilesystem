@@ -190,8 +190,8 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     }
   }
 
-  Future<int?> _amount(String title, {int? minimum}) async {
-    return _showRoomDialog<int>((_) => _AmountDialog(title: title, minimum: minimum));
+  Future<int?> _amount(String title, {int? minimum, bool isBet = false}) async {
+    return _showRoomDialog<int>((_) => _AmountDialog(title: title, minimum: minimum, isBet: isBet));
   }
 
   Future<void> _showRules(Map game) async {
@@ -244,7 +244,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   Future<void> _bet(int handId, int minimum) async {
     if (_busy || _activeCatch != null) return;
     int? stake = _pendingBetId != null && _pendingBetHand == handId ? _pendingBetStake : null;
-    stake ??= await _amount('လောင်းကြေး', minimum: minimum);
+    stake ??= await _amount('လောင်းကြေး', minimum: minimum, isBet: true);
     if (stake == null || !mounted) return;
     _revision++;
     if (_pendingBetHand != handId || _pendingBetId == null) {
@@ -350,8 +350,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
             showCaughtCards: _activeCatch?['user_id'] == session.user?['id'] && _activeCatch?['hand_id'] == hand?['id'])),
           if (_activeCatch != null) Positioned.fill(child: ShanCatchAnimation(key: ValueKey(_activeCatch!['id']), event: _activeCatch!, userId: session.user?['id'], members: room['members'] as List? ?? const [], bankerId: _replayBanker(_activeCatch!))),
           SafeArea(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back, color: Colors.white), tooltip: 'နောက်သို့'),
-            Padding(padding: const EdgeInsets.only(top: 12), child: Text('ROOM #${widget.roomId}', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
+            Padding(padding: const EdgeInsets.only(top: 12), child: Text('${room['name'] ?? 'ROOM #${widget.roomId}'}', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
             const Spacer(),
             if (remaining != null && hand?['action_turn_user_id'] == session.user?['id']) Padding(padding: const EdgeInsets.only(top: 12), child: Text('ဖဲရွေးချိန် $remaining စက္ကန့်', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
             if (result != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(result['outcome'] == 'win' ? 'နိုင်သည်  +${result['payout']} (အကောက် ${result['fee']})' : 'ရှုံးသည်  -${(result['stake'] as int) * (result['multiplier'] as int)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
@@ -376,7 +375,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
               const SizedBox(width: 8),
               Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                Text('Game point ${session.money((game['game_point_balance'] as num?) ?? 0)}  •  ထိုးငွေ ${session.money((bet?['stake'] as num?) ?? 0)} point', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xffffdc91), fontSize: 11)),
+                Text('Game point ${session.money((game['game_point_balance'] as num?) ?? 0)}  •  ထိုးငွေ ${session.money(bet?['status'] == 'held' ? (bet?['stake'] as num? ?? 0) : 0)} point', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xffffdc91), fontSize: 11)),
               ])),
               Flexible(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: _quickActions(room, game, session.user?['id'])))),
             ]),
@@ -461,9 +460,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
 }
 
 class _AmountDialog extends StatefulWidget {
-  const _AmountDialog({required this.title, this.minimum});
+  const _AmountDialog({required this.title, this.minimum, this.isBet = false});
   final String title;
   final int? minimum;
+  final bool isBet;
 
   @override
   State<_AmountDialog> createState() => _AmountDialogState();
@@ -533,8 +533,8 @@ class _AmountDialogState extends State<_AmountDialog> {
               decoration: InputDecoration(labelText: 'point', isDense: true, errorText: _error)),
             if (widget.minimum != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('အနည်းဆုံး ${widget.minimum} point', style: Theme.of(context).textTheme.bodySmall)),
             Wrap(spacing: 4, children: [
-              TextButton(onPressed: () => _increase(500), child: const Text('+500')),
-              TextButton(onPressed: () => _increase(1000), child: const Text('+1,000')),
+              TextButton(onPressed: () => _increase(widget.isBet ? 5 : 500), child: Text(widget.isBet ? '+5' : '+500')),
+              TextButton(onPressed: () => _increase(widget.isBet ? 10 : 1000), child: Text(widget.isBet ? '+10' : '+1,000')),
             ]),
             Wrap(spacing: 4, children: [
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('ပယ်ဖျက်')),

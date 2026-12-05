@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -12,7 +13,7 @@ import 'profile_screen.dart';
 import 'report_screen.dart';
 import 'slips_screen.dart';
 import 'win_number_screen.dart';
-import 'shan_rooms_screen.dart';
+import 'game_selection_screen.dart';
 
 class _MenuItem {
   final String label;
@@ -45,13 +46,15 @@ ImageProvider? _houseLogo(String? logo) {
 
 class _HomeShellState extends State<HomeShell> {
   String? houseLogo;
+  bool _gameEnabled = const bool.fromEnvironment('SHAN_LOCAL_GAME');
+  Timer? _gameTimer;
   static final _items = <_MenuItem>[
     _MenuItem('အရောင်း', Icons.casino, const Color(0xFF7C3AED), (_) => const ActiveTermsScreen()),
     _MenuItem('စလစ်', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
     _MenuItem('စာရင်းများကြည့်', Icons.percent, const Color(0xFFEF4444), (_) => const ReportScreen()),
     _MenuItem('ပေါက်ဂဏန်း', Icons.emoji_events, const Color(0xFFA855F7), (_) => const WinNumberScreen()),
-    _MenuItem('Game Room', Icons.style, const Color(0xFFB45309), (_) => const ShanRoomsScreen()),
   ];
+  static final _gameItem = _MenuItem('Game Room', Icons.style, const Color(0xFFB45309), (_) => const GameSelectionScreen());
   // No menu button any more: tapping the balance card opens the profile (deposit / withdraw
   // requests, wallet history, password, Bluetooth printer).
   static final _profile = _MenuItem('ကိုယ်ရေးအချက်အလက်', Icons.person, const Color(0xFF0EA5E9), (_) => const ProfileScreen());
@@ -63,7 +66,20 @@ class _HomeShellState extends State<HomeShell> {
     if (name.isNotEmpty && Api.instance.brandUser == name) houseLogo = Api.instance.brandLogo;
     context.read<Session>().refresh();
     _loadHouseLogo();
+    _refreshGameMode();
+    _gameTimer = Timer.periodic(const Duration(seconds: 15), (_) => _refreshGameMode());
   }
+
+  Future<void> _refreshGameMode() async {
+    if (const bool.fromEnvironment('SHAN_LOCAL_GAME')) return;
+    try {
+      final features = await Api.instance.get('/shan/features') as Map;
+      if (mounted) setState(() => _gameEnabled = features['online_public_room'] == true);
+    } catch (_) { /* Keep the last confirmed state while offline. */ }
+  }
+
+  @override
+  void dispose() { _gameTimer?.cancel(); super.dispose(); }
 
   // The picture of the master above this user: the agent's master, or the master
   // the user hangs under directly. No picture keeps the letter avatar.
@@ -97,7 +113,7 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _open(_MenuItem item) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: item.builder));
-    if (mounted) context.read<Session>().refresh(); // balance may have changed
+    if (mounted) { context.read<Session>().refresh(); _refreshGameMode(); }
   }
 
   @override
@@ -142,6 +158,7 @@ class _HomeShellState extends State<HomeShell> {
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
                   for (final m in _items) _MenuTile(item: m, onTap: () => _open(m)),
+                  if (_gameEnabled) _MenuTile(item: _gameItem, onTap: () => _open(_gameItem)),
                 ],
               );
             }),

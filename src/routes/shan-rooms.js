@@ -25,9 +25,12 @@ router.post('/public-room/join', async (req, res) => {
 });
 
 router.post('/rooms', async (req, res) => {
+  const { name } = z.object({ name: z.string().trim().min(1).max(60).optional() }).strict().parse(req.body);
   const room = await withTransaction(async (tx) => {
     const row = await one(tx, `INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id, owner_id, status, created_at`, [req.user.id]);
     await tx.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [row.id, req.user.id] });
+    if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_room_name:${row.id}`, name] });
+    row.name = name ?? null;
     if (await onlineShanEnabled(tx)) await startOnlinePublicBotIfNeeded(tx, row.id, { first: true });
     return row;
   });
@@ -35,19 +38,40 @@ router.post('/rooms', async (req, res) => {
 });
 
 router.get('/rooms', async (req, res) => {
-  res.json(await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at FROM shan_rooms r
+  res.json(await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at,
+    (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
+    (SELECT COUNT(*) FROM shan_room_members WHERE room_id = r.id) AS member_count FROM shan_rooms r
     JOIN shan_room_members m ON m.room_id = r.id WHERE m.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`, [req.user.id]));
 });
 
 router.get('/rooms/:roomId', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
-  const room = await one(db, `SELECT r.id, r.owner_id, r.created_at FROM shan_rooms r
+  const room = await one(db, `SELECT r.id, r.owner_id, r.created_at,
+    (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name FROM shan_rooms r
     JOIN shan_room_members m ON m.room_id = r.id
     WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
   if (!room) throw notFound('Room not found');
   room.members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM shan_room_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
   res.json(room);
+});
+
+router.post('/rooms/:roomId/close', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  await withTransaction(async (tx) => {
+    const room = await one(tx, "SELECT id FROM shan_rooms WHERE id = ? AND owner_id = ? AND status = 'open'", [roomId, req.user.id]);
+    if (!room) throw notFound('Room not found');
+    if (await one(tx, "SELECT key FROM settings WHERE key IN ('shan_online_public_room', 'shan_local_public_room') AND value = ?", [String(roomId)])) throw badRequest('Cannot close the public room');
+    if (await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id <> ? LIMIT 1', [roomId, req.user.id])) throw badRequest('Other players are still in this room');
+    const turn = await one(tx, "SELECT id, banker_is_bot FROM shan_banker_turns WHERE room_id = ? AND status = 'active'", [roomId]);
+    if (turn && !turn.banker_is_bot) throw badRequest('Banker turn is still active');
+    if (await one(tx, "SELECT b.id FROM shan_bets b JOIN shan_hands h ON h.id = b.hand_id JOIN shan_banker_turns t ON t.id = h.turn_id WHERE t.room_id = ? AND b.status = 'held' LIMIT 1", [roomId])) throw badRequest('A bet is still active');
+    await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, req.user.id] });
+    if (turn) await finishTestBotBanker(tx, turn.id, { emptyRoom: true });
+    await tx.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [roomId] });
+    await tx.execute({ sql: "UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'", args: [roomId] });
+  });
+  res.json({ ok: true });
 });
 
 router.post('/rooms/:roomId/leave', async (req, res) => {
@@ -98,7 +122,8 @@ router.post('/rooms/:roomId/invites', async (req, res) => {
 });
 
 router.get('/invites', async (req, res) => {
-  res.json(await all(db, `SELECT i.id, i.room_id, i.inviter_id, i.created_at, u.username AS inviter_username
+  res.json(await all(db, `SELECT i.id, i.room_id, i.inviter_id, i.created_at, u.username AS inviter_username,
+    (SELECT value FROM settings WHERE key = 'shan_room_name:' || i.room_id) AS room_name
     FROM shan_invites i JOIN users u ON u.id = i.inviter_id JOIN shan_rooms r ON r.id = i.room_id
     WHERE i.invitee_id = ? AND i.status = 'pending' AND r.status = 'open' ORDER BY i.id DESC`, [req.user.id]));
 });

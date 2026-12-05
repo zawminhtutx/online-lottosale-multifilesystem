@@ -14,7 +14,9 @@ const server = app.listen(config.port, localTest ? '127.0.0.1' : undefined, () =
 attachLive(server);
 // The local worker is restricted to the isolated file-backed test environment.
 if (localTest) { startLocalRecovery(); startLocalBotClock(); }
-else if (process.env.SHAN_ONLINE_GAME === '1') { startOnlineRecovery(); startOnlineBotClock(); }
+// Workers check the current database setting on each tick, allowing game mode
+// to be enabled from the dashboard after this process has started.
+else { startOnlineRecovery(); startOnlineBotClock(); }
 startAutoOpen(); // draft terms become Active at their open time
 startLedgerMail(); // closed master terms email 00-99 / 000-999 to the chosen accounts
 startLedgerTelegram(); // closed master terms telegram 00-99 / 000-999 to the chosen chat IDs
