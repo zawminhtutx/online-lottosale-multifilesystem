@@ -18,6 +18,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   Timer? _timer;
   bool _acting = false;
   bool onlinePublic = false;
+  bool gameAvailable = false;
   int _revision = 0;
 
   @override
@@ -41,25 +42,37 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   Future<void> _reload() async {
     final revision = ++_revision;
     try {
+      final features = await Api.instance.get('/shan/features') as Map;
+      final available = const bool.fromEnvironment('SHAN_LOCAL_GAME') || features['online_public_room'] == true;
+      if (!mounted || revision != _revision) return;
+      if (!available) {
+        setState(() {
+          gameAvailable = false;
+          onlinePublic = false;
+          error = null;
+          loading = false;
+        });
+        return;
+      }
       final result = await Future.wait([
         Api.instance.get('/shan/rooms'),
         Api.instance.get('/shan/invites'),
         Api.instance.get('/shan/online'),
-        Api.instance.get('/shan/features').catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted || revision != _revision) return;
       setState(() {
         rooms = result[0] as List;
         invites = result[1] as List;
         players = result[2] as List;
-        onlinePublic = (result[3] as Map)['online_public_room'] == true;
+        gameAvailable = true;
+        onlinePublic = features['online_public_room'] == true;
         error = null;
         loading = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (mounted && revision == _revision) {
         setState(() {
-          error = 'စာရင်းရယူ၍မရပါ';
+          error = e is ApiException ? e.message : 'စာရင်းရယူ၍မရပါ';
           loading = false;
         });
       }
@@ -125,12 +138,12 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('ရှမ်းကိုးမီး Room များ'),
+      title: const Text('Game Room'),
       actions: [
         IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
+    floatingActionButton: !gameAvailable || error != null ? null : FloatingActionButton.extended(
       onPressed: () => _action(() => Api.instance.post('/shan/rooms', {})),
       icon: const Icon(Icons.add),
       label: const Text('Room ဖွဲ့မည်'),
@@ -144,6 +157,8 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
               child: Text('$error — ပြန်စမ်းမည်'),
             ),
           )
+        : !gameAvailable
+        ? const Center(child: Text('Game Room ကို ဖွင့်မထားသေးပါ။ Admin ထံ ဆက်သွယ်ပါ။'))
         : ListView(
             padding: const EdgeInsets.only(bottom: 90),
             children: [

@@ -6,6 +6,7 @@ import { currentShanFees, defaultShanFees } from '../services/shan-fees.js';
 import { moveShanHouseFunds } from '../services/shan-house-wallet.js';
 import { canCoverMinimumBet } from '../services/shan-settlement.js';
 import { badRequest } from '../errors.js';
+import { onlineShanEnabled } from '../services/shan-online-public.js';
 
 export const router = Router();
 const key = 'shan_bot_settings';
@@ -25,6 +26,23 @@ const schema = z.object({
 const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, banker_mode: 'rotation', minimum_bet_percent: 10, ...defaultShanFees };
 
 router.get('/fees', requireRole('user', 'agent', 'master', 'admin'), async (_req, res) => res.json(await currentShanFees(db)));
+
+router.get('/game-mode', requireRole('admin'), async (_req, res) => {
+  res.json({ enabled: await onlineShanEnabled(db) });
+});
+
+router.post('/game-mode/enable', requireRole('admin'), async (_req, res) => {
+  await withTransaction(async (tx) => {
+    const version = await one(tx, "SELECT value FROM settings WHERE key = 'schema_version'");
+    const ledger = await one(tx, "SELECT value FROM settings WHERE key = 'shan_house_ledger_enabled'");
+    const points = await one(tx, "SELECT value FROM settings WHERE key = 'game_points_enabled'");
+    if (Number(version?.value) < 35 || ledger?.value !== '1' || points?.value !== '1') {
+      throw badRequest('Game mode prerequisites are not ready');
+    }
+    await tx.execute("INSERT INTO settings(key, value, updated_at) VALUES ('shan_online_game_enabled', '1', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')");
+  });
+  res.json({ enabled: true });
+});
 
 router.get('/house-wallet', requireRole('admin'), async (_req, res) => {
   const wallet = await one(db, 'SELECT balance FROM shan_house_wallet WHERE id = 1');

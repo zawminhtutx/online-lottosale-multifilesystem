@@ -6,7 +6,8 @@ import { dealHand } from './shan-deal.js';
 import { advanceBotIfReady } from './shan-bot-turn.js';
 
 export async function onlineShanEnabled(tx) {
-  if (process.env.SHAN_ONLINE_GAME !== '1') return false;
+  const enabled = await one(tx, "SELECT value FROM settings WHERE key = 'shan_online_game_enabled'");
+  if (enabled?.value !== '1' && process.env.SHAN_ONLINE_GAME !== '1') return false;
   const version = await one(tx, "SELECT value FROM settings WHERE key = 'schema_version'");
   return Number(version?.value) >= 35 && Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'")) &&
     Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'game_points_enabled' AND value = '1'"));

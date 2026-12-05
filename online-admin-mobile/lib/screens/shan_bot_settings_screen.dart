@@ -24,6 +24,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   String mode = 'auto';
   String bankerMode = 'rotation';
   bool catchEnabled = true, loading = true, saving = false;
+  bool gameEnabled = false;
   String? error;
 
   @override
@@ -35,6 +36,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
     try {
       final value = await Api.instance.get('/shan/settings') as Map;
       final wallet = await Api.instance.get('/shan/house-wallet') as Map;
+      final game = await Api.instance.get('/shan/game-mode') as Map;
       if (!mounted) return;
       setState(() {
         bankroll.text = '${value['bankroll']}';
@@ -49,11 +51,25 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         playerWinTarget = value['player_win_target'] as int? ?? 50;
         drawPoints = value['draw_points'] is List ? (value['draw_points'] as List).cast<int>().toSet() : {for (var i = 0; i < standAt && i < 8; i++) i};
         catchEnabled = value['catch_enabled'] == true;
+        gameEnabled = game['enabled'] == true;
         loading = false;
         error = null;
       });
     } catch (e) {
       if (mounted) setState(() { error = '$e'; loading = false; });
+    }
+  }
+
+  Future<void> _enableGame() async {
+    setState(() => saving = true);
+    try {
+      await Api.instance.post('/shan/game-mode/enable', {});
+      if (mounted) setState(() => gameEnabled = true);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Game mode ဖွင့်ပြီးပါပြီ')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
@@ -119,6 +135,8 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
     body: loading ? const Center(child: CircularProgressIndicator()) : error != null
       ? Center(child: TextButton(onPressed: _load, child: Text('$error — ပြန်စမ်းမည်')))
       : ListView(padding: const EdgeInsets.all(16), children: [
+        FilledButton(onPressed: saving || gameEnabled ? null : _enableGame, child: Text(gameEnabled ? 'Game mode ဖွင့်ထားသည်' : 'Game mode ဖွင့်မည်')),
+        const Text('ဖွင့်ပြီးပါက user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်။'),
         const Text('Bot ကစားပုံနှင့် မတည်ငွေ settings များသည် local test mode တွင်သာ သက်ရောက်သည်။'),
         const Text('Auto တွင် ၅ ပေါက်မှ ရပ်ပြီး ဖမ်းခြင်းဖွင့်ထားသည်။ Manual တွင် ဒိုင်ဆွဲမည့် အပေါက်များကို ရွေးပါ။ ၈၊ ၉ ပေါက်နှင့် blackjack ၁၈၊ ၁၉ တွင် အလိုအလျောက်ရပ်မည်။ A+9 မှာ စည်းမျဉ်းအတိုင်း ဆက်ဆွဲမည်။'),
         const SizedBox(height: 16),

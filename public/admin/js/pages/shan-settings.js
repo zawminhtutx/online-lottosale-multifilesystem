@@ -3,12 +3,17 @@ import { h, mount, pageHeader, toast, money, dateTime } from '/common/js/ui.js';
 
 export default async function shanSettings(main) {
   mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, 'Loading…'));
-  let settings, wallet;
-  try { [settings, wallet] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet')]); }
+  let settings, wallet, gameMode;
+  try { [settings, wallet, gameMode] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet'), api.get('/shan/game-mode')]); }
   catch (e) { mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`), h('button', { onclick: () => shanSettings(main) }, 'ပြန်စမ်းမည်')); return; }
   const number = (value, min, max) => h('input', { type: 'number', required: true, min, max, step: 1, value });
   const choose = (value, options) => h('select', { value }, options.map(([v, label]) => h('option', { value: v }, label)));
   const field = (label, input) => h('label', { class: 'shan-field' }, h('span', {}, label), input);
+  const gameButton = h('button', { type: 'button', class: 'btn btn-primary', disabled: gameMode.enabled, onclick: async () => {
+    gameButton.disabled = true;
+    try { await api.post('/shan/game-mode/enable', {}); gameButton.textContent = 'Game mode ဖွင့်ထားသည်'; toast('Game mode ဖွင့်ပြီးပါပြီ', 'good'); }
+    catch (e) { gameButton.disabled = false; toast(`ဖွင့်မရပါ: ${e.message}`, 'bad'); }
+  } }, gameMode.enabled ? 'Game mode ဖွင့်ထားသည်' : 'Game mode ဖွင့်မည်');
   const bankroll = number(settings.bankroll, 50, 1000000000);
   const minimum = number(settings.minimum_bet_percent, 1, 33);
   const playerFee = number(settings.player_win_fee_percent, 0, 100);
@@ -28,11 +33,11 @@ export default async function shanSettings(main) {
     const payload = { bankroll: Number(bankroll.value), minimum_bet_percent: Number(minimum.value), player_win_fee_percent: Number(playerFee.value), banker_profit_fee_percent: Number(bankerFee.value), banker_mode: bankerMode.value, mode: mode.value, stand_at: settings.stand_at, catch_enabled: catchEnabled.checked };
     if (mode.value === 'manual') payload.draw_points = draws.flatMap((input, i) => input.checked ? [i] : []);
     if (mode.value === 'target') payload.player_win_target = Number(target.value);
-    const button = form.querySelector('button'); button.disabled = true;
+    const button = form.querySelector('button[type="submit"]'); button.disabled = true;
     try { settings = await api.put('/shan/settings', payload); toast('Settings သိမ်းပြီးပါပြီ', 'good'); }
     catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
     finally { button.disabled = false; }
-  } }, h('h2', {}, 'Game settings'), h('p', {}, 'အကောက်နှုန်း၊ ဒိုင်စနစ်နှင့် အနည်းဆုံးလောင်းကြေး ပြောင်းလဲမှုများသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),
+  } }, h('h2', {}, 'Game settings'), gameButton, h('p', {}, 'ဖွင့်ပြီးပါက user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်။'), h('p', {}, 'အကောက်နှုန်း၊ ဒိုင်စနစ်နှင့် အနည်းဆုံးလောင်းကြေး ပြောင်းလဲမှုများသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),
   field('Player အနိုင်ငွေ အကောက် (%)', playerFee), field('ဒိုင်အမြတ် အကောက် (%)', bankerFee), field('ဒိုင်စနစ်', bankerMode), field('Bot ဒိုင် မတည်ငွေ (point)', bankroll), field('အနည်းဆုံးလောင်းကြေး (%)', minimum), field('Bot mode', mode), manualRow, targetRow, field('ဖမ်းခြင်း ဖွင့်မည်', catchEnabled), h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
   const amount = number('', 1, 1000000000), note = h('input', { type: 'text', maxlength: 255, required: true });
   let pendingKey, requestId, busy = false;

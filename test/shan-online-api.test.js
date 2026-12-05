@@ -19,7 +19,7 @@ const { reconcileLocalBotClock } = await import('../src/services/shan-local-cloc
 const { reconcileLocalPlayerDisconnects } = await import('../src/services/shan-local-recovery.js');
 const { renewShanPresence } = await import('../src/services/shan-online-presence.js');
 const { openNextHand } = await import('../src/services/shan-hands.js');
-let server, base, first, second, firstId, secondId, adminId;
+let server, base, first, second, admin, firstId, secondId, adminId;
 before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -33,6 +33,7 @@ before(async () => {
   for (const userId of [firstId, secondId]) await db.execute({ sql: 'INSERT INTO game_point_wallets(user_id,balance) VALUES (?,100000)', args: [userId] });
   await db.execute({ sql: "INSERT INTO settings(key,value) VALUES ('shan_bot_settings',?)", args: [JSON.stringify({ bankroll: 30000, mode: 'auto', stand_at: 5, catch_enabled: true })] });
   [first, second] = users.map(signToken);
+  admin = signToken(users[2]);
   await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'online_api_funding_0001', type: 'deposit', amount: 60000, actorId: adminId, note: 'isolated test' }));
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
@@ -47,6 +48,17 @@ async function request(method, path, token, body) {
   const r = await fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: r.status, body: await r.json() };
 }
+
+test('only admin can enable game mode globally when prerequisites are ready', async () => {
+  assert.equal((await request('POST', '/api/shan/game-mode/enable', first, {})).status, 403);
+  assert.equal((await request('GET', '/api/shan/game-mode', admin)).body.enabled, false);
+  await db.execute("UPDATE settings SET value = '32' WHERE key = 'schema_version'");
+  assert.equal((await request('POST', '/api/shan/game-mode/enable', admin, {})).status, 400);
+  await db.execute("UPDATE settings SET value = '35' WHERE key = 'schema_version'");
+  assert.equal((await request('POST', '/api/shan/game-mode/enable', admin, {})).body.enabled, true);
+  assert.equal((await request('GET', '/api/shan/features', first)).body.online_public_room, true);
+  await db.execute("DELETE FROM settings WHERE key = 'shan_online_game_enabled'");
+});
 
 test('online public room is disabled by default and opt-in uses a funded bot and timer', async () => {
   assert.equal((await request('GET', '/api/shan/features', first)).body.online_public_room, false);
