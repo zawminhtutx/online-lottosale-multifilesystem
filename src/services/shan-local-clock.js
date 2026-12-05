@@ -16,7 +16,7 @@ import { minimumBet } from './shan-settlement.js';
 
 export const localClockStartedAt = Date.now();
 const bettingMs = 30000;
-const replayMs = 35000;
+const replayMs = 25000;
 function sqliteTime(value) {
   const parsed = Date.parse(`${String(value).replace(' ', 'T')}Z`);
   if (!Number.isFinite(parsed)) throw new Error('Invalid Shan hand timestamp');
@@ -41,6 +41,15 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
   const botIds = new Set(botRows.map((row) => Number(row.value)));
   for (const candidate of playing) {
     const snapshot = JSON.parse(candidate.private_state);
+    if (Number.isSafeInteger(snapshot.botCatchNotBeforeMs) && now >= snapshot.botCatchNotBeforeMs) {
+      await withTransaction(async (tx) => {
+        const hand = await one(tx, `SELECT t.room_id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id WHERE h.id = ? AND h.status = 'playing' AND t.status = 'active'`, [candidate.id]);
+        if (!hand) return;
+        await advanceBotIfReady(tx, candidate.id, now);
+        if (roomSettingKey === null) await startOnlinePublicBotIfNeeded(tx, hand.room_id);
+        else await startNextLocalBot(tx, hand.room_id);
+      });
+    }
     if (!Number.isSafeInteger(snapshot.actionTurnUserId) || !Number.isSafeInteger(snapshot.actionDeadlineMs) ||
         (now < snapshot.actionDeadlineMs && !botIds.has(snapshot.actionTurnUserId))) continue;
     await withTransaction(async (tx) => {

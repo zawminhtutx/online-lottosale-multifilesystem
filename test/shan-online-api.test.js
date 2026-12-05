@@ -163,6 +163,7 @@ test('a player-created room starts a funded bot and accepts invitations', async 
     const actions = game.hand.available_actions;
     const action = actions.includes('stand') ? 'stand' : actions.includes('draw') ? 'draw' : null;
     if (action) assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/${action}`, token, {})).status, 200);
+    await reconcileLocalBotClock(Date.now() + 4000, Date.now(), null);
   }
   game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
   assert.equal(game.hand.status, 'settled');

@@ -1,7 +1,7 @@
 import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { shuffledDeck } from './shan-cards.js';
-import { canBankerDraw, canCatchAtThree, playerActions } from './shan-actions.js';
+import { canBankerDraw, canCatchAtThree, playerActions, singlePlayerHasDo } from './shan-actions.js';
 import { compareHands, sameSuitMultiplier } from './shan-cards.js';
 import { settleHeldBet } from './shan-payouts.js';
 import { blackjackValue } from './shan-blackjack.js';
@@ -102,7 +102,7 @@ export async function finishHand(tx, handId) {
   if (!hand) throw notFound('Active hand not found');
   if (hand.hands_played >= 5) throw badRequest('Banker turn is complete');
   const state = JSON.parse(hand.private_state);
-  if (state.banker.length === 2 && state.banker.some((card) => card.rank === 'A') && state.banker.some((card) => card.rank === '9')) throw badRequest('Banker must draw');
+  if (!singlePlayerHasDo(state) && state.banker.length === 2 && state.banker.some((card) => card.rank === 'A') && state.banker.some((card) => card.rank === '9')) throw badRequest('Banker must draw');
   const bets = await all(tx, `SELECT id, user_id, stake FROM shan_bets WHERE hand_id = ? AND status = 'held' ORDER BY id`, [handId]);
   const pending = bets.map((bet) => ({ bet, player: state.players.find((player) => player.userId === bet.user_id) }));
   if (pending.some(({ player }) => !player || (!player.stood && blackjackValue(state.banker) === null))) throw badRequest('Players have not finished');
@@ -145,7 +145,7 @@ export async function finishHand(tx, handId) {
 }
 
 export async function playerDraw(tx, { handId, userId, automatic = false }) {
-  const hand = await one(tx, `SELECT private_state FROM shan_hands WHERE id = ? AND status = 'playing'`, [handId]);
+  const hand = await one(tx, `SELECT h.private_state, t.banker_is_bot FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id WHERE h.id = ? AND h.status = 'playing'`, [handId]);
   if (!hand) throw notFound('Active hand not found');
   const bet = await one(tx, `SELECT id FROM shan_bets WHERE hand_id = ? AND user_id = ? AND status = 'held'`, [handId, userId]);
   if (!bet) throw notFound('Player not found');
@@ -158,6 +158,7 @@ export async function playerDraw(tx, { handId, userId, automatic = false }) {
   if (!state.deck.length) throw badRequest('Deck is empty');
   player.cards.push(state.deck.pop());
   player.stood = true;
+  if (hand.banker_is_bot) state.botCatchNotBeforeMs = Date.now() + 3000;
   if (Object.hasOwn(state, 'actionTurnUserId')) advancePlayerTurn(state);
   await tx.execute({ sql: 'UPDATE shan_hands SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), handId] });
   return { cards: player.cards, stood: true };

@@ -7,6 +7,11 @@ export function isDo(hand) {
     (blackjackValue(hand) !== null || [8, 9].includes(points(hand)));
 }
 
+// Only players who have a hand count; spectators and room members do not.
+export function singlePlayerHasDo(state) {
+  return state.players?.length === 1 && state.players[0].stood === true && isDo(state.players[0].cards);
+}
+
 export function canBankerDraw(hand) {
   return Array.isArray(hand) && hand.length === 2 && !isDo(hand);
 }

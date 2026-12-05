@@ -3,6 +3,7 @@ import { badRequest, notFound } from '../errors.js';
 import { botDecision } from './shan-bot.js';
 import { bankerDraw, catchPlayer, finishHand } from './shan-deal.js';
 import { blackjackValue } from './shan-blackjack.js';
+import { singlePlayerHasDo } from './shan-actions.js';
 
 async function botPolicy(tx) {
   const row = await one(tx, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
@@ -39,11 +40,20 @@ export async function runBotStep(tx, handId) {
 }
 
 // Record eligible catches, then wait for the other players before finishing.
-export async function advanceBotIfReady(tx, handId) {
+export async function advanceBotIfReady(tx, handId, now = Date.now()) {
   const hand = await one(tx, `SELECT h.private_state, t.banker_taken_over FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
     WHERE h.id = ? AND h.status = 'playing' AND t.status = 'active' AND (t.banker_is_bot = 1 OR t.banker_taken_over = 1)`, [handId]);
   if (!hand) return { advanced: false };
   const state = JSON.parse(hand.private_state);
+  if (Number.isSafeInteger(state.botCatchNotBeforeMs)) {
+    if (now < state.botCatchNotBeforeMs) return { advanced: false };
+    delete state.botCatchNotBeforeMs;
+    await tx.execute({ sql: 'UPDATE shan_hands SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), handId] });
+  }
+  if (singlePlayerHasDo(state)) {
+    await finishHand(tx, handId);
+    return { advanced: true };
+  }
   let held = await all(tx, `SELECT user_id FROM shan_bets WHERE hand_id = ? AND status = 'held' ORDER BY id`, [handId]);
   const players = new Map(state.players.map((player) => [player.userId, player]));
   if (hand.banker_taken_over) {

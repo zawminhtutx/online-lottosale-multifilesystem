@@ -24,6 +24,7 @@ const { advanceBotIfReady, runBotStep } = await import('../src/services/shan-bot
 const { openNextHand } = await import('../src/services/shan-hands.js');
 const { startNextLocalBot } = await import('../src/services/shan-local-rotation.js');
 const { reconcileLocalDisconnects, resetLocalRecoveryGrace } = await import('../src/services/shan-local-recovery.js');
+const { reconcileLocalBotClock } = await import('../src/services/shan-local-clock.js');
 let server, base, first, second, outsider, admin;
 
 before(async () => {
@@ -70,6 +71,8 @@ test('local public room persists empty and starts a solo bot hand automatically'
     const action = game.hand.available_actions.includes('stand') ? 'stand' : 'draw';
     assert.equal((await request('POST', `/api/shan/local/hands/${hand}/${action}`, first, {})).status, 200);
   }
+  await reconcileLocalBotClock(Date.now() + 4000, Date.now());
+  await reconcileLocalBotClock(Date.now() + 30000, Date.now());
   game = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body;
   assert.equal(game.hand.number, 2);
   assert.equal(game.last_result.hand_id, hand);
@@ -86,6 +89,7 @@ test('local public room persists empty and starts a solo bot hand automatically'
     const action = game.hand.available_actions.includes('stand') ? 'stand' : 'draw';
     assert.equal((await request('POST', `/api/shan/local/hands/${lastHand}/${action}`, first, {})).status, 200);
   }
+  await reconcileLocalBotClock(Date.now() + 4000, Date.now());
   game = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body;
   assert.equal(game.turn, null);
   assert.equal(game.next_banker.user_id, user);
@@ -249,6 +253,26 @@ test('human banker bankroll is held and returned once after a completed turn', a
   await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: room, userId: user, bankroll: 5000 })), /another banker/);
   const botTurn = await withTransaction((tx) => startTestBotBanker(tx, { roomId: room, userId: user }));
   assert.equal(botTurn.banker_is_bot, 1);
+});
+
+test('one player with do settles without the banker drawing, including banker A-9', async () => {
+  const user = Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id);
+  const banker = Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id);
+  const c = (rank, suit) => ({ rank, suit });
+  for (const isBot of [0, 1]) {
+    const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [user] })).rows[0].id);
+    await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, user] });
+    const turn = Number((await db.execute({ sql: "INSERT INTO shan_banker_turns(room_id, banker_is_bot, banker_user_id, initial_bankroll, remaining_bankroll, status) VALUES (?, ?, ?, 5000, 5000, 'active') RETURNING id", args: [room, isBot, isBot ? null : banker] })).rows[0].id);
+    const hand = Number((await db.execute({ sql: "INSERT INTO shan_hands(turn_id, hand_number, status, private_state) VALUES (?, 1, 'betting', '{}') RETURNING id", args: [turn] })).rows[0].id);
+    await withTransaction((tx) => holdBet(tx, { handId: hand, userId: user, stake: 500, requestId: `solo_do_${isBot}_request_0001` }));
+    const state = { deck: [c('K', 'clubs')], banker: [c('A', 'clubs'), c('9', 'diamonds')], players: [{ userId: user, cards: [c('4', 'spades'), c('4', 'hearts')], stood: true }] };
+    await db.execute({ sql: "UPDATE shan_hands SET status = 'playing', private_state = ? WHERE id = ?", args: [JSON.stringify(state), hand] });
+    if (isBot) await withTransaction((tx) => advanceBotIfReady(tx, hand));
+    else await withTransaction((tx) => finishHand(tx, hand));
+    const result = (await db.execute({ sql: 'SELECT status, private_state FROM shan_hands WHERE id = ?', args: [hand] })).rows[0];
+    assert.equal(result.status, 'settled');
+    assert.equal(JSON.parse(result.private_state).banker.length, 2);
+  }
 });
 
 test('three-point banker catches and settles a three-card player once', async () => {
@@ -432,6 +456,8 @@ test('randomly dealt local bot hand completes after the player action', async ()
     const action = choices.includes('stand') ? 'stand' : 'draw';
     assert.equal((await request('POST', `/api/shan/local/hands/${hand}/${action}`, first, {})).status, 200);
   }
+  const current = (await db.execute({ sql: 'SELECT status, private_state FROM shan_hands WHERE id = ?', args: [hand] })).rows[0];
+  if (current.status === 'playing' && JSON.parse(current.private_state).botCatchNotBeforeMs) await withTransaction((tx) => advanceBotIfReady(tx, hand, Date.now() + 4000));
   const result = await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [hand] });
   assert.equal(result.rows[0].status, 'settled');
 });
@@ -446,12 +472,17 @@ test('multiple-player catches wait for all players and use each catch-time banke
   for (const [index, id] of ids.entries()) await withTransaction((tx) => holdBet(tx, { handId: hand, userId: id, stake: 500, requestId: `early_catch_test_${index}_01` }));
   await db.execute({ sql: `UPDATE settings SET value = ? WHERE key = 'shan_bot_settings'`, args: [JSON.stringify({ bankroll: 5000, mode: 'manual', stand_at: 5, catch_enabled: true })] });
   const c = (rank, suit) => ({ rank, suit });
-  const state = { deck: [c('K', 'clubs')], banker: [c('A', 'clubs'), c('2', 'diamonds')], players: [
-    { userId: ids[0], cards: [c('2', 'spades'), c('3', 'hearts'), c('4', 'clubs')], stood: true },
+  const state = { deck: [c('K', 'clubs'), c('4', 'clubs')], banker: [c('A', 'clubs'), c('2', 'diamonds')], players: [
+    { userId: ids[0], cards: [c('2', 'spades'), c('3', 'hearts')], stood: false },
     { userId: ids[1], cards: [c('4', 'diamonds'), c('2', 'clubs')], stood: false },
   ] };
   await db.execute({ sql: `UPDATE shan_hands SET status = 'playing', private_state = ? WHERE id = ?`, args: [JSON.stringify(state), hand] });
-  assert.deepEqual(await withTransaction((tx) => advanceBotIfReady(tx, hand)), { advanced: false });
+  await withTransaction((tx) => playerDraw(tx, { handId: hand, userId: ids[0] }));
+  const afterDraw = JSON.parse((await db.execute({ sql: 'SELECT private_state FROM shan_hands WHERE id = ?', args: [hand] })).rows[0].private_state);
+  assert.equal(afterDraw.players[0].cards.length, 3);
+  assert.deepEqual(await withTransaction((tx) => advanceBotIfReady(tx, hand, afterDraw.botCatchNotBeforeMs - 1)), { advanced: false });
+  assert.equal(JSON.parse((await db.execute({ sql: 'SELECT private_state FROM shan_hands WHERE id = ?', args: [hand] })).rows[0].private_state).pendingCatches, undefined);
+  assert.deepEqual(await withTransaction((tx) => advanceBotIfReady(tx, hand, afterDraw.botCatchNotBeforeMs)), { advanced: false });
   const bets = (await db.execute({ sql: 'SELECT user_id, status, payout FROM shan_bets WHERE hand_id = ? ORDER BY id', args: [hand] })).rows;
   assert.equal(bets[0].status, 'held');
   assert.equal(Number(bets[0].payout), 0);
@@ -479,7 +510,7 @@ test('multiple-player catches wait for all players and use each catch-time banke
   assert.equal(afterFinish.catch_events[0].outcome, 'win');
   assert.equal(afterFinish.catch_events[0].amount, 475);
   assert.deepEqual(afterFinish.catch_events[0].banker_cards, state.banker);
-  assert.deepEqual(afterFinish.catch_events[0].player_cards, state.players[0].cards);
+  assert.deepEqual(afterFinish.catch_events[0].player_cards, afterDraw.players[0].cards);
   assert.equal(afterFinish.catch_events[0].batch_size, 2);
   assert.equal(afterFinish.catch_events[0].batch_index, 0);
   assert.equal(afterFinish.catch_events[1].user_id, ids[1]);

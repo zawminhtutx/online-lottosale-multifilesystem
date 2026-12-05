@@ -217,11 +217,12 @@ test('public bot waits 30 seconds from the first bet and restarts the grace peri
     const action = actions.includes('stand') ? 'stand' : actions.includes('draw') ? 'draw' : null;
     if (action) assert.equal((await request('POST', `/api/shan/local/hands/${game.hand.id}/${action}`, token, {})).status, 200);
   }
+  await reconcileLocalBotClock(Date.now() + 4000, Date.now());
   const settled = (await db.execute({ sql: 'SELECT status, settled_at FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0];
   assert.equal(settled.status, 'settled');
   const settledAt = Date.parse(`${settled.settled_at.replace(' ', 'T')}Z`);
-  await reconcileLocalBotClock(settledAt + 34999, settledAt);
+  await reconcileLocalBotClock(settledAt + 24999, settledAt);
   assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_hands WHERE turn_id = ?', args: [game.turn.id] })).rows[0].n), 1);
-  await reconcileLocalBotClock(settledAt + 35000, settledAt);
+  await reconcileLocalBotClock(settledAt + 25000, settledAt);
   assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_hands WHERE turn_id = ?', args: [game.turn.id] })).rows[0].n), 2);
 });
