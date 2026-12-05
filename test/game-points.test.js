@@ -117,3 +117,98 @@ test('wallet API restricts purchase and history to the authenticated account', a
     assert.equal((await fetch(`${base}/withdraw`, { method: 'POST', headers, body: '{}' })).status, 404);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
+
+// ဂိမ်းပွိုင့် ငွေစာရင်း: what each account staked, won and is up or down, with the master and agent
+// it belongs to. Points bought with Ks or loaded off a card are listed but never counted as a win.
+test('game wallet report shows each account win or loss under its master and agent', async () => {
+  const account = async (username, role, parent) =>
+    one(db, 'INSERT INTO users(username,password_hash,role,name,parent_id,balance) VALUES (?,\'x\',?,?,?,0) RETURNING id,role',
+      [username, role, username, parent]);
+  const admin = await account('report-admin', 'admin', null);
+  const master = await account('report-master', 'master', null);
+  const agent = await account('report-agent', 'agent', Number(master.id));
+  const winner = await account('report-winner', 'user', Number(agent.id));
+  const loser = await account('report-loser', 'user', Number(agent.id));
+  const direct = await account('report-direct', 'user', Number(master.id));
+  const quiet = await account('report-quiet', 'user', Number(agent.id)); // never played, no wallet
+  const outsider = await account('report-outsider', 'master', null);
+
+  const move = async (user, type, delta, balance) =>
+    db.execute({ sql: 'INSERT INTO game_point_transactions(user_id,delta,balance_after,type,note) VALUES (?,?,?,?,?)',
+      args: [Number(user.id), delta, balance, type, 'report test'] });
+  const wallet = async (user, balance) =>
+    db.execute({ sql: 'INSERT INTO game_point_wallets(user_id,balance) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance',
+      args: [Number(user.id), balance] });
+
+  // The winner bought points, staked, won and had one bet refunded; the loser only lost.
+  await move(winner, 'purchase', 5000, 5000);
+  await move(winner, 'bet', -3000, 2000);
+  await move(winner, 'win', 4500, 6500);
+  await move(winner, 'refund', 1000, 7500);
+  await wallet(winner, 7500);
+  await move(loser, 'voucher', 2000, 2000);
+  await move(loser, 'bet', -1500, 500);
+  await wallet(loser, 500);
+  await move(direct, 'bet', -400, 0);
+  await move(direct, 'win', 400, 400);
+  await wallet(direct, 400);
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api/game-wallet/report`;
+  const read = async (query, who = admin) =>
+    (await fetch(`${base}${query}`, { headers: { authorization: `Bearer ${signToken(who)}` } })).json();
+  const status = async (query, who) =>
+    (await fetch(`${base}${query}`, { headers: { authorization: `Bearer ${signToken(who)}` } })).status;
+  try {
+    const report = await read('');
+    const row = (username) => report.accounts.find((entry) => entry.username === username);
+    // The tree each account's points sit in.
+    assert.equal(row('report-winner').master_username, 'report-master');
+    assert.equal(row('report-winner').agent_username, 'report-agent');
+    assert.equal(row('report-direct').agent_username, null);
+    assert.equal(row('report-direct').master_username, 'report-master');
+
+    // The win or loss is the game's own result: stakes, winnings and refunds, never a top-up.
+    assert.equal(row('report-winner').bet, -3000);
+    assert.equal(row('report-winner').win, 4500);
+    assert.equal(row('report-winner').refund, 1000);
+    assert.equal(row('report-winner').purchase, 5000);
+    assert.equal(row('report-winner').net, 2500);
+    assert.equal(row('report-winner').balance, 7500);
+    assert.equal(row('report-winner').hands, 1);
+    assert.equal(row('report-loser').voucher, 2000);
+    assert.equal(row('report-loser').net, -1500);
+    assert.equal(row('report-direct').net, 0);
+
+    // Accounts that never played stay out until they are asked for.
+    assert.equal(row('report-quiet'), undefined);
+    assert.ok((await read('?all=1')).accounts.some((entry) => entry.username === 'report-quiet'));
+    assert.ok(!report.accounts.some((entry) => entry.role === 'admin'));
+
+    // Filters: role, master, agent, free text and a date window over the sums.
+    assert.ok((await read('?role=user')).accounts.every((entry) => entry.role === 'user'));
+    const underMaster = await read(`?master_id=${Number(master.id)}`);
+    assert.deepEqual(underMaster.accounts.map((entry) => entry.username).sort(), ['report-direct', 'report-loser', 'report-winner']);
+    const underAgent = await read(`?agent_id=${Number(agent.id)}`);
+    assert.deepEqual(underAgent.accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
+    assert.deepEqual((await read('?search=report-winner')).accounts.map((entry) => entry.username), ['report-winner']);
+    const quietWindow = await read('?from=2000-01-01&to=2000-01-02&all=1');
+    assert.equal(quietWindow.totals.net, 0);
+    assert.equal(quietWindow.accounts.find((entry) => entry.username === 'report-winner').balance, 7500);
+
+    // Totals, and which side of the table the players are on.
+    assert.equal(underAgent.totals.net, 1000);
+    assert.equal(underAgent.totals.players_ahead, 1);
+    assert.equal(underAgent.totals.players_behind, 1);
+    assert.equal(underAgent.totals.accounts, 2);
+
+    // Each upline reads its own tree only; a bettor has no report at all.
+    const asMaster = await read('', master);
+    assert.deepEqual(asMaster.accounts.map((entry) => entry.username).sort(), ['report-direct', 'report-loser', 'report-winner']);
+    assert.ok(!asMaster.accounts.some((entry) => entry.username === 'report-outsider'));
+    assert.deepEqual((await read('', agent)).accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
+    assert.equal(await status('', winner), 403);
+    assert.equal(await status('?from=nope', admin), 400);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
+});

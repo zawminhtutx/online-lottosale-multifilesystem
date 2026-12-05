@@ -23,7 +23,9 @@ export function newVoucherCode() {
 // GP prefix, spaces. Returns the one stored form, or null when it cannot be a code at all.
 export function normalizeVoucherCode(value) {
   const text = String(value ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-  const body = text.startsWith('GP') ? text.slice(2) : text;
+  // The prefix is dropped only when it really is the prefix: a card's own twelve characters may
+  // begin with G and P, and typing those without the prefix must still find the same card.
+  const body = text.length === BODY_LENGTH + 2 && text.startsWith('GP') ? text.slice(2) : text;
   if (body.length !== BODY_LENGTH || [...body].some((character) => !ALPHABET.includes(character))) return null;
   return `GP-${groups(body)}`;
 }

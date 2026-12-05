@@ -7,10 +7,14 @@ import '../services/format.dart';
 import '../services/session.dart';
 import '../widgets/common.dart';
 
-// ငွေစာရင်း Report — one row per account with the tree its money sits in: which master, which agent,
-// its balance now and what moved through its wallet. The same page is in the web dashboard
-// (#/wallet-report) and both read GET /api/wallet/report, which scopes the list: the admin sees
-// every tree, a master its own agents and users, an agent its own users.
+// ဂိမ်းပွိုင့် ငွေစာရင်း — what the game wallet did, account by account: how much was staked, how much
+// came back, and whether that account is up or down, with the master and agent it belongs to. The
+// lottery wallet (Ks) is not in here. The win or loss is the game's own result — stakes, winnings
+// and refunds; points bought with Ks or loaded off a card are shown beside it, never as winnings.
+//
+// The same page is in the web dashboard (#/wallet-report); both read GET /api/game-wallet/report,
+// which scopes the list: the admin sees every tree, a master its own agents and users, an agent its
+// own users.
 class WalletReportScreen extends StatefulWidget {
   const WalletReportScreen({super.key});
 
@@ -27,6 +31,7 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
   String masterId = '';
   String agentId = '';
   String search = '';
+  bool showAll = false; // accounts that never played are left out until asked for
   DateTime? from, to;
   List<Map> masters = const [];
   List<Map> agents = const [];
@@ -42,10 +47,11 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
       if (search.isNotEmpty) 'search': search,
       if (from != null) 'from': _date(from),
       if (to != null) 'to': _date(to),
+      if (showAll) 'all': '1',
     };
     final path = query.isEmpty
-        ? '/wallet/report'
-        : '/wallet/report?${query.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+        ? '/game-wallet/report'
+        : '/game-wallet/report?${query.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
     final report = Map<String, dynamic>.from(await Api.instance.get(path) as Map);
     // The filter lists follow the same tree the server allows: a master picks agents, not masters.
     if (session.isAdmin && masters.isEmpty) {
@@ -75,7 +81,7 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('အကောင့် ရှာမည်'),
+        title: const Text('ကစားသူ ရှာမည်'),
         content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: 'username / နာမည် / ဖုန်း')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('ဖျက်မည်')),
@@ -89,23 +95,25 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
   }
 
   Future<void> _clear() async {
-    setState(() { role = ''; masterId = ''; agentId = ''; search = ''; from = null; to = null; });
+    setState(() { role = ''; masterId = ''; agentId = ''; search = ''; showAll = false; from = null; to = null; });
     await _loader.currentState?.reload();
   }
 
   void _share(Map<String, dynamic> data, Session session) {
     final accounts = (data['accounts'] as List? ?? const []).cast<Map>();
     final totals = Map<String, dynamic>.from(data['totals'] as Map? ?? const {});
+    final net = asInt(totals['net']);
     final lines = <String>[
-      'ငွေစာရင်း Report',
+      'ဂိမ်းပွိုင့် ငွေစာရင်း (အရှုံး / အနိုင်)',
       if (from != null || to != null) '${_date(from).isEmpty ? '…' : _date(from)} → ${_date(to).isEmpty ? '…' : _date(to)}',
-      'အကောင့် ${asInt(totals['accounts'])} · လက်ကျန် ${session.money(asInt(totals['balance']))} ကျပ်',
+      'ကစားသူ ${asInt(totals['accounts'])} ဦး · ထိုးငွေ ${session.money(asInt(totals['bet']))} · အနိုင် ${session.money(asInt(totals['win']))}',
+      net < 0 ? 'ကစားသူများ ရှုံး ${session.money(-net)} point' : 'ကစားသူများ နိုင် ${session.money(net)} point',
       '',
       for (final row in accounts)
         '${row['username']} (${_roleNames['${row['role']}'] ?? row['role']})'
             '${row['master_username'] == null ? '' : ' · master ${row['master_username']}'}'
             '${row['agent_username'] == null ? '' : ' · agent ${row['agent_username']}'}'
-            ' — ${session.money(asInt(row['balance']))} ကျပ်',
+            ' — ${asInt(row['net']) < 0 ? 'ရှုံး' : 'နိုင်'} ${session.money(asInt(row['net']).abs())} · လက်ကျန် ${session.money(asInt(row['balance']))}',
     ];
     SharePlus.instance.share(ShareParams(text: lines.join('\n')));
   }
@@ -120,9 +128,9 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
             : const [('', 'အားလုံး'), ('master', 'Masters'), ('agent', 'Agents'), ('user', 'Users')];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ငွေစာရင်း Report'),
+        title: const Text('ဂိမ်းပွိုင့် ငွေစာရင်း'),
         actions: [
-          IconButton(onPressed: _find, icon: const Icon(Icons.search), tooltip: 'အကောင့် ရှာမည်'),
+          IconButton(onPressed: _find, icon: const Icon(Icons.search), tooltip: 'ကစားသူ ရှာမည်'),
           IconButton(onPressed: _clear, icon: const Icon(Icons.filter_alt_off), tooltip: 'ရှာမှု ဖျက်မည်'),
         ],
       ),
@@ -132,20 +140,28 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
         builder: (context, data, reload) {
           final accounts = (data['accounts'] as List? ?? const []).cast<Map>();
           final totals = Map<String, dynamic>.from(data['totals'] as Map? ?? const {});
+          final net = asInt(totals['net']);
           return ContentWidth(
             child: ListView(padding: const EdgeInsets.all(12), children: [
               SectionCard(
-                title: 'စာရင်းချုပ်',
+                title: 'အရှုံး / အနိုင် ချုပ်',
                 trailing: IconButton(onPressed: () => _share(data, session), icon: const Icon(Icons.share), tooltip: 'Share'),
                 children: [
-                  Text('အကောင့် ${asInt(totals['accounts'])} — master ${asInt(totals['masters'])} · agent ${asInt(totals['agents'])} · user ${asInt(totals['users'])}'),
-                  Text('လက်ကျန် စုစုပေါင်း ${session.money(asInt(totals['balance']))} ကျပ်', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  Text('ငွေသွင်း ${session.money(asInt(totals['deposit']))} · ငွေထုတ် ${session.money(asInt(totals['withdraw']))}'),
-                  Text('Transfer ဝင် ${session.money(asInt(totals['transfer_in']))} · ထွက် ${session.money(asInt(totals['transfer_out']))}'),
-                  Text('ထိုးငွေ ${session.money(asInt(totals['bet']))} · အနိုင် ${session.money(asInt(totals['win']))}'),
-                  Text('Net ${session.money(asInt(totals['net']))} · ငွေလှုပ်ရှားမှု ${asInt(totals['movements'])} ကြိမ်'),
+                  Text(
+                    net < 0
+                        ? 'ကစားသူများ ရှုံး ${session.money(-net)} point — ဒိုင်/ဆိုင် အမြတ်'
+                        : net > 0
+                            ? 'ကစားသူများ နိုင် ${session.money(net)} point'
+                            : 'အရှုံးအနိုင် မရှိ',
+                    style: TextStyle(fontWeight: FontWeight.w900, color: net < 0 ? const Color(0xFF059669) : const Color(0xFFDC2626)),
+                  ),
+                  Text('ထိုးငွေ ${session.money(asInt(totals['bet']))} · အနိုင် ${session.money(asInt(totals['win']))} · ပြန်အမ်း ${session.money(asInt(totals['refund']))}'),
+                  Text('လက်ရေ ${asInt(totals['hands'])} · နိုင်သူ ${asInt(totals['players_ahead'])} ဦး · ရှုံးသူ ${asInt(totals['players_behind'])} ဦး'),
+                  Text('ပွိုင့်လက်ကျန် စုစုပေါင်း ${session.money(asInt(totals['balance']))}'),
+                  Text('ပွိုင့်ဝယ် ${session.money(asInt(totals['purchase']))} · ကဒ်ဖြည့် ${session.money(asInt(totals['voucher']))} (အရှုံးအနိုင်တွင် မပါ)'),
+                  Text('ကစားသူ ${asInt(totals['accounts'])} ဦး — master ${asInt(totals['masters'])} · agent ${asInt(totals['agents'])} · user ${asInt(totals['users'])}'),
                   Text(from == null && to == null
-                      ? 'ရက်အားလုံး (ငွေလှုပ်ရှားမှု ကော်လံများ)'
+                      ? 'ရက်အားလုံး'
                       : '${_date(from).isEmpty ? '…' : _date(from)} → ${_date(to).isEmpty ? '…' : _date(to)}'),
                 ],
               ),
@@ -159,6 +175,14 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
                       await reload();
                     },
                   ),
+                FilterChip(
+                  label: const Text('မကစားသူများပါ'),
+                  selected: showAll,
+                  onSelected: (value) async {
+                    setState(() => showAll = value);
+                    await reload();
+                  },
+                ),
               ]),
               if (session.isAdmin && masters.isNotEmpty)
                 DropdownButtonFormField<String>(
@@ -204,7 +228,7 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
                 ),
               const SizedBox(height: 8),
               if (accounts.isEmpty)
-                const Padding(padding: EdgeInsets.only(top: 24), child: Text('ရွေးထားသည့်အတိုင်း အကောင့် မတွေ့ပါ', textAlign: TextAlign.center))
+                const Padding(padding: EdgeInsets.only(top: 24), child: Text('ရွေးထားသည့်အတိုင်း ကစားသူ မတွေ့ပါ', textAlign: TextAlign.center))
               else
                 for (final row in accounts)
                   Card(
@@ -218,12 +242,16 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
                         _roleNames['${row['role']}'] ?? '${row['role']}',
                         if (row['master_username'] != null) 'master ${row['master_username']}',
                         if (row['agent_username'] != null) 'agent ${row['agent_username']}',
-                        'Net ${session.money(asInt(row['net']))}',
+                        'ထိုး ${session.money(asInt(row['bet']).abs())} · နိုင် ${session.money(asInt(row['win']))}',
+                        'လက်ရေ ${asInt(row['hands'])}',
                         if (row['last_at'] != null) dateTime(row['last_at']),
                       ].join(' · ')),
                       trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text('${session.money(asInt(row['balance']))} ကျပ်', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        if (asInt(row['unlimited']) == 1) const Text('∞', style: TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                          '${asInt(row['net']) < 0 ? '−' : asInt(row['net']) > 0 ? '+' : ''}${session.money(asInt(row['net']).abs())}',
+                          style: TextStyle(fontWeight: FontWeight.w900, color: asInt(row['net']) < 0 ? const Color(0xFFDC2626) : const Color(0xFF059669)),
+                        ),
+                        Text('လက်ကျန် ${session.money(asInt(row['balance']))}', style: const TextStyle(fontSize: 11)),
                       ]),
                       isThreeLine: true,
                       onTap: () => showDialog<void>(
@@ -235,17 +263,17 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
                               Text('အဆင့်: ${_roleNames['${row['role']}'] ?? row['role']}'),
                               Text('Master: ${row['master_username'] ?? '—'}'),
                               Text('Agent: ${row['agent_username'] ?? '—'}'),
-                              Text('လက်ကျန်: ${session.money(asInt(row['balance']))} ကျပ်'),
                               const Divider(),
-                              Text('ငွေသွင်း: ${session.money(asInt(row['deposit']))}'),
-                              Text('ငွေထုတ်: ${session.money(asInt(row['withdraw']))}'),
-                              Text('Transfer ဝင်: ${session.money(asInt(row['transfer_in']))}'),
-                              Text('Transfer ထွက်: ${session.money(asInt(row['transfer_out']))}'),
+                              Text('ပွိုင့်လက်ကျန်: ${session.money(asInt(row['balance']))}'),
                               Text('ထိုးငွေ: ${session.money(asInt(row['bet']))}'),
                               Text('အနိုင်: ${session.money(asInt(row['win']))}'),
                               Text('ပြန်အမ်း: ${session.money(asInt(row['refund']))}'),
-                              Text('ကော်မရှင်: ${session.money(asInt(row['commission']))}'),
-                              Text('Net: ${session.money(asInt(row['net']))}'),
+                              Text('အရှုံး / အနိုင်: ${session.money(asInt(row['net']))}',
+                                style: const TextStyle(fontWeight: FontWeight.w900)),
+                              Text('လက်ရေ: ${asInt(row['hands'])}'),
+                              const Divider(),
+                              Text('ပွိုင့်ဝယ်ယူ: ${session.money(asInt(row['purchase']))}'),
+                              Text('ကဒ်ဖြင့်ဖြည့်: ${session.money(asInt(row['voucher']))}'),
                               Text('ငွေလှုပ်ရှားမှု: ${asInt(row['movements'])} ကြိမ်'),
                               if (row['last_at'] != null) Text('နောက်ဆုံး: ${dateTime(row['last_at'])}'),
                             ]),

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { all, db, likeContains, one, withTransaction } from '../db.js';
+import { all, db, one, withTransaction } from '../db.js';
 import { UPLINE_ROLES, loadDownlineUser, readScope, requireRole } from '../auth.js';
 import { badRequest, forbidden } from '../errors.js';
 import { depositTo, withdrawFrom } from '../services/wallet.js';
@@ -67,101 +67,6 @@ router.get('/transactions', async (req, res) => {
       [...args, q.limit]
     )
   );
-});
-
-// ---------------------------------------------------------------- ငွေစာရင်း report
-//
-// One row per account, with the tree it hangs in (which master, which agent) and what moved through
-// its wallet. The admin dashboard's Wallet report page reads this: the money has to be answerable
-// per master and per agent, not only per account, so the upline ids travel with every row.
-// parent_id chains the tree (users.parent_id): a user hangs under an agent or straight under a
-// master, an agent under a master. The sums are signed exactly as wallet_transactions holds them
-// (+ credit, − debit), so a row adds up to its own net.
-
-const REPORT_TYPES = ['deposit', 'withdraw', 'transfer_in', 'transfer_out', 'bet', 'win', 'refund', 'commission', 'adjust'];
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-
-router.get('/report', requireRole(...UPLINE_ROLES), async (req, res) => {
-  const q = z
-    .object({
-      role: z.enum(['master', 'agent', 'user']).optional(),
-      master_id: z.coerce.number().int().positive().optional(),
-      agent_id: z.coerce.number().int().positive().optional(),
-      search: z.string().trim().max(50).optional(),
-      from: day.optional(),
-      to: day.optional(),
-      limit: z.coerce.number().int().min(1).max(2000).default(500),
-    })
-    .parse(req.query);
-
-  // The movement window narrows the sums only; an account with no movement in it still shows its
-  // balance, so nothing in the tree goes missing from the report.
-  const windowSql = [];
-  const windowArgs = [];
-  if (q.from) { windowSql.push('created_at >= ?'); windowArgs.push(`${q.from} 00:00:00`); }
-  if (q.to) { windowSql.push('created_at <= ?'); windowArgs.push(`${q.to} 23:59:59`); }
-
-  const scope = readScope(req.user, 'u.id');
-  const inner = [scope.sql, "u.role <> 'admin'"];
-  const innerArgs = [...scope.args];
-  if (q.role) { inner.push('u.role = ?'); innerArgs.push(q.role); }
-  if (q.search) {
-    const needle = likeContains(q.search);
-    inner.push("(u.username LIKE ? ESCAPE '!' OR u.name LIKE ? ESCAPE '!' OR u.name_mm LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!')");
-    innerArgs.push(needle, needle, needle, needle);
-  }
-  const outer = ['1 = 1'];
-  const outerArgs = [];
-  if (q.master_id) { outer.push('master_id = ?'); outerArgs.push(q.master_id); }
-  if (q.agent_id) { outer.push('agent_id = ?'); outerArgs.push(q.agent_id); }
-
-  const accounts = await all(
-    db,
-    `WITH moves AS (
-        SELECT user_id,
-               ${REPORT_TYPES.map((type) => `SUM(CASE WHEN type = ? THEN amount ELSE 0 END) AS ${type}`).join(', ')},
-               SUM(amount) AS net, COUNT(*) AS movements, MAX(created_at) AS last_at
-        FROM wallet_transactions
-        ${windowSql.length ? `WHERE ${windowSql.join(' AND ')}` : ''}
-        GROUP BY user_id)
-      SELECT * FROM (
-        SELECT u.id, u.username, u.name, u.name_mm, u.phone, u.role, u.status, u.balance, u.unlimited,
-               u.parent_id, p.username AS parent_username, p.role AS parent_role,
-               CASE u.role WHEN 'master' THEN u.id WHEN 'agent' THEN p.id
-                 ELSE CASE p.role WHEN 'master' THEN p.id WHEN 'agent' THEN g.id END END AS master_id,
-               CASE u.role WHEN 'master' THEN u.username WHEN 'agent' THEN p.username
-                 ELSE CASE p.role WHEN 'master' THEN p.username WHEN 'agent' THEN g.username END END AS master_username,
-               CASE WHEN u.role = 'user' AND p.role = 'agent' THEN p.id END AS agent_id,
-               CASE WHEN u.role = 'user' AND p.role = 'agent' THEN p.username END AS agent_username,
-               ${REPORT_TYPES.map((type) => `COALESCE(m.${type}, 0) AS ${type}`).join(', ')},
-               COALESCE(m.net, 0) AS net, COALESCE(m.movements, 0) AS movements, m.last_at
-        FROM users u
-        LEFT JOIN users p ON p.id = u.parent_id
-        LEFT JOIN users g ON g.id = p.parent_id
-        LEFT JOIN moves m ON m.user_id = u.id
-        WHERE ${inner.join(' AND ')})
-      WHERE ${outer.join(' AND ')}
-      ORDER BY CASE role WHEN 'master' THEN 0 WHEN 'agent' THEN 1 ELSE 2 END,
-               master_username, agent_username, username
-      LIMIT ?`,
-    [...REPORT_TYPES, ...windowArgs, ...innerArgs, ...outerArgs, q.limit]
-  );
-
-  const sum = (key) => accounts.reduce((total, row) => total + Number(row[key] ?? 0), 0);
-  res.json({
-    accounts,
-    totals: {
-      accounts: accounts.length,
-      masters: accounts.filter((row) => row.role === 'master').length,
-      agents: accounts.filter((row) => row.role === 'agent').length,
-      users: accounts.filter((row) => row.role === 'user').length,
-      balance: sum('balance'),
-      ...Object.fromEntries(REPORT_TYPES.map((type) => [type, sum(type)])),
-      net: sum('net'),
-      movements: sum('movements'),
-    },
-    filters: { role: q.role ?? '', master_id: q.master_id ?? null, agent_id: q.agent_id ?? null, from: q.from ?? '', to: q.to ?? '', limit: q.limit },
-  });
 });
 
 // ---------------------------------------------------------------- ငွေ Transfer (float)

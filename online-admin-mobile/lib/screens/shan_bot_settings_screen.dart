@@ -17,6 +17,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   final walletNote = TextEditingController();
   int houseBalance = 0;
   List<dynamic> houseTransactions = [];
+  List<Map<String, dynamic>> masters = [];
   String? walletRequestId, walletRequestKey;
   int standAt = 5;
   int playerWinTarget = 50;
@@ -37,6 +38,10 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
       final value = await Api.instance.get('/shan/settings') as Map;
       final wallet = await Api.instance.get('/shan/house-wallet') as Map;
       final game = await Api.instance.get('/shan/game-mode') as Map;
+      // Who may print and sell game point cards: the admin hands the right to a master here.
+      final accounts = (await Api.instance.get('/users?role=master') as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
       if (!mounted) return;
       setState(() {
         bankroll.text = '${value['bankroll']}';
@@ -52,6 +57,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         drawPoints = value['draw_points'] is List ? (value['draw_points'] as List).cast<int>().toSet() : {for (var i = 0; i < standAt && i < 8; i++) i};
         catchEnabled = value['catch_enabled'] == true;
         gameEnabled = game['enabled'] == true;
+        masters = accounts;
         loading = false;
         error = null;
       });
@@ -94,6 +100,24 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
       walletAmount.clear(); walletNote.clear();
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('House wallet စာရင်းသိမ်းပြီးပါပြီ')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  // Cards a master already printed stay valid when the right is taken back; only new runs stop.
+  Future<void> _setCardAccess(Map<String, dynamic> master, bool on) async {
+    setState(() => saving = true);
+    try {
+      final saved = await Api.instance.patch('/users/${master['id']}', {'point_card_access': on}) as Map;
+      if (!mounted) return;
+      setState(() => master['point_card_access'] = saved['point_card_access']);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(on
+            ? '${master['username']} ကို ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့် ပေးပြီး'
+            : '${master['username']} ၏ ကဒ် ထုတ်ရောင်းခွင့် ပိတ်ပြီး')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
@@ -151,6 +175,17 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
           for (final entry in houseTransactions) ListTile(title: Text('${entry['type']}  ${entry['amount']} point'),
             subtitle: Text('${entry['created_at']} • ${entry['note'] ?? ''}'), trailing: Text('${entry['balance_after']}')),
         ]),
+        const SizedBox(height: 16),
+        Text('ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်', style: Theme.of(context).textTheme.titleMedium),
+        const Text('Admin သည် အမြဲ ထုတ်ရောင်းနိုင်သည်။ Master တစ်ဦးစီကို ဤနေရာမှ ခွင့်ပြု / ပိတ်နိုင်သည်။ ပိတ်လိုက်ပါက ကဒ်အသစ် ထုတ်မရတော့ဘဲ ထုတ်ပြီးကဒ်များကို ဝယ်သူများ ဆက်သုံးနိုင်သည်။'),
+        if (masters.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Master အကောင့် မရှိသေးပါ။')),
+        for (final master in masters)
+          SwitchListTile(
+            value: asInt(master['point_card_access']) == 1,
+            onChanged: saving ? null : (on) => _setCardAccess(master, on),
+            title: Text('${master['username']}${master['name'] == null ? '' : ' · ${master['name']}'}'),
+            subtitle: Text(asInt(master['point_card_access']) == 1 ? 'ကဒ် ထုတ်ရောင်းနိုင်သည်' : 'ကဒ် ထုတ်ရောင်းခွင့် မရှိ'),
+          ),
         const SizedBox(height: 16),
         const Text('အကောက်နှုန်းများသည် ဒိုင်အလှည့်အသစ် စသည့်အခါ သက်ရောက်မည်။'),
         TextField(controller: playerFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Player အနိုင်ငွေ အကောက် (%)', suffixText: '%')),

@@ -58,6 +58,11 @@ test('a code reads the same however it is typed, and nothing else passes', () =>
   assert.equal(normalizeVoucherCode(code.replaceAll('-', '')), code);
   assert.equal(normalizeVoucherCode(` ${code.slice(3).toLowerCase()} `), code); // without the GP prefix
   assert.equal(normalizeVoucherCode('GP-0000-0000-0000'), null); // 0 and O are not in the alphabet
+  // A card whose own twelve characters start with G and P is still found when the prefix is left
+  // off, so the prefix is only dropped when the rest is a whole code.
+  assert.equal(normalizeVoucherCode('GP2345678922'), 'GP-GP23-4567-8922');
+  assert.equal(normalizeVoucherCode('GPGP2345678922'), 'GP-GP23-4567-8922');
+  assert.equal(normalizeVoucherCode('gp-gp23-4567-8922'), 'GP-GP23-4567-8922');
   assert.equal(normalizeVoucherCode('GP-ABCD-EFGH'), null);
   assert.equal(normalizeVoucherCode(''), null);
   assert.equal(normalizeVoucherCode(null), null);

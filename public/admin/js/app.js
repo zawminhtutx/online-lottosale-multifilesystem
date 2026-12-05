@@ -52,7 +52,8 @@ startApp({
     [/^\/prize-assign$/, staffOnly(prizeAssign)],
     [/^\/commissions$/, staffOnly(commissions)],
     [/^\/wallet$/, staffOnly(wallet)],
-    // ငွေစာရင်း report: the admin reads every tree, a master its own, an agent its own users.
+    // ဂိမ်းပွိုင့် ငွေစာရင်း (game wallet win / loss): the admin reads every tree, a master its own, an
+    // agent its own users.
     [/^\/wallet-report$/, walletReport],
     [/^\/wallet-transfer$/, staffOnly(walletTransfer)],
     [/^\/wallet-requests$/, staffOnly(walletRequests)],
@@ -74,7 +75,7 @@ startApp({
     { href: '#/prize-assign', icon: '🔗', label: 'Prize set assign', active: (p) => p === '/prize-assign', visible: notAdmin },
     { href: '#/commissions', icon: '%', label: 'Commission', active: (p) => p === '/commissions', visible: notAdmin },
     { href: '#/wallet', icon: '⇄', label: 'Wallet', active: (p) => p === '/wallet', visible: notAdmin },
-    { href: '#/wallet-report', icon: '▤', label: 'Wallet report', active: (p) => p === '/wallet-report' },
+    { href: '#/wallet-report', icon: '▤', label: 'ဂိမ်းပွိုင့် ငွေစာရင်း', active: (p) => p === '/wallet-report' },
     { href: '#/wallet-transfer', icon: '⇆', label: 'ငွေ Transfer', active: (p) => p === '/wallet-transfer', visible: notAdmin },
     { href: '#/wallet-requests', icon: '⇅', label: 'Wallet requests', active: (p) => p === '/wallet-requests', visible: notAdmin },
     { href: '#/slip-cancel-requests', icon: '🗑', label: 'Slip delete requests', active: (p) => p === '/slip-cancel-requests', visible: notAdmin },

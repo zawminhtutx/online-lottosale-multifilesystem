@@ -31,10 +31,13 @@ without it the card endpoints answer 404.
 
 ## Who may sell
 
-The admin always. A master only while the admin has switched it on:
+The admin always. A master only while the admin has switched it on, in the admin's own settings:
 
-- Dashboard → **Masters** → the **Game point cards** column: *Allow* / *Deny*.
-- Admin app → **Masters** → the account's QR switch, or its page → *ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်*.
+- Dashboard → **ရှမ်းကိုးမီး Settings** → *ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်*: a master per row, *ခွင့်ပြု* / *ပိတ်*.
+- Admin app → the **ရှမ်းကိုးမီး Bot Settings** screen (the ♠ button on the home screen) → the same
+  switches.
+- The same switch is also on the master's account: dashboard → **Masters** → the **Game point
+  cards** column, and admin app → **Masters** → the account's QR switch or its page.
 
 A seller sees and cancels only the cards it printed itself; the admin sees every card and can read
 one seller's stock with the **All sellers** filter. Switching a master off stops new runs and leaves

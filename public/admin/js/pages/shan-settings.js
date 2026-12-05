@@ -3,8 +3,8 @@ import { h, mount, pageHeader, toast, money, dateTime } from '/common/js/ui.js';
 
 export default async function shanSettings(main) {
   mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, 'Loading…'));
-  let settings, wallet, gameMode;
-  try { [settings, wallet, gameMode] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet'), api.get('/shan/game-mode')]); }
+  let settings, wallet, gameMode, masters;
+  try { [settings, wallet, gameMode, masters] = await Promise.all([api.get('/shan/settings'), api.get('/shan/house-wallet'), api.get('/shan/game-mode'), api.get('/users?role=master')]); }
   catch (e) { mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`), h('button', { onclick: () => shanSettings(main) }, 'ပြန်စမ်းမည်')); return; }
   const number = (value, min, max) => h('input', { type: 'number', required: true, min, max, step: 1, value });
   const choose = (value, options) => h('select', { value }, options.map(([v, label]) => h('option', { value: v }, label)));
@@ -52,6 +52,31 @@ export default async function shanSettings(main) {
     finally { busy = false; buttons.forEach(b => b.disabled = false); }
   }
   const buttons = [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => move('deposit') }, 'Point ဖြည့်'), h('button', { type: 'button', class: 'btn', onclick: () => move('withdraw') }, 'Point ထုတ်')];
+  const cardSellers = h('section', { class: 'shan-card' },
+    h('h2', {}, 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်'),
+    h('p', {}, 'Admin သည် အမြဲ ထုတ်ရောင်းနိုင်သည်။ Master တစ်ဦးစီကို ဤနေရာမှ ခွင့်ပြု / ပိတ်နိုင်သည်။'),
+    h('p', {}, 'ပိတ်လိုက်ပါက ကဒ်အသစ် ထုတ်မရတော့ဘဲ ထုတ်ပြီး/ရောင်းပြီး ကဒ်များကို ဝယ်သူများ ဆက်အသုံးပြုနိုင်ပါသည်။'),
+    masters.length === 0 ? h('p', {}, 'Master အကောင့် မရှိသေးပါ။') : h('div', {}, masters.map((master) => {
+      const row = h('div', { class: 'shan-entry' });
+      const paint = (on) => {
+        const allow = h('button', { type: 'button', class: on ? 'btn btn-sm btn-good' : 'btn btn-sm', onclick: () => set(master, true) }, `${on ? '✓ ' : ''}ခွင့်ပြု`);
+        const deny = h('button', { type: 'button', class: on ? 'btn btn-sm' : 'btn btn-sm btn-danger', onclick: () => set(master, false) }, `${on ? '' : '✓ '}ပိတ်`);
+        row.replaceChildren(
+          h('strong', {}, `${master.username}${master.name ? ` · ${master.name}` : ''}`),
+          h('span', {}, on ? 'ကဒ် ထုတ်ရောင်းနိုင်သည်' : 'ကဒ် ထုတ်ရောင်းခွင့် မရှိ'),
+          h('div', { class: 'shan-actions' }, allow, deny));
+      };
+      const set = async (target, on) => {
+        try {
+          const saved = await api.patch(`/users/${target.id}`, { point_card_access: on });
+          target.point_card_access = saved.point_card_access;
+          paint(Number(saved.point_card_access) === 1);
+          toast(on ? `${target.username} ကို ကဒ်ထုတ်ရောင်းခွင့် ပေးပြီး` : `${target.username} ၏ ကဒ်ထုတ်ရောင်းခွင့် ပိတ်ပြီး`, 'good');
+        } catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
+      };
+      paint(Number(master.point_card_access) === 1);
+      return row;
+    })));
   const history = h('div', {}, ...(wallet.transactions ?? []).map(row => h('div', { class: 'shan-entry' }, h('strong', {}, `${row.type} · ${money(row.amount)} point`), h('span', {}, `${dateTime(row.created_at)} · ${row.note ?? ''} · လက်ကျန် ${money(row.balance_after)}`))));
-  mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('div', { class: 'shan-grid' }, form, h('section', { class: 'shan-card' }, h('h2', {}, 'House wallet'), h('p', {}, `လက်ကျန်: ${money(wallet.balance)} point`), field('ဖြည့် / ထုတ်မည့် point', amount), field('မှတ်ချက်', note), h('div', { class: 'shan-actions' }, buttons), h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history)), h('style', {}, `.shan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;max-width:1100px}.shan-card{padding:20px;background:var(--color-surface,#fff);border:1px solid #ddd;border-radius:12px}.shan-field{display:flex;flex-direction:column;gap:6px;margin:12px 0}.shan-field input:not([type=checkbox]),.shan-field select{width:100%;padding:8px}.shan-draws,.shan-actions{display:flex;flex-wrap:wrap;gap:12px}.shan-entry{padding:10px 0;border-bottom:1px solid #ddd}.shan-entry span{display:block;font-size:12px}.shan-card [hidden]{display:none}`));
+  mount(main, pageHeader('ရှမ်းကိုးမီး Settings'), h('div', { class: 'shan-grid' }, form, h('section', { class: 'shan-card' }, h('h2', {}, 'House wallet'), h('p', {}, `လက်ကျန်: ${money(wallet.balance)} point`), field('ဖြည့် / ထုတ်မည့် point', amount), field('မှတ်ချက်', note), h('div', { class: 'shan-actions' }, buttons), h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history), cardSellers), h('style', {}, `.shan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;max-width:1100px}.shan-card{padding:20px;background:var(--color-surface,#fff);border:1px solid #ddd;border-radius:12px}.shan-field{display:flex;flex-direction:column;gap:6px;margin:12px 0}.shan-field input:not([type=checkbox]),.shan-field select{width:100%;padding:8px}.shan-draws,.shan-actions{display:flex;flex-wrap:wrap;gap:12px}.shan-entry{padding:10px 0;border-bottom:1px solid #ddd}.shan-entry span{display:block;font-size:12px}.shan-card [hidden]{display:none}`));
 }

@@ -46,7 +46,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   // The admin opens master accounts and the system-wide pages (the money report and the game point
   // cards); the book pages below belong to a master's own tree.
-  static const _adminTiles = {'Masters', 'ငွေစာရင်း\nReport', 'ဂိမ်းပွိုင့် ကဒ်'};
+  static const _adminTiles = {'Masters', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
   static List<_Tile> _tilesFor(Session session) => [
     if (session.isAdmin)
       for (final t in _allTiles)
@@ -75,7 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _Tile('စာရင်းများ', Icons.bar_chart, const Color(0xFFEF4444), (_) => const ReportScreen()),
     _Tile('ငွေသွင်း/ထုတ်\nတောင်းဆိုမှု', Icons.swap_vert_circle, const Color(0xFF059669), (_) => const WalletRequestsScreen(), requests: true),
     _Tile('ငွေ Transfer', Icons.swap_horiz, const Color(0xFF0D9488), (_) => const WalletTransferScreen()),
-    _Tile('ငွေစာရင်း\nReport', Icons.table_chart, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
+    _Tile('ဂိမ်းပွိုင့်\nငွေစာရင်း', Icons.casino_outlined, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
     _Tile('ဂိမ်းပွိုင့် ကဒ်', Icons.qr_code_2, const Color(0xFF9333EA), (_) => const GamePointVouchersScreen()),
     _Tile('Agents', Icons.support_agent, const Color(0xFFEA580C), (_) => const AccountsScreen(role: 'agent')),
     _Tile('Users', Icons.groups, const Color(0xFF0EA5E9), (_) => const AccountsScreen(role: 'user')),
