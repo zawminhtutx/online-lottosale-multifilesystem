@@ -6,6 +6,7 @@ import { badRequest, notFound } from '../errors.js';
 import { config } from '../config.js';
 import { joinOnlinePublicRoom, onlineShanEnabled, startOnlinePublicBotIfNeeded } from '../services/shan-online-public.js';
 import { finishTestBotBanker } from '../services/shan-banker.js';
+import { gamePointBalances } from '../services/game-points.js';
 
 export const router = Router();
 router.use(requireRole('user', 'agent', 'master'));
@@ -53,6 +54,14 @@ router.get('/rooms/:roomId', async (req, res) => {
   if (!room) throw notFound('Room not found');
   room.members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM shan_room_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
+  // The table shows each seat's player and point balance, so the room view
+  // carries the same public figures the seats render.
+  const botIds = new Set((await all(db, "SELECT value FROM settings WHERE key IN ('shan_local_bot_player_id', 'shan_local_funded_bot_player_id')")).map((row) => Number(row.value)));
+  const balances = await gamePointBalances(db, room.members.map((member) => member.id));
+  for (const member of room.members) {
+    member.is_bot = botIds.has(Number(member.id));
+    member.points = balances.get(Number(member.id)) ?? 0;
+  }
   res.json(room);
 });
 
@@ -143,7 +152,9 @@ router.post('/invites/:inviteId/respond', async (req, res) => {
       await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)', args: [invite.room_id, req.user.id, current?.id ?? null] });
     }
     await tx.execute({ sql: `UPDATE shan_invites SET status = ? WHERE id = ?`, args: [accept ? 'accepted' : 'declined', inviteId] });
-    return { room_id: invite.room_id, status: accept ? 'accepted' : 'declined' };
+    const seat = accept ? await one(tx, 'SELECT wait_for_hand_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [invite.room_id, req.user.id]) : null;
+    return { room_id: invite.room_id, status: accept ? 'accepted' : 'declined',
+      wait_for_next_hand: Boolean(seat?.wait_for_hand_id), wait_for_hand_id: seat?.wait_for_hand_id ?? null };
   });
   res.json(result);
 });

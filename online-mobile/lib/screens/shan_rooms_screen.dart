@@ -189,10 +189,16 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   final navigator = Navigator.of(context);
+                  final messenger = ScaffoldMessenger.of(context);
                   _action(() async {
                     final local = const bool.fromEnvironment('SHAN_LOCAL_GAME');
                     final room = await Api.instance.post(local ? '/shan/local/public-room/join' : '/shan/public-room/join', {}) as Map;
                     if (!mounted) return;
+                    if (room['wait_for_next_hand'] == true) {
+                      messenger.showSnackBar(const SnackBar(
+                        duration: Duration(seconds: 4),
+                        content: Text('ကစားနေဆဲ လက်တစ်လက် ရှိသည် — ယင်းပြီးဆုံးပြီး နောက်လက်မှ ပါဝင်ကစားနိုင်ပါမည်')));
+                    }
                     await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: room['id'] as int, onlinePublic: !local)));
                   });
                 },

@@ -14,6 +14,43 @@ List<Map> shanSeats(List members, List players, Object? userId, Object? bankerId
   return seats.take(6).toList();
 }
 
+/// Seats name the player instead of the raw user id, so the table reads like
+/// the room list. Bots keep their label and the viewer sees themselves.
+String shanPlayerName(List members, Object? id, {bool isBot = false, Object? userId}) {
+  if (isBot) return 'Bot';
+  if (id != null && userId != null && id == userId) return 'သင်';
+  for (final item in members) {
+    if (item is! Map) continue;
+    if ((item['user_id'] ?? item['id']) != id) continue;
+    if (item['is_bot'] == true) return 'Bot';
+    final name = '${item['name_mm'] ?? item['name'] ?? item['username'] ?? ''}'.trim();
+    if (name.isNotEmpty) return name;
+  }
+  return id == null ? 'Player' : '#$id';
+}
+
+/// The game point balance the room view published for that player, or null
+/// when the player is not a room member (a bot banker, for instance).
+int? shanPlayerPoints(List members, Object? id) {
+  for (final item in members) {
+    if (item is! Map || (item['user_id'] ?? item['id']) != id) continue;
+    if (item['points'] is num) return (item['points'] as num).toInt();
+  }
+  return null;
+}
+
+/// Points are grouped in thousands without pulling a locale formatter into the
+/// table, which only renders values the game view supplied.
+String shanPointLabel(num value) {
+  final digits = value.toInt().abs().toString();
+  final out = StringBuffer(value < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
 Alignment shanSeatPosition(int index, {bool cards = false}) => Alignment(
   (index.isEven ? -1 : 1) * (cards ? .58 : .94),
   (-.52 + (index ~/ 2) * .48).clamp(-.52, .65),

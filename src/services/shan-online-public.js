@@ -55,7 +55,10 @@ export async function joinOnlinePublicRoom(tx, userId) {
   await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)', args: [room.id, userId, current?.id ?? null] });
   const previous = await one(tx, 'SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1', [room.id]);
   await startOnlinePublicBotIfNeeded(tx, room.id, { first: !previous });
-  return { id: room.id };
+  // The seat is taken straight away; a hand already in play is watched out and
+  // the next one is the joiner's, so the client can say so on entry.
+  const seat = await one(tx, 'SELECT wait_for_hand_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [room.id, userId]);
+  return { id: room.id, wait_for_next_hand: Boolean(seat?.wait_for_hand_id), wait_for_hand_id: seat?.wait_for_hand_id ?? null };
 }
 
 export async function advanceOnlineSoloBotAfterBet(tx, handId) {

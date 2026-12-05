@@ -182,6 +182,74 @@ test('room membership requires acceptance by the invited account', async () => {
   assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).status, 404);
 });
 
+test('a player who joins during a hand plays from the next hand', async () => {
+  const [firstId, secondId] = [
+    Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id),
+    Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id),
+  ];
+  for (const id of [firstId, secondId]) await db.execute({ sql: 'UPDATE users SET balance = 60000 WHERE id = ?', args: [id] });
+  const created = await request('POST', '/api/shan/rooms', first, {});
+  assert.equal(created.status, 201);
+  const room = created.body.id;
+  const turn = await withTransaction((tx) => startTestBotBanker(tx, { roomId: room, userId: firstId }));
+  const hand = await withTransaction((tx) => openNextHand(tx, turn.id));
+  const stake = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body.turn.minimum_bet;
+  await withTransaction((tx) => holdBet(tx, { handId: hand.id, userId: firstId, stake, requestId: 'late_join_running_bet_01' }));
+  await withTransaction((tx) => dealHand(tx, hand.id));
+
+  // The invitation is accepted while that hand is running, so the seat waits it out.
+  const invite = await request('POST', `/api/shan/rooms/${room}/invites`, first, { user_id: secondId });
+  assert.equal(invite.status, 201);
+  const accepted = await request('POST', `/api/shan/invites/${invite.body.id}/respond`, second, { accept: true });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.wait_for_next_hand, true);
+  assert.equal(Number(accepted.body.wait_for_hand_id), hand.id);
+  assert.equal((await request('GET', `/api/shan/rooms/${room}/game`, second)).body.hand.wait_for_next_hand, true);
+  const early = await request('POST', `/api/shan/local/hands/${hand.id}/bets`, second, { stake, request_id: 'late_join_early_bet_01' });
+  assert.equal(early.status, 400);
+  assert.match(early.body.error ?? '', /next hand/i);
+
+  // The running hand ends; the next one opens with the waiting seat admitted.
+  await db.execute({ sql: "UPDATE shan_bets SET status = 'refunded' WHERE hand_id = ?", args: [hand.id] });
+  await db.execute({ sql: "UPDATE shan_hands SET status = 'settled', settled_at = datetime('now') WHERE id = ?", args: [hand.id] });
+  await db.execute({ sql: 'UPDATE shan_banker_turns SET hands_played = hands_played + 1 WHERE id = ?', args: [turn.id] });
+  const next = await withTransaction((tx) => openNextHand(tx, turn.id));
+  assert.equal(Number((await db.execute({ sql: 'SELECT wait_for_hand_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [room, secondId] })).rows[0].wait_for_hand_id ?? 0), 0);
+  const view = (await request('GET', `/api/shan/rooms/${room}/game`, second)).body;
+  assert.equal(view.hand.id, next.id);
+  assert.equal(view.hand.wait_for_next_hand, false);
+  assert.equal((await request('POST', `/api/shan/local/hands/${next.id}/bets`, second, { stake, request_id: 'late_join_next_bet_01' })).status, 200);
+});
+
+test('room view names every seat and publishes its point balance', async () => {
+  const [firstId, secondId] = [
+    Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id),
+    Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id),
+  ];
+  await db.execute({ sql: 'UPDATE users SET balance = 7400 WHERE id = ?', args: [firstId] });
+  await db.execute({ sql: 'UPDATE users SET balance = 250 WHERE id = ?', args: [secondId] });
+  const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [firstId] })).rows[0].id);
+  for (const id of [firstId, secondId]) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, id] });
+  const priorBot = (await db.execute("SELECT value FROM settings WHERE key = 'shan_local_bot_player_id'")).rows[0]?.value ?? null;
+  await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_local_bot_player_id', ?)", args: [String(secondId)] });
+  try {
+    const view = await request('GET', `/api/shan/rooms/${room}`, first);
+    assert.equal(view.status, 200);
+    const seats = new Map(view.body.members.map((member) => [Number(member.id), member]));
+    assert.equal(seats.get(firstId).name, 'first');
+    assert.equal(seats.get(firstId).username, 'first');
+    assert.equal(seats.get(firstId).points, 7400);
+    assert.equal(seats.get(firstId).is_bot, false);
+    assert.equal(seats.get(secondId).points, 250);
+    assert.equal(seats.get(secondId).is_bot, true);
+  } finally {
+    if (priorBot === null) await db.execute("DELETE FROM settings WHERE key = 'shan_local_bot_player_id'");
+    else await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_local_bot_player_id', ?)", args: [priorBot] });
+    await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [room] });
+    await db.execute({ sql: 'DELETE FROM shan_rooms WHERE id = ?', args: [room] });
+  }
+});
+
 test('bet reserve is atomic, limited by balance and idempotent', async () => {
   const user = Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id);
   await db.execute({ sql: 'UPDATE users SET balance = 3000 WHERE id = ?', args: [user] });

@@ -1,4 +1,4 @@
-import { one } from '../db.js';
+import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { applyBalance } from './wallet.js';
 
@@ -14,6 +14,19 @@ export async function shanPointsGameReady(tx) {
 export async function gamePointBalance(tx, userId) {
   if (!await gamePointsEnabled(tx)) return Number((await one(tx, 'SELECT balance FROM users WHERE id = ?', [userId]))?.balance ?? 0);
   return Number((await one(tx, 'SELECT balance FROM game_point_wallets WHERE user_id = ?', [userId]))?.balance ?? 0);
+}
+
+// Seat labels at the table show every player's spendable points, so the
+// balances of a room's members are read in one query instead of per seat.
+export async function gamePointBalances(tx, userIds) {
+  const ids = [...new Set(userIds.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))];
+  if (!ids.length) return new Map();
+  const placeholders = ids.map(() => '?').join(', ');
+  const sql = await gamePointsEnabled(tx)
+    ? `SELECT user_id, balance FROM game_point_wallets WHERE user_id IN (${placeholders})`
+    : `SELECT id AS user_id, balance FROM users WHERE id IN (${placeholders})`;
+  const rows = await all(tx, sql, ids);
+  return new Map(rows.map((row) => [Number(row.user_id), Number(row.balance ?? 0)]));
 }
 
 export async function applyGamePoints(tx, userId, delta, type, extra = {}) {

@@ -83,7 +83,8 @@ router.post('/public-room/join', async (req, res) => {
       const last = await one(tx, 'SELECT id FROM shan_hands WHERE turn_id = ? ORDER BY id DESC LIMIT 1', [active.id]);
       if (last) await advanceSoloPublicHand(tx, last.id);
     }
-    return { id: room.id };
+    const seat = await one(tx, 'SELECT wait_for_hand_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [room.id, req.user.id]);
+    return { id: room.id, wait_for_next_hand: Boolean(seat?.wait_for_hand_id), wait_for_hand_id: seat?.wait_for_hand_id ?? null };
   });
   res.json(result);
 });
