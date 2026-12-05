@@ -158,7 +158,9 @@ export async function playerDraw(tx, { handId, userId, automatic = false }) {
   if (!state.deck.length) throw badRequest('Deck is empty');
   player.cards.push(state.deck.pop());
   player.stood = true;
-  if (hand.banker_is_bot) state.botCatchNotBeforeMs = Date.now() + 3000;
+  // The pause lets the player see the card before a bot banker catches at three. A draw taken for
+  // an absent player shows nobody anything, so that hand settles without the wait.
+  if (hand.banker_is_bot && !automatic) state.botCatchNotBeforeMs = Date.now() + 3000;
   if (Object.hasOwn(state, 'actionTurnUserId')) advancePlayerTurn(state);
   await tx.execute({ sql: 'UPDATE shan_hands SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), handId] });
   return { cards: player.cards, stood: true };

@@ -90,7 +90,7 @@ export async function reconcileLocalPlayerDisconnects(onlineIds, now = Date.now(
     if (actions.includes('stand')) await playerStand(tx, { handId: candidate.hand_id, userId: candidate.user_id, automatic: true });
     else if (actions.includes('draw')) await playerDraw(tx, { handId: candidate.hand_id, userId: candidate.user_id, automatic: true });
     await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [key] });
-    await advanceBotIfReady(tx, candidate.hand_id);
+    await advanceBotIfReady(tx, candidate.hand_id, now);
     await startNextLocalBot(tx, hand.room_id);
   });
   // Remove timers for bets that settled or hands that ended between polls.
