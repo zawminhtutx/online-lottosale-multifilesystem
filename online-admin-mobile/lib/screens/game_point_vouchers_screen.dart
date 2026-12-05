@@ -10,6 +10,7 @@ import '../services/api.dart';
 import '../services/format.dart';
 import '../services/session.dart';
 import '../widgets/common.dart';
+import 'qr_scan_screen.dart';
 
 // ဂိမ်းပွိုင့် ကဒ် — the admin prints a run of codes with their QR, sells the cards for cash, and the
 // buyer loads the points in the app by scanning the QR or typing the code. The code on the card is
@@ -300,6 +301,22 @@ class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
     }
   }
 
+  // Reads a card's QR — with the camera or out of a picture — and looks that card up, so a card a
+  // customer brings can be checked (unsold, used, cancelled) without typing its code.
+  Future<void> _scan() async {
+    final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
+    if (code == null || !mounted) return;
+    setState(() { search = code; status = ''; batch = ''; });
+    await _loader.currentState?.reload();
+    if (!mounted) return;
+    final found = (_loader.currentState?.data?['vouchers'] as List? ?? const []).cast<Map>();
+    if (found.length == 1) {
+      await _showCard(asInt(found.first['id']));
+    } else if (found.isEmpty) {
+      _say('ဤကုဒ်ဖြင့် ကဒ် မတွေ့ပါ — သင်ထုတ်ထားသော ကဒ်များကိုသာ ရှာနိုင်သည်');
+    }
+  }
+
   Future<void> _find() async {
     final controller = TextEditingController(text: search);
     final value = await showDialog<String>(
@@ -326,6 +343,7 @@ class _GamePointVouchersScreenState extends State<GamePointVouchersScreen> {
       appBar: AppBar(
         title: const Text('ဂိမ်းပွိုင့် ကဒ်များ'),
         actions: [
+          IconButton(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), tooltip: 'QR ဖတ်၍ ကဒ် စစ်မည်'),
           IconButton(onPressed: _find, icon: const Icon(Icons.search), tooltip: 'ကုဒ် ရှာမည်'),
           IconButton(onPressed: busy ? null : _printRun, icon: const Icon(Icons.add_card), tooltip: 'ကဒ်အသစ် ထုတ်မည်'),
         ],

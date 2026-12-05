@@ -1,10 +1,16 @@
 # Game point cards (ဂိမ်းပွိုင့် ကဒ်)
 
 A game point card is a prepaid card the admin — or a master the admin has switched on — prints and
-sells for cash. The card carries a code and a QR of that same code; the buyer loads the points in
-the user app by scanning the QR with any QR app and pasting the code, or by typing the code off the
-card. The QR can also be sent as an image: the dashboard shares or saves the PNG, and the admin app
-hands it to the phone's share sheet (Viber, Messenger, mail).
+sells for cash. The card carries a code and a QR of that same code.
+
+The buyer loads the points in the user app: **QR ဖတ်မည်** reads the card with the camera, or reads it
+out of a picture already on the phone (a screenshot of the card, or a photo the seller sent in a
+chat), and the code can still be typed off the card by hand.
+
+The QR also goes out as an image: the dashboard shares or saves the PNG, and the admin app hands it
+to the phone's share sheet (Viber, Messenger, mail). The admin app reads a QR too — scanning a card
+a customer brings looks it up, so its state (unsold, used, cancelled) can be checked without typing
+the code.
 
 The code is the whole secret — 12 characters from an alphabet with no look-alikes (no `0`/`O`,
 `1`/`I`/`L`, `U`), written as `GP-XXXX-XXXX-XXXX`. A printed sheet is therefore money: keep it like
@@ -55,8 +61,9 @@ A batch can be reprinted at any time: filter by the batch and print the list aga
 
 ## Redeeming
 
-User app → **Game point wallet** → *ဂိမ်းပွိုင့် ကဒ်ဖြင့် ဖြည့်မည်*: the buyer pastes or types the
-code and the points land in the game point wallet straight away.
+User app → **Game point wallet** → *ဂိမ်းပွိုင့် ကဒ်ဖြင့် ဖြည့်မည်*: **QR ဖတ်မည်** (camera, or a
+picture of the card) redeems the card as soon as it is read; the code can also be pasted or typed.
+The points land in the game point wallet straight away.
 
 - A code can be redeemed once. A second attempt is refused with "already been used", for the same
   buyer and for anyone else holding the same code.
@@ -86,13 +93,13 @@ the right with `PATCH /api/users/:id { "point_card_access": true }`.
 | POST | `/api/game-point-vouchers/:id/void` | Cancels an unsold card. |
 | POST | `/api/game-wallet/redeem` | `code` + `request_id`; credits the points once. |
 
+Scanning uses `mobile_scanner`, and reading a QR out of a picture uses `image_picker`; both apps
+declare the camera permission, and a phone that refuses the camera can still read a picture.
+
 ## Not built yet
 
-- **Camera scanning inside the apps.** The QR holds the plain code, so any QR app reads it and the
-  code is pasted in. Scanning in-app needs a camera package (`mobile_scanner`) added to the mobile
-  apps.
 - **Printing cards on the Bluetooth thermal printer.** The sheet prints from the dashboard; the
-  admin app shows and shares a card but does not send it to the slip printer.
+  admin app shows, shares and scans a card but does not send it to the slip printer.
 - **Agents selling cards.** The right is handed to masters only; an agent sells nothing.
 - **Charging the seller for what it prints.** A master's run costs it nothing today: the points come
   out of the house's authority, and what the master owes for the cards it sells is settled outside

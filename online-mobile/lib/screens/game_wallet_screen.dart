@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
+import 'qr_scan_screen.dart';
 
 class GameWalletScreen extends StatefulWidget {
   const GameWalletScreen({super.key});
@@ -56,6 +57,15 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  // Reads the card's QR — with the camera, or out of a picture of the card — and redeems it at
+  // once, so a buyer never has to type the code unless they want to.
+  Future<void> _scan() async {
+    final code = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
+    if (code == null || !mounted) return;
+    cardCode.text = code;
+    await _redeem();
+  }
+
   // A game point card bought at the counter: the QR printed on it holds this code, so scanning it
   // with any QR app and pasting the code loads the points. The request id is kept per code, so a
   // tap that times out and is tried again credits the card once, never twice.
@@ -105,7 +115,17 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
       TextField(controller: cardCode, textCapitalization: TextCapitalization.characters,
         decoration: const InputDecoration(labelText: 'ကဒ် ကုဒ်', hintText: 'GP-XXXX-XXXX-XXXX')),
       const SizedBox(height: 8),
-      FilledButton(onPressed: busy || wallet == null ? null : _redeem, child: const Text('ကဒ်ဖြင့် ပွိုင့်ဖြည့်မည်')),
+      Row(children: [
+        Expanded(child: OutlinedButton.icon(
+          onPressed: busy || wallet == null ? null : _scan,
+          icon: const Icon(Icons.qr_code_scanner),
+          label: const Text('QR ဖတ်မည်'),
+        )),
+        const SizedBox(width: 8),
+        Expanded(child: FilledButton(onPressed: busy || wallet == null ? null : _redeem, child: const Text('ပွိုင့်ဖြည့်မည်'))),
+      ]),
+      const Padding(padding: EdgeInsets.only(top: 6),
+        child: Text('QR ဖတ်မည် — ကင်မရာဖြင့် (သို့) ဖုန်းထဲရှိ ကဒ်ပုံမှ ဖတ်နိုင်သည်', style: TextStyle(fontSize: 12))),
       const SizedBox(height: 16),
       for (final entry in (wallet?['transactions'] as List? ?? [])) ListTile(title: Text('${entry['type']}  ${entry['delta']} point'), subtitle: Text(_localTime(entry['created_at'])), trailing: Text('${entry['balance_after']}')),
     ]),
