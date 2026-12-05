@@ -30,7 +30,17 @@ const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true,
 router.get('/fees', requireRole('user', 'agent', 'master', 'admin'), async (_req, res) => res.json(await currentShanFees(db)));
 
 router.get('/game-mode', requireRole('admin'), async (_req, res) => {
-  res.json({ enabled: await onlineShanEnabled(db) });
+  res.json({
+    enabled: await onlineShanEnabled(db),
+    // A hand still in play, or a bet still held, has to be settled before the game can be shut:
+    // turning it off takes the game routes and the clock away, and a held stake must not be left
+    // behind them. This says whether that is the case right now.
+    busy: Boolean(await one(db, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+      WHERE t.status = 'active' AND (h.status <> 'settled'
+        OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`)),
+    // The environment can force the game on; the switch below cannot override that.
+    forced_on: process.env.SHAN_ONLINE_GAME === '1',
+  });
 });
 
 router.post('/game-mode/enable', requireRole('admin'), async (_req, res) => {
@@ -44,6 +54,19 @@ router.post('/game-mode/enable', requireRole('admin'), async (_req, res) => {
     await tx.execute("INSERT INTO settings(key, value, updated_at) VALUES ('shan_online_game_enabled', '1', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')");
   });
   res.json({ enabled: true });
+});
+
+// Shutting the game: the routes and the clock go away with it, so nothing may still be in play.
+// Settled hands and a paused banker turn are fine — they pick up again when it is turned back on.
+router.post('/game-mode/disable', requireRole('admin'), async (_req, res) => {
+  await withTransaction(async (tx) => {
+    const live = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+      WHERE t.status = 'active' AND (h.status <> 'settled'
+        OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`);
+    if (live) throw badRequest('ကစားနေသော လက်များ ပြီးဆုံးပြီးမှ Game mode ပိတ်နိုင်ပါသည်');
+    await tx.execute("INSERT INTO settings(key, value, updated_at) VALUES ('shan_online_game_enabled', '0', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = '0', updated_at = datetime('now')");
+  });
+  res.json({ enabled: await onlineShanEnabled(db), forced_on: process.env.SHAN_ONLINE_GAME === '1' });
 });
 
 router.get('/house-wallet', requireRole('admin'), async (_req, res) => {

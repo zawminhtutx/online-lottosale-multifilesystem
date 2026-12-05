@@ -55,6 +55,16 @@ the new game's first hand. In **Bot တစ်ဦးတည်း ဒိုင်*
 starts straight away; in **အလှည့်ကျ ဒိုင်** mode the seat passes round, and a human banker's game starts
 when that player takes the seat.
 
+## Turning the game on and off
+
+ရှမ်းကိုးမီး Settings holds one switch for the game itself (dashboard and admin app alike). Turning it
+off takes the game's routes and its clock away, so it is **refused while a hand is in play or a
+stake is still held** — the switch says which it is rather than failing quietly. Settled hands and a
+paused banker turn are fine: they pick up where they left off when the game is turned back on.
+
+`SHAN_ONLINE_GAME=1` in the server's environment holds the game open regardless; the switch then
+says so and cannot close it.
+
 ## Renting a room
 
 A room is rented by the hour. The admin sets the price (ရှမ်းကိုးမီး Settings → **Room ဖွင့်ခ**):

@@ -9,11 +9,37 @@ export default async function shanSettings(main) {
   const number = (value, min, max) => h('input', { type: 'number', required: true, min, max, step: 1, value });
   const choose = (value, options) => h('select', { value }, options.map(([v, label]) => h('option', { value: v }, label)));
   const field = (label, input) => h('label', { class: 'shan-field' }, h('span', {}, label), input);
-  const gameButton = h('button', { type: 'button', class: 'btn btn-primary', disabled: gameMode.enabled, onclick: async () => {
+  // One switch for the game itself. Shutting it takes the game routes and the clock away, so it is
+  // refused while a hand is in play — the button says so rather than failing silently.
+  const gameState = h('p', { class: 'muted' });
+  const gameButton = h('button', { type: 'button', class: 'btn btn-primary' });
+  const paintGame = () => {
+    gameButton.textContent = gameMode.enabled ? 'Game mode ပိတ်မည်' : 'Game mode ဖွင့်မည်';
+    gameButton.className = gameMode.enabled ? 'btn btn-danger' : 'btn btn-primary';
+    gameButton.disabled = Boolean(gameMode.enabled && (gameMode.busy || gameMode.forced_on));
+    gameState.textContent = gameMode.enabled
+      ? (gameMode.forced_on
+          ? 'Game mode ဖွင့်ထားသည် — server environment (SHAN_ONLINE_GAME=1) မှ ဖွင့်ထားသဖြင့် ဤနေရာမှ ပိတ်လို့မရပါ။'
+          : gameMode.busy
+            ? 'Game mode ဖွင့်ထားသည် — ကစားနေသောလက်များ ရှိနေသဖြင့် ယခု ပိတ်လို့မရပါ။ ပြီးဆုံးမှ ပြန်စမ်းပါ။'
+            : 'Game mode ဖွင့်ထားသည် — user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်။')
+      : 'Game mode ပိတ်ထားသည် — ကစားခန်းများ ဝင်လို့မရပါ။';
+  };
+  gameButton.addEventListener('click', async () => {
+    const turningOff = gameMode.enabled;
     gameButton.disabled = true;
-    try { await api.post('/shan/game-mode/enable', {}); gameButton.textContent = 'Game mode ဖွင့်ထားသည်'; toast('Game mode ဖွင့်ပြီးပါပြီ', 'good'); }
-    catch (e) { gameButton.disabled = false; toast(`ဖွင့်မရပါ: ${e.message}`, 'bad'); }
-  } }, gameMode.enabled ? 'Game mode ဖွင့်ထားသည်' : 'Game mode ဖွင့်မည်');
+    try {
+      await api.post(`/shan/game-mode/${turningOff ? 'disable' : 'enable'}`, {});
+      gameMode = await api.get('/shan/game-mode');
+      paintGame();
+      toast(turningOff ? 'Game mode ပိတ်ပြီးပါပြီ' : 'Game mode ဖွင့်ပြီးပါပြီ', 'good');
+    } catch (e) {
+      gameMode = await api.get('/shan/game-mode').catch(() => gameMode);
+      paintGame();
+      toast(`${turningOff ? 'ပိတ်မရပါ' : 'ဖွင့်မရပါ'}: ${e.message}`, 'bad');
+    }
+  });
+  paintGame();
   const bankroll = number(settings.bankroll, 50, 1000000000);
   const minimum = number(settings.minimum_bet_percent, 1, 33);
   const playerFee = number(settings.player_win_fee_percent, 0, 100);
@@ -37,7 +63,7 @@ export default async function shanSettings(main) {
     try { settings = await api.put('/shan/settings', payload); toast('Settings သိမ်းပြီးပါပြီ', 'good'); }
     catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
     finally { button.disabled = false; }
-  } }, h('h2', {}, 'Game settings'), gameButton, h('p', {}, 'ဖွင့်ပြီးပါက user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်။'), h('p', {}, 'အကောက်နှုန်း၊ ဒိုင်စနစ်နှင့် အနည်းဆုံးလောင်းကြေး ပြောင်းလဲမှုများသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),
+  } }, h('h2', {}, 'Game settings'), gameButton, gameState, h('p', {}, 'အကောက်နှုန်း၊ ဒိုင်စနစ်နှင့် အနည်းဆုံးလောင်းကြေး ပြောင်းလဲမှုများသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),
   field('Player အနိုင်ငွေ အကောက် (%)', playerFee), field('ဒိုင်အမြတ် အကောက် (%)', bankerFee), field('ဒိုင်စနစ်', bankerMode), field('Bot ဒိုင် မတည်ငွေ (point)', bankroll), field('အနည်းဆုံးလောင်းကြေး (%)', minimum), field('Bot mode', mode), manualRow, targetRow, field('ဖမ်းခြင်း ဖွင့်မည်', catchEnabled), h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
   const amount = number('', 1, 1000000000), note = h('input', { type: 'text', maxlength: 255, required: true });
   let pendingKey, requestId, busy = false;

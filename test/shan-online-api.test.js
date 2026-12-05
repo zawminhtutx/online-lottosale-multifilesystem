@@ -205,3 +205,55 @@ test('solo bet remains visible before bot deals', async () => {
   await reconcileLocalBotClock(at + 3000, at, null);
   assert.notEqual((await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.hand.status, 'betting');
 });
+
+// Game mode is a switch, not a one-way door: the admin can shut it again. Shutting it takes the
+// game routes and the clock away, so a hand still in play — or a stake still held — refuses it.
+// This suite holds the game open through SHAN_ONLINE_GAME; the switch only decides without it, so
+// the test puts that aside (and says so through forced_on) and gives it back afterwards.
+test('the admin can switch game mode off, but not out from under a live hand', async () => {
+  const forced = process.env.SHAN_ONLINE_GAME;
+  assert.equal((await request('GET', '/api/shan/game-mode', admin)).body.forced_on, forced === '1');
+  delete process.env.SHAN_ONLINE_GAME;
+  const state = async () => (await request('GET', '/api/shan/game-mode', admin)).body;
+  try {
+    await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_online_game_enabled', '1')");
+    const open = await state();
+    assert.equal(open.enabled, true);
+    assert.equal(open.forced_on, false);
+    const room = (await request('POST', '/api/shan/public-room/join', first, {})).body.id;
+    assert.ok(room);
+
+    // A hand of this room with a stake still held on it: the switch must not pull the floor away.
+    const turn = (await db.execute("SELECT id FROM shan_banker_turns WHERE status = 'active' ORDER BY id DESC LIMIT 1")).rows[0];
+    assert.ok(turn, 'the public room should have a banker turn');
+    const hand = (await db.execute({ sql: 'SELECT id FROM shan_hands WHERE turn_id = ? ORDER BY hand_number DESC LIMIT 1', args: [turn.id] })).rows[0];
+    assert.ok(hand, 'the banker turn should have a hand');
+    await db.execute({ sql: "UPDATE shan_hands SET status = 'betting', settled_at = NULL WHERE id = ?", args: [hand.id] });
+    await db.execute({ sql: "INSERT OR REPLACE INTO shan_bets(hand_id, user_id, request_id, stake, reserved, status) VALUES (?, ?, 'game_mode_busy_bet_0001', 100, 300, 'held')", args: [hand.id, firstId] });
+    assert.equal((await state()).busy, true);
+    const refused = await request('POST', '/api/shan/game-mode/disable', admin, {});
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error, /ပြီးဆုံး/);
+    assert.equal((await state()).enabled, true);
+
+    // Once every stake is settled it closes, and the game's rooms go with it.
+    await db.execute("UPDATE shan_bets SET status = 'refunded' WHERE status = 'held'");
+    await db.execute("UPDATE shan_hands SET status = 'settled', settled_at = datetime('now') WHERE status <> 'settled'");
+    assert.equal((await state()).busy, false);
+    const shut = await request('POST', '/api/shan/game-mode/disable', admin, {});
+    assert.equal(shut.status, 200, JSON.stringify(shut.body));
+    assert.equal((await state()).enabled, false);
+    assert.equal((await request('GET', `/api/shan/rooms/${room}`, first)).status, 404);
+    assert.equal((await request('POST', '/api/shan/public-room/join', first, {})).status, 404);
+    assert.equal((await request('POST', '/api/shan/game-mode/disable', first, {})).status, 403);
+
+    // And it opens again, with the game where it was left.
+    await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_online_game_enabled', '1')");
+    assert.equal((await state()).enabled, true);
+    assert.equal((await request('GET', `/api/shan/rooms/${room}`, first)).status, 200);
+  } finally {
+    // Put the suite back as it was: the environment holds the game open for the other tests.
+    await db.execute("DELETE FROM settings WHERE key = 'shan_online_game_enabled'");
+    if (forced !== undefined) process.env.SHAN_ONLINE_GAME = forced;
+  }
+});

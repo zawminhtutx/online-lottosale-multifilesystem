@@ -29,6 +29,9 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   String bankerMode = 'rotation';
   bool catchEnabled = true, loading = true, saving = false;
   bool gameEnabled = false;
+  bool gameBusy = false;   // a hand is still in play, so the game cannot be shut yet
+  bool gameForcedOn = false; // the server environment forces it on
+
   String? error;
 
   @override
@@ -61,6 +64,8 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         drawPoints = value['draw_points'] is List ? (value['draw_points'] as List).cast<int>().toSet() : {for (var i = 0; i < standAt && i < 8; i++) i};
         catchEnabled = value['catch_enabled'] == true;
         gameEnabled = game['enabled'] == true;
+        gameBusy = game['busy'] == true;
+        gameForcedOn = game['forced_on'] == true;
         masters = accounts;
         roomHourPrice.text = '${asInt(rent['hour_price'])}';
         roomMaxHours.text = '${asInt(rent['max_hours'])}';
@@ -73,14 +78,18 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
     }
   }
 
-  Future<void> _enableGame() async {
+  // One switch for the game itself. Shutting it takes the game routes and the clock away, so the
+  // server refuses while a hand is in play; the message says which it was.
+  Future<void> _setGameMode(bool on) async {
     setState(() => saving = true);
     try {
-      await Api.instance.post('/shan/game-mode/enable', {});
-      if (mounted) setState(() => gameEnabled = true);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Game mode ဖွင့်ပြီးပါပြီ')));
+      await Api.instance.post('/shan/game-mode/${on ? 'enable' : 'disable'}', {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(on ? 'Game mode ဖွင့်ပြီးပါပြီ' : 'Game mode ပိတ်ပြီးပါပြီ')));
+      await _load();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      await _load();
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -187,8 +196,19 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
     body: loading ? const Center(child: CircularProgressIndicator()) : error != null
       ? Center(child: TextButton(onPressed: _load, child: Text('$error — ပြန်စမ်းမည်')))
       : ListView(padding: const EdgeInsets.all(16), children: [
-        FilledButton(onPressed: saving || gameEnabled ? null : _enableGame, child: Text(gameEnabled ? 'Game mode ဖွင့်ထားသည်' : 'Game mode ဖွင့်မည်')),
-        const Text('ဖွင့်ပြီးပါက user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်။'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: gameEnabled,
+          onChanged: saving || (gameEnabled && (gameBusy || gameForcedOn)) ? null : _setGameMode,
+          title: Text(gameEnabled ? 'Game mode ဖွင့်ထားသည်' : 'Game mode ပိတ်ထားသည်', style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(gameEnabled
+            ? (gameForcedOn
+                ? 'Server environment (SHAN_ONLINE_GAME=1) မှ ဖွင့်ထားသဖြင့် ဤနေရာမှ ပိတ်လို့မရပါ'
+                : gameBusy
+                  ? 'ကစားနေသောလက်များ ရှိနေသဖြင့် ယခု ပိတ်လို့မရပါ — ပြီးဆုံးမှ ပြန်စမ်းပါ'
+                  : 'user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်')
+            : 'ကစားခန်းများ ဝင်လို့မရပါ'),
+        ),
         const Text('Bot ကစားပုံနှင့် မတည်ငွေ settings များသည် local test mode တွင်သာ သက်ရောက်သည်။'),
         const Text('Auto တွင် ၅ ပေါက်မှ ရပ်ပြီး ဖမ်းခြင်းဖွင့်ထားသည်။ Manual တွင် ဒိုင်ဆွဲမည့် အပေါက်များကို ရွေးပါ။ ၈၊ ၉ ပေါက်နှင့် blackjack ၁၈၊ ၁၉ တွင် အလိုအလျောက်ရပ်မည်။ A+9 မှာ စည်းမျဉ်းအတိုင်း ဆက်ဆွဲမည်။'),
         const SizedBox(height: 16),
