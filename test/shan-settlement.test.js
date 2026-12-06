@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canCoverMinimumBet, closeBankerTurn, minimumBet, requiredBetReserve, settlePlayerLoss, settlePlayerWin } from '../src/services/shan-settlement.js';
+import { bankerTurnIsOver, canCoverMinimumBet, closeBankerTurn, minimumBet, requiredBetReserve, settlePlayerLoss, settlePlayerWin } from '../src/services/shan-settlement.js';
 import { handMultiplier } from '../src/services/shan-cards.js';
 
 test('win pays only available bankroll and charges fee on actual profit', () => {
@@ -15,6 +15,11 @@ test('bets require enough balance for the maximum possible loss', () => {
   assert.throws(() => requiredBetReserve(1000, 2999, 5000), /Insufficient balance/);
   assert.equal(canCoverMinimumBet(30000, 8999), false);
   assert.equal(canCoverMinimumBet(30000, 9000), true);
+  // That test is for a banker sitting down. One already playing stops only at nought, so the same
+  // 8,999 that cannot open a turn carries on banking hands inside one.
+  assert.equal(bankerTurnIsOver(8999), false);
+  assert.equal(bankerTurnIsOver(1), false);
+  assert.equal(bankerTurnIsOver(0), true);
 });
 
 test('player losses increase the bankroll and release unused reserve', () => {

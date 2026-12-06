@@ -63,7 +63,8 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
-      if (_tableLive) _poll(); // _poll() itself skips while busy, off screen or in the background
+      // Only the table, once a second: see _poll(). It skips while busy, off screen or backgrounded.
+      if (_tableLive) _poll(full: false);
     });
   }
 
@@ -76,7 +77,11 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _poll() async {
+  // What a live hand costs the line. The table changes by the second — cards, stakes, whose turn it
+  // is — so it is read every second. The room's own list (who is seated, their points, how long the
+  // room has left) and the lottery wallet change at a human pace, so they ride the five-second tick
+  // instead: one request a second at a live table rather than four.
+  Future<void> _poll({bool full = true}) async {
     if (!mounted || _busy || _polling || (ModalRoute.of(context)?.isCurrent != true && _roomDialogs == 0) ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
@@ -84,10 +89,15 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     _polling = true;
     final revision = _revision;
     try {
-      final values = await Future.wait([_load(), _loadGame()]);
-      if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
+      final values = await Future.wait([_loadGame(), if (full) _load()]);
+      final game = values[0];
+      final room = values.length > 1 ? values[1] : null;
+      if (full && mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
       if (mounted && !_busy && revision == _revision && ModalRoute.of(context)?.isCurrent == true) {
-        setState(() { _room = Future.value(values[0]); _game = Future.value(values[1]); });
+        setState(() {
+          _game = Future.value(game);
+          if (room != null) _room = Future.value(room);
+        });
       }
     } catch (error) {
       // A room that has run out of time is no longer served to its players: leave rather than sit
@@ -318,10 +328,15 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   }
   Future<dynamic> _loadGame() async {
     final game = await Api.instance.get('/shan/rooms/${widget.roomId}/game') as Map;
-    final wallet = await Api.instance.get('/game-wallet') as Map;
-    game['game_point_balance'] = wallet['balance'];
-    // What cashing points back out keeps, so the room can say so before the player confirms.
-    game['cashout_fee_percent'] = wallet['cashout_fee_percent'] ?? 5;
+    // The table carries the viewer's own purse, and what cashing points back out keeps, so the room
+    // can say so before the player confirms. A server too old to send it is asked for the wallet,
+    // as this screen used to on every poll.
+    if (game['game_point_balance'] == null) {
+      final wallet = await Api.instance.get('/game-wallet') as Map;
+      game['game_point_balance'] = wallet['balance'];
+      game['cashout_fee_percent'] = wallet['cashout_fee_percent'] ?? 5;
+    }
+    game['cashout_fee_percent'] ??= 5;
     final hand = game['hand'] as Map?;
     _tableLive = hand?['status'] == 'betting' || hand?['status'] == 'playing';
     if (hand?['server_now_ms'] is num) _serverOffsetMs = (hand!['server_now_ms'] as num).toInt() - DateTime.now().millisecondsSinceEpoch;
@@ -444,8 +459,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     await _showRoomDialog<void>((ctx) => AlertDialog(
       title: const Text('ကစားပွဲ စည်းကမ်းများ'),
       content: SingleChildScrollView(child: Text(
-        'ဒိုင်တစ်ဦး အများဆုံး ၅ လက် ကစားမည်။ အနိုင်ငွေကို ဒိုင်၏ လက်ရှိမတည်ငွေ လောက်သလောက်သာ လျော်ပါမည်။\n\n'
-        '${localTest || widget.onlinePublic ? 'Bot ဒိုင် အများပွဲတွင် ပထမဆုံးလောင်းပြီး ၃၀ စက္ကန့်အကြာ ဖဲဝေမည်။ တစ်ယောက်တည်းဆို chip ချပြီးနောက် ဖဲဝေမည်။\n\nဖဲဝေပြီး ထိုးသား offline ဖြစ်ကြောင်း သိရှိပါက ၁၅ စက္ကန့်စောင့်မည်။ ပြန်မလာပါက ရပ်ခွင့်ရှိလျှင် ရပ်ပြီး၊ မဖြစ်မနေ ဆွဲရမည့်ဖဲကို ဆွဲမည်။\n\n' : ''}'
+        'ဒိုင်တစ်ဦး အများဆုံး ၅ လက် ကစားမည်။ ၅ လက် မပြည့်ခင် ဒိုင်၏ မတည်ကျန် ၀ ဖြစ်သွားပါက ဒိုင်အလှည့် ပြောင်းမည်။ '
+        'အနိုင်ငွေကို ဒိုင်၏ လက်ရှိမတည်ငွေ လောက်သလောက်သာ လျော်ပါမည်။\n\n'
+        '${localTest || widget.onlinePublic ? 'ထိုးသား အားလုံး လောင်းကြေး ထည့်ပြီး ၂ စက္ကန့်အကြာ ဖဲဝေမည်။ မထည့်သူ ရှိပါက လောင်းချိန် ကုန်သည်အထိ စောင့်ပြီး ချန်လွတ်မည်။ ဖဲသိမ်းပြီး ၂ စက္ကန့်အကြာ နောက်လက် စမည်။\n\nဖဲဝေပြီး ထိုးသား offline ဖြစ်ကြောင်း သိရှိပါက ၁၅ စက္ကန့်စောင့်မည်။ ပြန်မလာပါက ရပ်ခွင့်ရှိလျှင် ရပ်ပြီး၊ မဖြစ်မနေ ဆွဲရမည့်ဖဲကို ဆွဲမည်။\n\n' : ''}'
         'Player အနိုင်ငွေ၏ ${rates['player_win_fee_percent']}% နှင့် ဒိုင်အလှည့်ပြီး အမြတ်၏ ${rates['banker_profit_fee_percent']}% ကောက်မည်။'
         '${localTest || widget.onlinePublic ? '\n\nလူဒိုင် offline ဖြစ်ကြောင်း သိပြီး ၁၅ စက္ကန့်အတွင်း ပြန်မလာပါက လက်ရှိပွဲကို အလိုအလျောက် ရှင်းပြီး ဒိုင်အလှည့် အဆုံးသတ်မည်။ ကျန်မတည်ငွေကို သတ်မှတ်ထားသော အမြတ်ခ နုတ်ပြီး ပြန်ပေးမည်။' : ''}',
       )),
@@ -700,6 +716,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
               subtitle: Text('လက် ${hand?['number'] ?? '-'}  •  ပြီးသောလက် ${turn['hands_played']} / ၅'
                 '${turn['banker_is_bot'] != true && shanPlayerPoints(members, turn['banker_user_id']) != null ? '  •  ${shanPointLabel(shanPlayerPoints(members, turn['banker_user_id'])!)} point' : ''}')),
             if (turn['player_win_target'] != null) ListTile(dense: true, title: Text('Bot နိုင်နှုန်းရည်မှန်းချက်: player ${turn['player_win_target']}%'), subtitle: const Text('Bot ၏ ဆွဲ/ရပ်ပုံကို ချိန်ညှိထားသည်။ အမှန်တကယ်နိုင်နှုန်း အာမမခံပါ။')),
+            if (turn['remaining_bankroll'] is num)
+              ListTile(dense: true, title: Text('ဒိုင် မတည်ကျန်: ${shanPointLabel(turn['remaining_bankroll'] as num)} point'),
+                subtitle: const Text('ဒိုင်၏ လက်ကျန် မတည်ငွေ — အနည်းဆုံးလောင်းကြေး မလောက်တော့ပါက ဒိုင်အလှည့် ပြီးဆုံးမည်')),
             if (turn['initial_bankroll'] != null) ListTile(dense: true, title: Text('စတင်မတည်ငွေ: ${turn['initial_bankroll']} point')),
             if (turn['minimum_bet'] != null) ListTile(dense: true, title: Text('အနည်းဆုံး: ${turn['minimum_bet']} point'), subtitle: const Text('လောင်းကြေး၏ ၃ ဆကို ယာယီထိန်းထားမည်')),
             if (hand?['wait_for_next_hand'] == true) const ListTile(dense: true, title: Text('လက်ရှိလက်ပြီးမှ စတင်ကစားနိုင်ပါမည်')),

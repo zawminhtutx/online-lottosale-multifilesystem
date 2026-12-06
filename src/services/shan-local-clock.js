@@ -5,7 +5,7 @@ import { openNextHand } from './shan-hands.js';
 import { advanceBotIfReady } from './shan-bot-turn.js';
 import { startNextLocalBot } from './shan-local-rotation.js';
 import { finishTestBotBanker } from './shan-banker.js';
-import { canCoverMinimumBet } from './shan-settlement.js';
+import { bankerTurnIsOver } from './shan-settlement.js';
 import { onlineShanEnabled, startOnlinePublicBotIfNeeded } from './shan-online-public.js';
 import { addLocalPublicBotBet } from './shan-local-bot-player.js';
 import { nextBanker } from './shan-rotation.js';
@@ -24,27 +24,51 @@ function sqliteTime(value) {
   return parsed;
 }
 
-// When the clock next acts on a hand that is taking bets, or null when this is not a public bot
-// betting hand at all. Once a stake is in, the deal follows it; with nothing staked the hand's own
-// opening time runs the betting window the admin set, so an untouched table does not wait for ever
-// (shan-idle-bettors.js then shows a lone player the door).
-export async function localBotBettingDeadline(tx, handId, startedAt = localClockStartedAt, roomSettingKey = 'shan_local_public_room') {
-  const row = await one(tx, `SELECT h.created_at AS opened_at, MIN(b.created_at) AS first_bet,
-    (SELECT COUNT(*) FROM shan_room_members m WHERE m.room_id = t.room_id) AS member_count FROM shan_hands h
+// Two seconds after the last chip lands, so the table sees it go down and then the cards come out.
+// Nobody waits out the rest of the betting window once there is nothing left to wait for.
+const DEAL_AFTER_ALL_BETS_MS = 2000;
+
+// When the clock deals a hand that is taking bets, or null when the hand is not one it watches.
+//
+// Two things end the betting, whichever comes first:
+//  - every seat that can stake has staked → two seconds later the cards come out, however long the
+//    admin's window still had to run;
+//  - the window itself runs out → the seats that staked are dealt to and the rest sit the hand out
+//    (shan-idle-bettors.js then shows a lone player who staked nothing the door).
+//
+// A seat that cannot stake is not waited for: the banker's own, one whose player is away
+// (shan_absent_seat, shan-disconnected-seats.js), and one told to wait for the next hand.
+async function bettingDeadline(tx, handId, startedAt, { roomSettingKey, botBankerOnly }) {
+  const row = await one(tx, `SELECT h.created_at AS opened_at, MIN(b.created_at) AS first_bet, MAX(b.created_at) AS last_bet,
+    COUNT(b.id) AS staked,
+    (SELECT COUNT(*) FROM shan_room_members m WHERE m.room_id = t.room_id
+      AND m.user_id <> COALESCE(t.banker_user_id, 0)
+      AND (m.wait_for_hand_id IS NULL OR m.wait_for_hand_id <> h.id)
+      AND NOT EXISTS (SELECT 1 FROM settings s
+        WHERE s.key = 'shan_absent_seat:' || CAST(t.room_id AS TEXT) || ':' || CAST(m.user_id AS TEXT))
+      AND NOT EXISTS (SELECT 1 FROM shan_bets own WHERE own.hand_id = h.id AND own.user_id = m.user_id
+        AND own.status = 'held')) AS waiting
+    FROM shan_hands h
     JOIN shan_banker_turns t ON t.id = h.turn_id
     LEFT JOIN shan_bets b ON b.hand_id = h.id AND b.status = 'held'
-    WHERE h.id = ? AND h.status = 'betting' AND t.status = 'active' AND t.banker_is_bot = 1
-      AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`, [handId, roomSettingKey, roomSettingKey]);
+    WHERE h.id = ? AND h.status = 'betting' AND t.status = 'active'
+      AND (? = 0 OR (t.banker_is_bot = 1 AND t.banker_taken_over = 0))
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`,
+    [handId, botBankerOnly ? 1 : 0, roomSettingKey, roomSettingKey]);
   // An aggregate with no GROUP BY answers with one all-null row when nothing matched, so the hand's
   // own opening time — never null on a real row — is what says whether this is such a hand at all.
   if (!row?.opened_at) return null;
+  // Something staked, and no seat still being waited on: the cards come out two seconds later.
+  if (Number(row.staked) > 0 && Number(row.waiting) === 0) {
+    return Math.max(sqliteTime(row.last_bet), startedAt) + DEAL_AFTER_ALL_BETS_MS;
+  }
   const bettingMs = (await bettingSeconds(tx)) * 1000;
-  // A single player in the online public room is dealt to quickly once the stake is in.
-  const delay = roomSettingKey === null && Number(row.member_count) === 1 ? 3000 : bettingMs;
-  return row.first_bet
-    ? Math.max(sqliteTime(row.first_bet), startedAt) + delay
-    : Math.max(sqliteTime(row.opened_at), startedAt) + bettingMs;
+  return Math.max(sqliteTime(row.first_bet ?? row.opened_at), startedAt) + bettingMs;
 }
+
+// The bot banker's own hands, and the countdown the table shows (routes/shan-game-view.js).
+export const localBotBettingDeadline = (tx, handId, startedAt = localClockStartedAt, roomSettingKey = 'shan_local_public_room') =>
+  bettingDeadline(tx, handId, startedAt, { roomSettingKey, botBankerOnly: true });
 
 // One caller-owned transaction per hand makes polling and retries safe.
 export async function reconcileLocalBotClock(now = Date.now(), startedAt = localClockStartedAt, roomSettingKey = 'shan_local_public_room') {
@@ -119,8 +143,10 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
     [roomSettingKey, roomSettingKey]);
   for (const candidate of humanBanker) {
     if (candidate.status === 'betting') {
-      const deadline = Math.max(sqliteTime(candidate.created_at), startedAt) + (await bettingSeconds(db)) * 1000;
-      if (now < deadline) continue;
+      // The same rule as the bot's: all stakes in, two seconds, deal. A banker at their phone deals
+      // before that themselves; one who is not does not hold the table up (and keeps their seat).
+      const deadline = await bettingDeadline(db, candidate.id, startedAt, { roomSettingKey, botBankerOnly: false });
+      if (deadline === null || now < deadline) continue;
       await withTransaction(async (tx) => {
         const hand = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
           WHERE h.id = ? AND h.status = 'betting' AND t.status = 'active' AND t.banker_taken_over = 0
@@ -163,7 +189,7 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
       await startNextLocalBot(tx, hand.room_id);
     } else if (hand.status === 'settled' && hand.settled_at &&
         now >= Math.max(sqliteTime(hand.settled_at), startedAt) + (await nextHandSeconds(tx)) * 1000) {
-      if (!canCoverMinimumBet(hand.initial_bankroll, hand.remaining_bankroll, await turnMinimumBetPercent(tx, hand.turn_id))) {
+      if (bankerTurnIsOver(hand.remaining_bankroll)) {
         await finishTestBotBanker(tx, hand.turn_id);
         await startNextLocalBot(tx, hand.room_id);
       } else {

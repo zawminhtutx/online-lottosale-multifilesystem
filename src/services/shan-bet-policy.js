@@ -41,5 +41,6 @@ const secondsSetting = async (tx, key, fallback, min, max) => {
 // the move to the house — the table is never held up by one chair (shan-local-clock.js).
 export const playerTurnSeconds = (tx) => secondsSetting(tx, 'shan_turn_seconds', 30, 5, 120);
 
-// The pause between one hand settling and the next being dealt, so the table can read the result.
-export const nextHandSeconds = (tx) => secondsSetting(tx, 'shan_next_hand_seconds', 25, 5, 120);
+// The pause between one hand settling and the next opening: long enough to read the result, short
+// enough that the table keeps moving. Two seconds, unless the admin says otherwise.
+export const nextHandSeconds = (tx) => secondsSetting(tx, 'shan_next_hand_seconds', 2, 1, 120);

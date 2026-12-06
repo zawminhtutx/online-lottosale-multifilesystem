@@ -11,9 +11,22 @@ export function minimumBet(initialBankroll, percent = 10) {
   return Number((BigInt(initialBankroll) * BigInt(percent) + 99n) / 100n);
 }
 
+// Whether a bankroll is big enough to open a turn with: the minimum bet, three times over, which is
+// the most one hand can take off the banker. This is asked of a banker sitting down, never of one
+// already playing — see bankerTurnIsOver.
 export function canCoverMinimumBet(initialBankroll, bankroll, percent = 10) {
   if (!Number.isSafeInteger(bankroll) || bankroll < 0) throw new RangeError('Invalid bankroll');
   return BigInt(bankroll) >= BigInt(minimumBet(initialBankroll, percent)) * 3n;
+}
+
+// A banker plays on until the money is gone: the turn ends when the bankroll reaches nought, bot and
+// player banker alike. Not when it falls below the minimum bet — a banker with something left still
+// banks the next hand, and a win larger than what is left is paid out of what is there
+// (settlePlayerWin caps the profit at the bankroll). The five hands of a game end a turn too,
+// whatever is left in it.
+export function bankerTurnIsOver(bankroll) {
+  if (!Number.isSafeInteger(bankroll) || bankroll < 0) throw new RangeError('Invalid bankroll');
+  return bankroll === 0;
 }
 
 // Reserve the whole maximum loss before accepting the bet, not just the stake.

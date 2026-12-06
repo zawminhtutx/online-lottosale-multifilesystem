@@ -6,9 +6,9 @@ import { compareHands, handMultiplier } from './shan-cards.js';
 import { settleHeldBet } from './shan-payouts.js';
 import { blackjackValue } from './shan-blackjack.js';
 import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
-import { canCoverMinimumBet } from './shan-settlement.js';
+import { bankerTurnIsOver } from './shan-settlement.js';
 import { advancePlayerTurn, requirePlayerTurn } from './shan-player-turn.js';
-import { playerTurnSeconds, turnMinimumBetPercent } from './shan-bet-policy.js';
+import { playerTurnSeconds } from './shan-bet-policy.js';
 
 // Private state must never be returned to clients; each client may only receive
 // their own cards. Call both functions inside a write transaction.
@@ -153,7 +153,7 @@ export async function finishHand(tx, handId) {
   await tx.execute({ sql: 'UPDATE shan_banker_turns SET hands_played = hands_played + 1 WHERE id = ?', args: [hand.turn_id] });
   const turn = await one(tx, 'SELECT banker_is_bot, banker_taken_over, hands_played, initial_bankroll, remaining_bankroll FROM shan_banker_turns WHERE id = ?', [hand.turn_id]);
   let turnFinished = false;
-  if (turn.banker_taken_over || turn.hands_played >= 5 || !canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, hand.turn_id))) {
+  if (turn.banker_taken_over || turn.hands_played >= 5 || bankerTurnIsOver(turn.remaining_bankroll)) {
     if (turn.banker_taken_over) await finishDisconnectedBanker(tx, hand.turn_id);
     else if (turn.banker_is_bot) await finishTestBotBanker(tx, hand.turn_id);
     else await finishHumanBanker(tx, hand.turn_id);

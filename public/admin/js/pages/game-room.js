@@ -54,7 +54,7 @@ export default async function gameRoom(main) {
   const cashoutFee = number(rent.cashout_fee_percent, 0, 100);
   const betSeconds = number(rent.bet_seconds, 5, 180);
   const turnSeconds = number(rent.turn_seconds, 5, 120);
-  const nextHandSeconds = number(rent.next_hand_seconds, 5, 120);
+  const nextHandSeconds = number(rent.next_hand_seconds, 1, 120);
   const rentPreview = h('p', { class: 'muted' });
   const paintRent = () => {
     const price = Number(hourPrice.value);
@@ -83,11 +83,13 @@ export default async function gameRoom(main) {
     field('၁ နာရီ ဖွင့်ခ (point)', hourPrice),
     field('အများဆုံး ဝယ်နိုင်သော နာရီ', maxHours),
     field('လောင်းကြေး ထည့်ရမယ့် အချိန် (စက္ကန့်)', betSeconds),
-    h('p', { class: 'muted' }, 'ဒီအချိန်အတွင်း လောင်းကြေး မထည့်သူ့ကို အဲဒီလက် ချန်လွတ်မည်။ ကစားသမား တစ်ယောက်ထဲ ရှိပြီး မလောင်းဘဲ နေပါက ပွဲကို ရပ်ပြီး အဲဒီသူ့ကို ' +
+    h('p', { class: 'muted' }, 'ဤအချိန်သည် အများဆုံး စောင့်ချိန် — ထိုးသားအားလုံး လောင်းကြေး ထည့်ပြီးပါက ၂ စက္ကန့်အတွင်း ဖဲဝေမည်။ ' +
+      'ဤအချိန်အတွင်း မထည့်သူ့ကို အဲဒီလက် ချန်လွတ်မည်။ ကစားသမား တစ်ယောက်ထဲ ရှိပြီး မလောင်းဘဲ နေပါက ပွဲကို ရပ်ပြီး အဲဒီသူ့ကို ' +
       'room ထဲက ထုတ်မည် — ပြန်ဝင်မှ ပြန်ကစားနိုင်မည်။'),
     field('အလှည့် တစ်ခု အချိန် (စက္ကန့်)', turnSeconds),
     h('p', { class: 'muted' }, 'ကစားသမား ဖဲဆွဲ/ရပ်၊ ဒိုင်အလှည့်၊ နှင့် ဒိုင်လုပ်မည့်သူ ထိုင်ရမယ့် အချိန်။ ကုန်လွန်ပါက ဒိုင်ဖဲကို bot အဆုံးတိုင် ကစားပေးမည်။'),
     field('လက်နှစ်လက်အကြား အချိန် (စက္ကန့်)', nextHandSeconds),
+    h('p', { class: 'muted' }, 'ဖဲသိမ်းပြီး ဤအချိန် အကြာမှာ နောက်လက် အလိုအလျောက် စမည် (၁–၁၂၀ စက္ကန့်၊ ပုံမှန် ၂)။'),
     field('ပွိုင့် → ငွေ ပြန်လဲခ (%)', cashoutFee),
     rentPreview,
     h('p', { class: 'muted' }, 'ပွိုင့် ၁ = ၁၀၀ ကျပ်။ ပြန်လဲသည့်အခါ အထက်ပါ % ကို ဖြတ်တောက်မည်ဖြစ်ကြောင်း player ကို ကစားခန်းတွင် ပြပြီးမှ အတည်ပြုခိုင်းသည်။'),

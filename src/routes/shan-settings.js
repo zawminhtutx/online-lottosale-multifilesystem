@@ -107,7 +107,7 @@ const roomSettingsSchema = z.object({
   // banker's seat is held for them. Running out hands the move to the house.
   turn_seconds: z.number().int().min(5).max(120).optional(),
   // The pause between a hand settling and the next being dealt.
-  next_hand_seconds: z.number().int().min(5).max(120).optional(),
+  next_hand_seconds: z.number().int().min(1).max(120).optional(),
 }).strict();
 
 router.get('/room-settings', requireRole('admin'), async (_req, res) => {

@@ -425,7 +425,9 @@ test('hand settlement collects losses first and pays highest winning hand first'
   assert.deepEqual(view.body.hand.own_cards, state.players[0].cards);
   assert.equal(JSON.stringify(view.body).includes('"deck"'), false);
   assert.equal(JSON.stringify(view.body).includes('"banker":'), false);
-  assert.equal(JSON.stringify(view.body).includes('"remaining_bankroll"'), false);
+  // The bankroll the banker has left is not a secret — the table is shown it beside their name —
+  // while the deck and the hands still in play stay on the server.
+  assert.equal(view.body.turn.remaining_bankroll, 500);
   assert.equal(JSON.stringify(view.body).includes('"rank":"K"'), false);
   assert.equal(JSON.stringify(view.body).includes('"rank":"9"'), false);
   const result = await withTransaction((tx) => finishHand(tx, hand));
@@ -653,6 +655,34 @@ test('fifth settled hand automatically closes the banker turn and chooses the ne
   assert.equal((await db.execute({ sql: 'SELECT status FROM shan_banker_turns WHERE id = ?', args: [turn.id] })).rows[0].status, 'finished');
   assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [ids[0]] })).rows[0].balance), 4500);
   assert.deepEqual(await nextBanker(db, room), { is_bot: false, user_id: ids[1] });
+});
+
+// A banker plays on until the money is gone, player banker and bot alike: a bankroll too small for
+// the minimum bet is still a bankroll, and only nought ends the turn. The five hands of a game end
+// it too, whatever is left (the test above).
+test('a banker plays on with a bankroll below the minimum bet and rotates at nought', async () => {
+  const ids = (await db.execute("SELECT id FROM users WHERE username IN ('first', 'second') ORDER BY id")).rows.map((row) => Number(row.id));
+  const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [ids[0]] })).rows[0].id);
+  for (const id of ids) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, id] });
+  const turn = Number((await db.execute({ sql: `INSERT INTO shan_banker_turns(room_id, banker_user_id, banker_is_bot, initial_bankroll, remaining_bankroll, hands_played, status)
+    VALUES (?, ?, 0, 5000, 5000, 1, 'active') RETURNING id`, args: [room, ids[0]] })).rows[0].id);
+
+  // 1 point left out of 5,000, with a minimum bet of 500: the next hand is still banked.
+  await db.execute({ sql: 'UPDATE shan_banker_turns SET remaining_bankroll = 1 WHERE id = ?', args: [turn] });
+  const hand = await withTransaction((tx) => openNextHand(tx, turn));
+  assert.equal(hand.status, 'betting');
+  // The turn cannot be closed while that point is there, either.
+  await assert.rejects(withTransaction((tx) => finishHumanBanker(tx, turn)), /not complete/);
+
+  // Nought ends it, and the seat goes round.
+  await db.execute({ sql: `UPDATE shan_hands SET status = 'settled', settled_at = datetime('now') WHERE id = ?`, args: [hand.id] });
+  await db.execute({ sql: 'UPDATE shan_banker_turns SET remaining_bankroll = 0 WHERE id = ?', args: [turn] });
+  await assert.rejects(withTransaction((tx) => openNextHand(tx, turn)), /Banker turn is complete/);
+  assert.equal((await withTransaction((tx) => finishHumanBanker(tx, turn))).bankerReturn, 0);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_banker_turns WHERE id = ?', args: [turn] })).rows[0].status, 'finished');
+  assert.deepEqual(await nextBanker(db, room), { is_bot: false, user_id: ids[1] });
+  await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [room] });
+  await db.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [room] });
 });
 
 test('local rotation starts the bot once when its turn arrives', async () => {

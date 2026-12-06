@@ -66,6 +66,15 @@ class ShanTable extends StatelessWidget {
                   child: Text('လက် ${hand?['number'] ?? (turn['hands_played'] as num? ?? 0).toInt()} / ၅',
                     style: const TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold)),
                 ),
+                // What the banker has left to pay with — the bot's bankroll or the player's, the
+                // same figure the turn ends on when it can no longer cover the minimum bet.
+                if (turn?['remaining_bankroll'] is num) Container(
+                  margin: const EdgeInsets.only(left: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: const Color(0xcc0d2420), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x66bfe6c9))),
+                  child: Text('မတည်ကျန် ${shanPointLabel(turn!['remaining_bankroll'] as num)}',
+                    style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 11, fontWeight: FontWeight.bold)),
+                ),
                 if (turn?['player_win_fee_percent'] != null) Text('  •  အနိုင် ${turn!['player_win_fee_percent']}%  ဒိုင်အမြတ် ${turn['banker_profit_fee_percent']}%', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                 if (turn?['player_win_target'] != null) Text('  •  ရည်မှန်း ${turn!['player_win_target']}% (အာမမခံ)', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                 // The betting window the admin set: it counts down to the deal, and for a seat that

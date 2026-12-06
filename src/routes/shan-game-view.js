@@ -14,7 +14,7 @@ import { shanTurnFees } from '../services/shan-fees.js';
 import { localBotBettingDeadline } from '../services/shan-local-clock.js';
 import { config } from '../config.js';
 import { onlineShanEnabled } from '../services/shan-online-public.js';
-import { shanPointsGameReady } from '../services/game-points.js';
+import { cashoutFeePercent, gamePointBalance, shanPointsGameReady } from '../services/game-points.js';
 import { turnMinimumBetPercent } from '../services/shan-bet-policy.js';
 import { minimumBet } from '../services/shan-settlement.js';
 
@@ -39,6 +39,11 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
   const member = await one(db, `SELECT r.id, m.wait_for_hand_id FROM shan_rooms r JOIN shan_room_members m ON m.room_id = r.id
     WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
   if (!member) throw notFound('Room not found');
+  // The viewer's own purse rides along with the table. A phone at a live hand reads this view every
+  // second: asking the wallet separately doubled that for a number the table itself can carry, and
+  // left the two a round trip out of step with each other.
+  const [gamePoints, cashoutFee] = await Promise.all([gamePointBalance(db, req.user.id), cashoutFeePercent(db)]);
+  const purse = { game_point_balance: gamePoints, cashout_fee_percent: cashoutFee };
   const lastResult = resultOf(await one(db, `SELECT b.hand_id, b.stake, b.status, b.outcome, b.multiplier, b.payout, b.fee,
       b.settled_banker_cards, b.settled_player_cards FROM shan_bets b JOIN shan_hands h ON h.id = b.hand_id
       JOIN shan_banker_turns t ON t.id = h.turn_id WHERE t.room_id = ? AND b.user_id = ? AND b.status = 'settled'
@@ -57,11 +62,14 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
       (event.single_opponent === true && (event.user_id === req.user.id || row.banker_user_id === req.user.id)))
       ? { player_cards: event.player_cards ?? [] } : {}),
   })));
-  const turn = await one(db, `SELECT id, banker_user_id, banker_is_bot, banker_taken_over, initial_bankroll, hands_played FROM shan_banker_turns
+  const turn = await one(db, `SELECT id, banker_user_id, banker_is_bot, banker_taken_over, initial_bankroll, remaining_bankroll, hands_played FROM shan_banker_turns
     WHERE room_id = ? AND status = 'active'`, [roomId]);
-  if (!turn) return res.json({ turn: null, hand: null, next_banker: await nextBanker(db, roomId), last_result: lastResult, catch_events: catchEvents });
+  if (!turn) return res.json({ ...purse, turn: null, hand: null, next_banker: await nextBanker(db, roomId), last_result: lastResult, catch_events: catchEvents });
   const hand = await one(db, `SELECT id, hand_number, status, private_state FROM shan_hands WHERE turn_id = ? ORDER BY hand_number DESC LIMIT 1`, [turn.id]);
+  // What the banker has left to pay with, bot or player alike: the table is entitled to know what
+  // it is playing against, and the turn ends when this can no longer cover the minimum bet.
   const publicTurn = { id: turn.id, banker_user_id: turn.banker_user_id, banker_is_bot: Boolean(turn.banker_is_bot || turn.banker_taken_over), hands_played: turn.hands_played,
+    remaining_bankroll: turn.remaining_bankroll,
     minimum_bet: minimumBet(turn.initial_bankroll, await turnMinimumBetPercent(db, turn.id)), ...await shanTurnFees(db, turn.id) };
   if (publicTurn.banker_is_bot) {
     const setting = await one(db, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
@@ -70,7 +78,7 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
   }
   // The starting bankroll is shown only during the first hand's betting phase.
   if (!hand || (hand.hand_number === 1 && hand.status === 'betting')) publicTurn.initial_bankroll = turn.initial_bankroll;
-  if (!hand) return res.json({ turn: publicTurn, hand: null, last_result: lastResult, catch_events: catchEvents });
+  if (!hand) return res.json({ ...purse, turn: publicTurn, hand: null, last_result: lastResult, catch_events: catchEvents });
   const bets = await all(db, `SELECT user_id, stake, status FROM shan_bets WHERE hand_id = ? ORDER BY id`, [hand.id]);
   const myBet = resultOf(await one(db, `SELECT stake, status, outcome, multiplier, payout, fee, settled_banker_cards, settled_player_cards
     FROM shan_bets WHERE hand_id = ? AND user_id = ?`, [hand.id, req.user.id]));
@@ -88,6 +96,7 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
   const autoDealAt = localClock ? await localBotBettingDeadline(db, hand.id)
     : await onlineShanEnabled(db) ? await localBotBettingDeadline(db, hand.id, undefined, null) : null;
   res.json({
+    ...purse,
     turn: publicTurn, last_result: lastResult, catch_events: catchEvents,
     hand: { id: hand.id, number: hand.hand_number, status: hand.status, players, bets, my_bet: myBet ?? null,
       wait_for_next_hand: member.wait_for_hand_id === hand.id,

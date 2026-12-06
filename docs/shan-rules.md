@@ -52,9 +52,16 @@ the profit (ရှမ်းကိုးမီး Settings → အကောက်
 
 ## A game is five hands
 
-A banker's turn runs for five hands, or ends earlier if the bankroll can no longer cover the minimum
-bet. The table shows the count — **လက် 1 / ၅ … လက် 5 / ၅** — and when the fifth hand settles the turn
-is closed there and then.
+A banker's turn ends on one of two things, whichever comes first:
+
+- **Five hands.** The table shows the count — **လက် 1 / ၅ … လက် 5 / ၅** — and when the fifth hand
+  settles the turn is closed there and then, however much is left in the bankroll.
+- **The bankroll reaching nought.** A banker plays on while there is anything left at all, player
+  banker and bot alike: a bankroll too small for the minimum bet is still a bankroll, and the next
+  hand is banked with it. A win worth more than what is left is paid out of what is there — the
+  bankroll never goes below nought — so the last hand of a broke banker can pay less than the full
+  odds. The stake a player must put up does not change with it: the minimum is a tenth of the
+  bankroll the turn **opened** with.
 
 The next game starts on the clock's next pass (it runs every second), with whoever is in the room at
 that moment: a player who joined while the last hand was running sat that hand out and plays from
@@ -110,18 +117,56 @@ were bought at, 100 Ks a point, less the cash-out fee the admin sets (**5%** by 
 is shown the fee and the exact amount they will receive before they confirm, and the reply repeats
 both. Each cash-out carries a request id, so a retry pays once.
 
+## What the phone reads, and how often
+
+The table and the cards are drawn by the app itself — a gradient, a border and the suit on a white
+rectangle — so nothing but JSON ever crosses the line, and a card costs no request at all. What the
+line carries is the table's state, and the room asks for it on two clocks:
+
+- **Every second, while a hand is being bet on or played**: the table view alone
+  (`GET /api/shan/rooms/:id/game`), which also carries the viewer's own points and the cash-out fee.
+- **Every five seconds**: the room itself (who is seated, their points, how long the room has left)
+  and the signed-in account, which change at a human pace.
+
+That is one request a second at a live table. It was four: the table, the room, the game point
+wallet and the account, all on the one-second tick.
+
+While a request is out longer than about a second, or the line has dropped altogether, the app says
+so over whatever screen is open (**Internet မရှိပါ — ပြန်ချိတ်နေသည်…**) with a loading circle, and
+goes back to normal by itself the moment an answer arrives. The screen keeps its last good view
+throughout: a dropped line must never look like a frozen game.
+
+## What the banker has left
+
+The table is shown **မတည်ကျန်** — the bankroll the banker has left to pay with — beside their name,
+for the house bot and a player banker alike (`turn.remaining_bankroll`). It starts at the bankroll
+the turn opened with, moves with every settled hand, and is what the turn ends on: at nought the
+banker is done and the seat goes round, five hands or not. The deck and the hands still in play
+remain the server's own.
+
 ## The betting window
 
-A hand takes bets for as long as the admin set (Game Room → **လောင်းကြေး ထည့်ရမယ့် အချိန်**, 5–180
-seconds, 30 by default — `shan_bet_seconds`). The table shows when it ends, and the clock acts on it:
+**Every seat in, and the cards come out two seconds later.** Nobody waits out a window there is
+nothing left to wait for: once each seat that can stake has staked, the hand is dealt two seconds
+after the last chip lands, however much of the window was still to run. The seats not waited for are
+the banker's own, one whose player is away, and one told to wait for the next hand.
+
+The window the admin sets (Game Room → **လောင်းကြေး ထည့်ရမယ့် အချိန်**, 5–180 seconds, 30 by default
+— `shan_bet_seconds`) is therefore the **longest** a hand waits, for the seats that have not staked.
+The table shows when it ends, and the clock acts on it:
 
 - A seat that has staked nothing by then **sits the hand out**: the deal only seats held bets, so the
   hand plays on with whoever staked. That seat keeps its place and can bet on the next hand.
 - A lone player who stakes nothing has no hand to be dealt at all, so the **game stops there**: the
   bot's turn is closed, its empty hand settled away, and the seat emptied. A private room is closed
   with it; the public room stays open. Coming back into the room is what earns another game.
-- Once a stake is in, the deal follows it rather than the hand's own clock (a single player in the
-  public room is dealt to in three seconds), so a late bet is never cut short.
+
+Both bankers deal on the same rule: the bot deals the hand, and a human banker who has not dealt by
+then has it dealt for them (they keep the seat — only sitting on their hands once the cards are out
+hands the chair to the house).
+
+**Between hands**: the cards are collected and the next hand opens **two seconds** later
+(Game Room → **လက်နှစ်လက်အကြား အချိန်**, 1–120 seconds, 2 by default — `shan_next_hand_seconds`).
 
 ## A table of six, and who waits for whom
 

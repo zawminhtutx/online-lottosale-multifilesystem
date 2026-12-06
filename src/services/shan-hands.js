@@ -1,7 +1,6 @@
 import { one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
-import { canCoverMinimumBet } from './shan-settlement.js';
-import { turnMinimumBetPercent } from './shan-bet-policy.js';
+import { bankerTurnIsOver } from './shan-settlement.js';
 
 // Internal only. Caller owns the write transaction and authorizes the banker.
 export async function openNextHand(tx, turnId) {
@@ -10,7 +9,7 @@ export async function openNextHand(tx, turnId) {
     JOIN shan_rooms r ON r.id = t.room_id WHERE t.id = ? AND t.status = 'active' AND r.status = 'open'
       AND (r.expires_at IS NULL OR r.expires_at > datetime('now'))`, [turnId]);
   if (!turn) throw notFound('Active banker turn not found');
-  if (turn.hands_played >= 5 || !canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is complete');
+  if (turn.hands_played >= 5 || bankerTurnIsOver(turn.remaining_bankroll)) throw badRequest('Banker turn is complete');
   if (await one(tx, `SELECT id FROM shan_hands WHERE turn_id = ? AND status <> 'settled'`, [turnId])) throw badRequest('Previous hand is not settled');
   const hand = await one(tx, `INSERT INTO shan_hands(turn_id, hand_number, status, private_state)
     VALUES (?, ?, 'betting', '{}') RETURNING id, turn_id, hand_number, status`, [turnId, turn.hands_played + 1]);

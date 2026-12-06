@@ -118,8 +118,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     final seconds = int.tryParse(betSeconds.text.trim());
     final turn = int.tryParse(turnSeconds.text.trim());
     final nextHand = int.tryParse(nextHandSeconds.text.trim());
-    if (turn == null || turn < 5 || turn > 120 || nextHand == null || nextHand < 5 || nextHand > 120) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အလှည့်အချိန် နှင့် လက်အကြားအချိန်ကို ၅ မှ ၁၂၀ အတွင်း ထည့်ပါ')));
+    if (turn == null || turn < 5 || turn > 120) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အလှည့် တစ်ခု အချိန်ကို ၅ မှ ၁၂၀ စက္ကန့် အတွင်း ထည့်ပါ')));
+      return;
+    }
+    if (nextHand == null || nextHand < 1 || nextHand > 120) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('လက်နှစ်လက်အကြား အချိန်ကို ၁ မှ ၁၂၀ စက္ကန့် အတွင်း ထည့်ပါ')));
       return;
     }
     if (seconds == null || seconds < 5 || seconds > 180) {
@@ -169,10 +173,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
           TextField(controller: roomHourPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '၁ နာရီ ဖွင့်ခ (point)')),
           TextField(controller: roomMaxHours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'အများဆုံး ဝယ်နိုင်သော နာရီ (၁–၂၄)')),
           TextField(controller: betSeconds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'လောင်းကြေး ထည့်ရမယ့် အချိန် (စက္ကန့်)')),
-          const Text('ဒီအချိန်အတွင်း လောင်းကြေး မထည့်သူ့ကို အဲဒီလက် ချန်လွတ်မည်။ ကစားသမား တစ်ယောက်ထဲ ရှိပြီး မလောင်းဘဲ နေပါက ပွဲကို ရပ်ပြီး room ထဲက ထုတ်မည် — ပြန်ဝင်မှ ပြန်ကစားနိုင်မည်။'),
+          const Text('ဤအချိန်သည် အများဆုံး စောင့်ချိန်ဖြစ်သည် — ထိုးသားအားလုံး လောင်းကြေး ထည့်ပြီးပါက ၂ စက္ကန့်အတွင်း ဖဲဝေမည်။ ဤအချိန်အတွင်း မထည့်သူ့ကို အဲဒီလက် ချန်လွတ်မည်။ ကစားသမား တစ်ယောက်ထဲ ရှိပြီး မလောင်းဘဲ နေပါက ပွဲကို ရပ်ပြီး room ထဲက ထုတ်မည် — ပြန်ဝင်မှ ပြန်ကစားနိုင်မည်။'),
           TextField(controller: turnSeconds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'အလှည့် တစ်ခု အချိန် (စက္ကန့်)')),
           const Text('ကစားသမား ဖဲဆွဲ/ရပ်၊ ဒိုင်အလှည့်၊ နှင့် ဒိုင်လုပ်မည့်သူ ထိုင်ရမယ့် အချိန်။ ကုန်လွန်ပါက ဒိုင်ဖဲကို bot အဆုံးတိုင် ကစားပေးမည်။'),
-          TextField(controller: nextHandSeconds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'လက်နှစ်လက်အကြား အချိန် (စက္ကန့်)')),
+          TextField(controller: nextHandSeconds, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'လက်နှစ်လက်အကြား အချိန် (စက္ကန့်၊ ၁–၁၂၀)')),
+          const Text('ဖဲသိမ်းပြီး ဤအချိန် အကြာမှာ နောက်လက် အလိုအလျောက် စမည်။ ၂ စက္ကန့် ဖြစ်သည်။'),
           TextField(controller: cashoutFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'ပွိုင့် → ငွေ ပြန်လဲခ (%)', suffixText: '%')),
           const Text('ပွိုင့် ၁ = ၁၀၀ ကျပ်။ ပြန်လဲသည့်အခါ ဤ % ကို ဖြတ်မည်ဖြစ်ကြောင်း player ကို ကစားခန်းတွင် ပြပြီးမှ အတည်ပြုခိုင်းသည်။'),
           const SizedBox(height: 8),

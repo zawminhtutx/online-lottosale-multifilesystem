@@ -1,11 +1,11 @@
 import { one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { applyGamePoints } from './game-points.js';
-import { canCoverMinimumBet, closeBankerTurn } from './shan-settlement.js';
+import { bankerTurnIsOver, canCoverMinimumBet, closeBankerTurn } from './shan-settlement.js';
 import { nextBanker } from './shan-rotation.js';
 import { snapshotShanFees, shanTurnFees } from './shan-fees.js';
 import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
-import { currentMinimumBetPercent, snapshotMinimumBetPercent, turnMinimumBetPercent } from './shan-bet-policy.js';
+import { currentMinimumBetPercent, snapshotMinimumBetPercent } from './shan-bet-policy.js';
 
 // Local-test bot bankroll is virtual and must not be connected to real wallets.
 // seatPassed: the player whose turn it was to bank let their time run out, so the house takes the
@@ -53,7 +53,7 @@ export async function finishTestBotBanker(tx, turnId, { emptyRoom = false } = {}
   const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 1 AND status = 'active'`, [turnId]);
   if (!turn) throw notFound('Active bot turn not found');
   if (emptyRoom && await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? LIMIT 1', [turn.room_id])) throw badRequest('Room is not empty');
-  if (!emptyRoom && turn.hands_played < 5 && canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is not complete');
+  if (!emptyRoom && turn.hands_played < 5 && !bankerTurnIsOver(turn.remaining_bankroll)) throw badRequest('Banker turn is not complete');
   if (emptyRoom) await tx.execute({ sql: `UPDATE shan_hands SET status = 'settled', settled_at = datetime('now')
     WHERE turn_id = ? AND status = 'betting' AND NOT EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = shan_hands.id AND b.status = 'held')`, args: [turnId] });
   if (await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
@@ -94,7 +94,7 @@ export async function finishHumanBanker(tx, turnId, { force = false } = {}) {
   if (turn.banker_taken_over) throw badRequest('Banker has been replaced');
   // force: the room's rented time is up, so the turn ends where it stands. Every settled hand is
   // still checked below — only the "five hands or broke" rule is waived.
-  if (!force && turn.hands_played < 5 && canCoverMinimumBet(turn.initial_bankroll, turn.remaining_bankroll, await turnMinimumBetPercent(tx, turnId))) throw badRequest('Banker turn is not complete');
+  if (!force && turn.hands_played < 5 && !bankerTurnIsOver(turn.remaining_bankroll)) throw badRequest('Banker turn is not complete');
   const unsettled = await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
     (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
   if (unsettled) throw badRequest('Hand is not settled');

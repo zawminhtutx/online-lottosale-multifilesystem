@@ -191,18 +191,73 @@ test('local bot player win returns its profit and fee to the house without creat
   assert.equal(5000 + settlement.bankroll, 9500);
 });
 
-test('public bot waits 30 seconds from the first bet and restarts the grace period after a server restart', async () => {
+// Nobody waits out a window there is nothing left to wait for: once every seat at the table has
+// staked, the cards come out two seconds later, however much of the admin's window was still to run.
+// And once a hand is settled and the cards are in, the next one opens two seconds after that.
+test('all stakes in deals two seconds later, and the next hand follows two seconds after settling', async () => {
+  await db.execute("DELETE FROM settings WHERE key = 'shan_local_public_room'");
+  await request('POST', '/api/shan/house-wallet/deposit', admin, { amount: 25000, request_id: 'house_ready_deal_0001', note: 'ready deal test' });
+  const one = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('ready-one', 'unused', 'user', 'ready-one', 10000) RETURNING id, role")).rows[0];
+  const two = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('ready-two', 'unused', 'user', 'ready-two', 10000) RETURNING id, role")).rows[0];
+  const [first, second] = [signToken(one), signToken(two)];
+  const room = await request('POST', '/api/shan/local/public-room/join', first, {});
+  assert.equal(room.status, 200);
+  assert.equal((await request('POST', '/api/shan/local/public-room/join', second, {})).status, 200);
+  const handId = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.hand.id;
+
+  // One of the two has staked: the other is still being waited for, so the window still stands.
+  assert.equal((await request('POST', `/api/shan/local/hands/${handId}/bets`, first, { stake: 3000, request_id: 'ready_deal_bet_0001' })).status, 200);
+  const firstBetAt = Date.parse(`${(await db.execute({ sql: "SELECT MAX(created_at) AS at FROM shan_bets WHERE hand_id = ?", args: [handId] })).rows[0].at.replace(' ', 'T')}Z`);
+  await reconcileLocalBotClock(firstBetAt + 5000, firstBetAt);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [handId] })).rows[0].status, 'betting');
+
+  // Both in. Two seconds, and not a moment before, the hand is dealt.
+  assert.equal((await request('POST', `/api/shan/local/hands/${handId}/bets`, second, { stake: 3000, request_id: 'ready_deal_bet_0002' })).status, 200);
+  const lastBetAt = Date.parse(`${(await db.execute({ sql: "SELECT MAX(created_at) AS at FROM shan_bets WHERE hand_id = ? AND status = 'held'", args: [handId] })).rows[0].at.replace(' ', 'T')}Z`);
+  await reconcileLocalBotClock(lastBetAt + 1999, lastBetAt);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [handId] })).rows[0].status, 'betting');
+  await reconcileLocalBotClock(lastBetAt + 2000, lastBetAt);
+  assert.notEqual((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [handId] })).rows[0].status, 'betting');
+  // A bot banker's remaining bankroll is published too, the same as a player banker's.
+  const dealt = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
+  assert.equal(dealt.turn.banker_is_bot, true);
+  assert.ok(Number.isSafeInteger(dealt.turn.remaining_bankroll), 'the table is told what the bot has left');
+
+  // Play the hand out, however the cards fell, and then watch the pause before the next one.
+  for (const token of [first, second]) {
+    const view = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, token)).body;
+    const actions = view.hand?.available_actions ?? [];
+    const action = actions.includes('stand') ? 'stand' : actions.includes('draw') ? 'draw' : null;
+    if (action) assert.equal((await request('POST', `/api/shan/local/hands/${handId}/${action}`, token, {})).status, 200);
+  }
+  await reconcileLocalBotClock(Date.now() + 4000, Date.now());
+  const settled = (await db.execute({ sql: 'SELECT status, settled_at, turn_id FROM shan_hands WHERE id = ?', args: [handId] })).rows[0];
+  assert.equal(settled.status, 'settled');
+  const settledAt = Date.parse(`${settled.settled_at.replace(' ', 'T')}Z`);
+  const hands = async () => Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_hands WHERE turn_id = ?', args: [settled.turn_id] })).rows[0].n);
+  // The pass above already stands four seconds past the settle, so the next hand is open by now:
+  // what this pins is that it opened on the two-second pause and not on the old long one.
+  assert.equal(await hands(), 2);
+  // Close the turn through the service, as the clock does when a room empties: raw SQL would mark
+  // it finished and leave the bot's bankroll held against the house wallet for every test after.
+  await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [room.body.id] });
+  await withTransaction((tx) => finishTestBotBanker(tx, settled.turn_id, { emptyRoom: true }));
+});
+
+test('public bot waits the betting window out for a seat that has not staked, and restarts it after a server restart', async () => {
   await db.execute("DELETE FROM settings WHERE key = 'shan_local_public_room'");
   await request('POST', '/api/shan/house-wallet/deposit', admin, { amount: 25000, request_id: 'house_clock_funding_001', note: 'clock test' });
   const user = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('clock-player', 'unused', 'user', 'clock-player', 10000) RETURNING id, role")).rows[0];
   const extra = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('clock-extra', 'unused', 'user', 'clock-extra', 10000) RETURNING id")).rows[0];
   const token = signToken(user);
   const room = await request('POST', '/api/shan/local/public-room/join', token, {});
-  assert.equal(room.status, 200);
+  assert.equal(room.status, 200, JSON.stringify(room.body));
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room.body.id, Number(extra.id)] });
   const game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, token)).body;
   const bet = await request('POST', `/api/shan/local/hands/${game.hand.id}/bets`, token, { stake: 3000, request_id: 'clock_first_bet_00001' });
   assert.equal(bet.status, 200);
+  // This test's subject is the betting window, so the pause between hands is pinned well clear of it.
+  await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('shan_next_hand_seconds','10')");
   const first = (await db.execute({ sql: 'SELECT created_at FROM shan_bets WHERE id = ?', args: [bet.body.id] })).rows[0].created_at;
   const firstAt = Date.parse(`${first.replace(' ', 'T')}Z`);
   assert.equal((await request('POST', `/api/shan/local/hands/${game.hand.id}/bot/deal`, token, {})).status, 400);
@@ -223,8 +278,10 @@ test('public bot waits 30 seconds from the first bet and restarts the grace peri
   const settled = (await db.execute({ sql: 'SELECT status, settled_at FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0];
   assert.equal(settled.status, 'settled');
   const settledAt = Date.parse(`${settled.settled_at.replace(' ', 'T')}Z`);
-  await reconcileLocalBotClock(settledAt + 24999, settledAt);
+  // The pause between hands, as the admin set it here (shan_next_hand_seconds).
+  await reconcileLocalBotClock(settledAt + 9999, settledAt);
   assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_hands WHERE turn_id = ?', args: [game.turn.id] })).rows[0].n), 1);
-  await reconcileLocalBotClock(settledAt + 25000, settledAt);
+  await reconcileLocalBotClock(settledAt + 10000, settledAt);
   assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_hands WHERE turn_id = ?', args: [game.turn.id] })).rows[0].n), 2);
+  await db.execute("DELETE FROM settings WHERE key = 'shan_next_hand_seconds'");
 });
