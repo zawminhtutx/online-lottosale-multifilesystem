@@ -48,6 +48,20 @@ const accountStatus = <String, (String, Color)>{
   'closed': ('ပိတ်ထား', Color(0xFF64748B)),
 };
 
+// Who opens a new account of which role, the same split as the dashboard's sidebar
+// (public/admin/js/pages/users.js): the admin opens master accounts only, a master opens its own
+// agents and its users, an agent opens only its users. The server holds the same rule and is the
+// one that counts (src/routes/users.js); this is here so the buttons match it, and it sits outside
+// the screen so the split can be tested on its own.
+const accountCreates = {
+  'admin': {'master'},
+  'master': {'agent', 'user'},
+  'agent': {'user'},
+};
+
+bool opensNewAccount(String signedInRole, String newRole) =>
+    (accountCreates[signedInRole] ?? const <String>{}).contains(newRole);
+
 class _AccountsScreenState extends State<AccountsScreen> {
   final _loader = GlobalKey<LoaderState<List<Map<String, dynamic>>>>();
   String search = '';
@@ -55,13 +69,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   String get title => roleTitles[widget.role]!;
   bool get isAdmins => widget.role == 'admin';
 
-  // Who may press "+ အသစ်". Admin opens masters. A master opens agents and users. An agent opens users.
-  static const _creates = {
-    'admin': {'master'},
-    'master': {'agent', 'user'},
-    'agent': {'user'},
-  };
-  bool canCreate(Session session) => (_creates[session.role] ?? const <String>{}).contains(widget.role);
+  bool canCreate(Session session) => opensNewAccount(session.role, widget.role);
   bool canSetHotEdit(Session session) => session.isAdmin && widget.role == 'master';
 
   Future<void> _setClosed(Map<String, dynamic> u, bool close, Future<void> Function() reload) async {
@@ -127,7 +135,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
   Widget build(BuildContext context) {
     final session = context.read<Session>();
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(title),
+        actions: [
+          if (canCreate(session))
+            IconButton(onPressed: _add, icon: const Icon(Icons.person_add_alt_1), tooltip: '$title အသစ် ဖွင့်မည်'),
+        ],
+      ),
       floatingActionButton: canCreate(session)
           ? FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.person_add), label: Text('$title အသစ်'))
           : null,
@@ -150,7 +164,15 @@ class _AccountsScreenState extends State<AccountsScreen> {
                   rows.sort((a, b) => '${b['created_at'] ?? ''}'.compareTo('${a['created_at'] ?? ''}'));
                 }
                 final total = rows.fold<int>(0, (a, u) => a + asInt(u['balance']));
-                if (rows.isEmpty) return const EmptyView('မရှိပါ', icon: Icons.person_off);
+                if (rows.isEmpty) {
+                  return EmptyView(
+                    search.isNotEmpty ? 'ရှာသော အကောင့် မရှိပါ' : '$title မရှိသေးပါ',
+                    icon: Icons.person_off,
+                    action: search.isEmpty && canCreate(session)
+                        ? FilledButton.icon(onPressed: _add, icon: const Icon(Icons.person_add), label: Text('$title အသစ် ဖွင့်မည်'))
+                        : null,
+                  );
+                }
                 return ListView(
                   padding: const EdgeInsets.only(bottom: 90),
                   children: [

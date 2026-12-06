@@ -90,7 +90,10 @@ class ErrorView extends StatelessWidget {
 class EmptyView extends StatelessWidget {
   final String text;
   final IconData icon;
-  const EmptyView(this.text, {super.key, this.icon = Icons.inbox_outlined});
+  // What to do about the emptiness, when there is something to do: "open the first one" belongs
+  // here rather than only on a floating button a new list gives no reason to look for.
+  final Widget? action;
+  const EmptyView(this.text, {super.key, this.icon = Icons.inbox_outlined, this.action});
 
   @override
   Widget build(BuildContext context) => ListView(children: [
@@ -98,6 +101,7 @@ class EmptyView extends StatelessWidget {
         Icon(icon, size: 48, color: Colors.grey[400]),
         const SizedBox(height: 8),
         Center(child: Text(text, style: TextStyle(color: Colors.grey[600]))),
+        if (action != null) Padding(padding: const EdgeInsets.only(top: 14), child: Center(child: action)),
       ]);
 }
 
