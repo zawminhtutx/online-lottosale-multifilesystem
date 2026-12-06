@@ -176,9 +176,11 @@ class _TermDetailScreenState extends State<TermDetailScreen> {
       ('ဟော့ဂဏန်းများ', ContentWidth(child: _HotTab(term: t, betTypes: betTypes, locked: locked || !hotEdit, onSaved: _load))),
       // 'အဝယ်' moved to the dashboard button (PurchaseTermsScreen → purchaseMode:true).
       if (book) ('ပေါက်သီး', ContentWidth(child: _ResultsTab(term: t, onChanged: _load))),
-      // 'စလစ်များ' and 'စာရင်းကြည့်' only shown to admin; master/agent use the dashboard tiles.
-      if (session.isAdmin) ('စလစ်များ', SlipList(termId: asInt(t['id']), embedded: true)),
-      if (session.isAdmin) ('စာရင်းကြည့်', _SummaryTab(termId: asInt(t['id']), folderId: t['folder_id'] == null ? null : asInt(t['folder_id']), title: '${t['description']}')),
+      // Slips and the report of this one term: the dashboard hands them to a master and an agent
+      // too (MASTER_TABS / AGENT_TABS in public/admin/js/pages/term-detail.js), and the admin never
+      // opens a term at all — it only opens master accounts.
+      ('စလစ်များ', SlipList(termId: asInt(t['id']), embedded: true)),
+      ('စာရင်းကြည့်', _SummaryTab(termId: asInt(t['id']), folderId: t['folder_id'] == null ? null : asInt(t['folder_id']), title: '${t['description']}')),
     ];
     return DefaultTabController(
       length: tabs.length,

@@ -23,6 +23,7 @@ import 'purchase_terms_screen.dart';
 import 'settings_screen.dart';
 import 'shan_bot_settings_screen.dart';
 import 'game_point_vouchers_screen.dart';
+import 'game_room_screen.dart';
 import 'wallet_report_screen.dart';
 
 class _Tile {
@@ -43,48 +44,58 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+// The admin opens master accounts and the system-wide pages (the money report and the game point
+// cards) — nothing of a master's book. Same split as the dashboard sidebar (public/admin/js/app.js).
+const _adminTiles = {'Masters', 'Game Room', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
+// Game point cards are printed money: the admin prints them, and so does a master the admin has
+// switched on (Session.sellsPointCards).
+const _pointCardTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
+// These tiles are only shown to master (book) accounts.
+const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
+// An agent has no agents under it; ကော်မရှင် stays — it sets its own users'.
+const _notForAgent = {'Agents'};
+// The admin's alone: opening master accounts, and the game room the whole system shares.
+const _adminOnlyTiles = {'Masters', 'Admins', 'Game Room'};
+
+// Does this role open the tile? Written as statements, and outside the screen so the role split can
+// be tested on its own: an `if ... else` inside a list literal binds its `else` to the nearest inner
+// `if`, which once handed the admin every master tile and handed the masters none at all.
+bool showsTile(Session session, String label) {
+  if (session.isAdmin) return _adminTiles.contains(label);
+  if (_adminOnlyTiles.contains(label)) return false;
+  if (_pointCardTiles.contains(label)) return session.sellsPointCards;
+  if (_bookTiles.contains(label)) return session.isBook;
+  if (_notForAgent.contains(label)) return !session.isAgent;
+  return true;
+}
+
+// Every dashboard tile, in the order they are laid out; showsTile() picks the role's own.
+final _allTiles = <_Tile>[
+  _Tile('အရောင်း', Icons.point_of_sale, const Color(0xFF7C3AED), (_) => const ActiveTermsScreen()),
+  _Tile('အဝယ်', Icons.shopping_bag_outlined, const Color(0xFF0E7490), (_) => const PurchaseTermsScreen()),
+  _Tile('စလစ်များ', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
+  _Tile('အပါတ်စဥ်', Icons.event_note, const Color(0xFF4338CA), (_) => const TermsScreen()),
+  _Tile('စာရင်းများ', Icons.bar_chart, const Color(0xFFEF4444), (_) => const ReportScreen()),
+  _Tile('ငွေသွင်း/ထုတ်\nတောင်းဆိုမှု', Icons.swap_vert_circle, const Color(0xFF059669), (_) => const WalletRequestsScreen(), requests: true),
+  _Tile('ငွေ Transfer', Icons.swap_horiz, const Color(0xFF0D9488), (_) => const WalletTransferScreen()),
+  _Tile('ဂိမ်းပွိုင့်\nငွေစာရင်း', Icons.casino_outlined, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
+  _Tile('ဂိမ်းပွိုင့် ကဒ်', Icons.qr_code_2, const Color(0xFF9333EA), (_) => const GamePointVouchersScreen()),
+  _Tile('Agents', Icons.support_agent, const Color(0xFFEA580C), (_) => const AccountsScreen(role: 'agent')),
+  _Tile('Users', Icons.groups, const Color(0xFF0EA5E9), (_) => const AccountsScreen(role: 'user')),
+  _Tile('ကော်မရှင်', Icons.percent, const Color(0xFFD97706), (_) => const CommissionsScreen()),
+  _Tile('အလျော်အဆ', Icons.emoji_events, const Color(0xFFCA8A04), (_) => const PrizeRatesScreen()),
+  _Tile('အလျော်အဆတွဲ', Icons.link, const Color(0xFF7C3AED), (_) => const PrizeAssignScreen()),
+  _Tile('Game Room', Icons.casino, const Color(0xFF15803D), (_) => const GameRoomScreen()),
+  _Tile('Masters', Icons.workspace_premium, const Color(0xFFBE185D), (_) => const AccountsScreen(role: 'master')),
+  _Tile('Admins', Icons.admin_panel_settings, const Color(0xFF7C3AED), (_) => const AccountsScreen(role: 'admin')),
+];
+
+// The labels of the tiles a role sees — the dashboard grid, and what the role-split test checks.
+List<String> dashboardTileLabels(Session session) =>
+    [for (final t in _allTiles) if (showsTile(session, t.label)) t.label];
+
 class _HomeScreenState extends State<HomeScreen> {
-  // The admin opens master accounts and the system-wide pages (the money report and the game point
-  // cards); the book pages below belong to a master's own tree.
-  static const _adminTiles = {'Masters', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
-  static List<_Tile> _tilesFor(Session session) => [
-    if (session.isAdmin)
-      for (final t in _allTiles)
-        if (_adminTiles.contains(t.label)) t
-    else
-      for (final t in _allTiles)
-        if (t.label != 'Masters' &&
-            t.label != 'Admins' &&
-            (!_adminOnlyTiles.contains(t.label) || session.sellsPointCards) &&
-            (!_bookTiles.contains(t.label) || session.isBook) &&
-            !(session.isAgent && _notForAgent.contains(t.label)))
-          t,
-  ];
-  // Game point cards are printed money: the admin prints them, and so does a master the admin has
-  // switched on (Session.sellsPointCards).
-  static const _adminOnlyTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
-  // These tiles are only shown to master (book) accounts.
-  static const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
-  // An agent has no agents under it; ကော်မရှင် stays — it sets its own users'.
-  static const _notForAgent = {'Agents'};
-  static final _allTiles = <_Tile>[
-    _Tile('အရောင်း', Icons.point_of_sale, const Color(0xFF7C3AED), (_) => const ActiveTermsScreen()),
-    _Tile('အဝယ်', Icons.shopping_bag_outlined, const Color(0xFF0E7490), (_) => const PurchaseTermsScreen()),
-    _Tile('စလစ်များ', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
-    _Tile('အပါတ်စဥ်', Icons.event_note, const Color(0xFF4338CA), (_) => const TermsScreen()),
-    _Tile('စာရင်းများ', Icons.bar_chart, const Color(0xFFEF4444), (_) => const ReportScreen()),
-    _Tile('ငွေသွင်း/ထုတ်\nတောင်းဆိုမှု', Icons.swap_vert_circle, const Color(0xFF059669), (_) => const WalletRequestsScreen(), requests: true),
-    _Tile('ငွေ Transfer', Icons.swap_horiz, const Color(0xFF0D9488), (_) => const WalletTransferScreen()),
-    _Tile('ဂိမ်းပွိုင့်\nငွေစာရင်း', Icons.casino_outlined, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
-    _Tile('ဂိမ်းပွိုင့် ကဒ်', Icons.qr_code_2, const Color(0xFF9333EA), (_) => const GamePointVouchersScreen()),
-    _Tile('Agents', Icons.support_agent, const Color(0xFFEA580C), (_) => const AccountsScreen(role: 'agent')),
-    _Tile('Users', Icons.groups, const Color(0xFF0EA5E9), (_) => const AccountsScreen(role: 'user')),
-    _Tile('ကော်မရှင်', Icons.percent, const Color(0xFFD97706), (_) => const CommissionsScreen()),
-    _Tile('အလျော်အဆ', Icons.emoji_events, const Color(0xFFCA8A04), (_) => const PrizeRatesScreen()),
-    _Tile('အလျော်အဆတွဲ', Icons.link, const Color(0xFF7C3AED), (_) => const PrizeAssignScreen()),
-    _Tile('Masters', Icons.workspace_premium, const Color(0xFFBE185D), (_) => const AccountsScreen(role: 'master')),
-    _Tile('Admins', Icons.admin_panel_settings, const Color(0xFF7C3AED), (_) => const AccountsScreen(role: 'admin')),
-  ];
+  static List<_Tile> _tilesFor(Session session) => [for (final t in _allTiles) if (showsTile(session, t.label)) t];
 
   Map<String, dynamic>? overview;
   int pending = 0;
