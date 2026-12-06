@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareHands, points, sameSuitMultiplier, shuffledDeck } from '../src/services/shan-cards.js';
+import { compareHands, handMultiplier, points, shuffledDeck } from '../src/services/shan-cards.js';
 
 const c = (rank, suit) => ({ rank, suit });
 
@@ -10,14 +10,22 @@ test('deck contains each of 52 cards once', () => {
   assert.equal(new Set(deck.map(({ rank, suit }) => `${rank}:${suit}`)).size, 52);
 });
 
-test('points count to the last digit and same suits multiply the stake', () => {
+test('points count to the last digit, and one suit or one rank multiplies the stake', () => {
   assert.equal(points([c('7', 'clubs'), c('8', 'diamonds')]), 5);
   assert.equal(points([c('2', 'spades'), c('2', 'hearts'), c('A', 'clubs')]), 5);
   assert.equal(points([c('K', 'spades'), c('J', 'hearts')]), 0);
   // Two cards of one suit pay double — a nine made of 4 + 5 in spades, for instance.
-  assert.equal(sameSuitMultiplier([c('4', 'spades'), c('5', 'spades')]), 2);
-  assert.equal(sameSuitMultiplier([c('4', 'spades'), c('5', 'hearts')]), 1);
-  assert.equal(sameSuitMultiplier([c('2', 'spades'), c('3', 'spades'), c('4', 'spades')]), 3);
+  assert.equal(handMultiplier([c('4', 'spades'), c('5', 'spades')]), 2);
+  assert.equal(handMultiplier([c('4', 'spades'), c('5', 'hearts')]), 1);
+  assert.equal(handMultiplier([c('2', 'spades'), c('3', 'spades'), c('4', 'spades')]), 3);
+  // And so does a pair that stands: every pair worth four points or more (၂+၂, ၃+၃, ၄+၄ which is
+  // ဒို, ၇+၇, ၈+၈, ၉+၉ which is ဒို). A pair is never of one suit, so it is read as one rank.
+  for (const rank of ['2', '3', '4', '7', '8', '9']) {
+    assert.equal(handMultiplier([c(rank, 'spades'), c(rank, 'hearts')]), 2, `${rank}+${rank} pays double`);
+  }
+  // Three of a kind pays triple; two of one rank out of three pay nothing extra.
+  assert.equal(handMultiplier([c('2', 'spades'), c('2', 'hearts'), c('2', 'clubs')]), 3);
+  assert.equal(handMultiplier([c('8', 'spades'), c('8', 'hearts'), c('5', 'clubs')]), 1);
 });
 
 test('equal points go to the better cards, not to the shorter hand', () => {

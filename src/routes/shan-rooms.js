@@ -8,6 +8,7 @@ import { joinOnlinePublicRoom, onlineShanEnabled, startOnlinePublicBotIfNeeded }
 import { finishTestBotBanker } from '../services/shan-banker.js';
 import { gamePointBalances } from '../services/game-points.js';
 import { chargeRoomTime, roomHourPrice, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
+import { requireRoomSeat } from '../services/shan-room.js';
 
 export const router = Router();
 router.use(requireRole('user', 'agent', 'master'));
@@ -167,6 +168,7 @@ router.post('/invites/:inviteId/respond', async (req, res) => {
         WHERE t.room_id = ? AND t.status = 'active' AND
           (h.status = 'playing' OR (h.status = 'betting' AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')))
         ORDER BY h.id DESC LIMIT 1`, [invite.room_id]);
+      await requireRoomSeat(tx, invite.room_id, req.user.id);
       await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)', args: [invite.room_id, req.user.id, current?.id ?? null] });
     }
     await tx.execute({ sql: `UPDATE shan_invites SET status = ? WHERE id = ?`, args: [accept ? 'accepted' : 'declined', inviteId] });

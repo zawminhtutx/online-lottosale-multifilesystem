@@ -14,6 +14,7 @@ import { addLocalPublicBotBet, playLocalPublicBot } from '../services/shan-local
 import { currentShanFees } from '../services/shan-fees.js';
 import { localBotBettingDeadline } from '../services/shan-local-clock.js';
 import { shanPointsGameReady } from '../services/game-points.js';
+import { requireRoomSeat } from '../services/shan-room.js';
 
 export const router = Router();
 router.use(async (req, res, next) => {
@@ -72,6 +73,7 @@ router.post('/public-room/join', async (req, res) => {
       WHERE t.room_id = ? AND t.status = 'active' AND (h.status = 'playing' OR
         (h.status = 'betting' AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')))
       ORDER BY h.id DESC LIMIT 1`, [room.id]);
+    await requireRoomSeat(tx, room.id, req.user.id);
     await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)', args: [room.id, req.user.id, current?.id ?? null] });
     const active = await one(tx, `SELECT id, banker_is_bot FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [room.id]);
     if (!active && !(await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1`, [room.id]))) {

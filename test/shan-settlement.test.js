@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canCoverMinimumBet, closeBankerTurn, minimumBet, requiredBetReserve, settlePlayerLoss, settlePlayerWin } from '../src/services/shan-settlement.js';
-import { sameSuitMultiplier } from '../src/services/shan-cards.js';
+import { handMultiplier } from '../src/services/shan-cards.js';
 
 test('win pays only available bankroll and charges fee on actual profit', () => {
   assert.deepEqual(settlePlayerWin(1500, 1000, 2, 3000), { bankroll: 0, profit: 1500, commission: 75, playerReturn: 4425 });
@@ -35,14 +35,16 @@ test('configured rates charge only profit and use whole kyat rounding', () => {
   assert.throws(() => closeBankerTurn(10000, 12000, 101), /Invalid fee percent/);
 });
 
-// The multiplier comes off the winning hand's cards: two of one suit pay double, three pay triple.
-// A bet reserves three times the stake, so a triple loss is always covered and a triple win is
-// paid as far as the bankroll reaches.
-test('same-suit hands pay double and triple all the way through a settlement', () => {
+// The multiplier comes off the winning hand's cards: two of one suit — or one rank — pay double,
+// three pay triple. A bet reserves three times the stake, so a triple loss is always covered and a
+// triple win is paid as far as the bankroll reaches.
+test('hands of one suit or one rank pay double and triple all the way through a settlement', () => {
   const c = (rank, suit) => ({ rank, suit });
-  assert.equal(sameSuitMultiplier([c('4', 'spades'), c('5', 'spades')]), 2);
-  assert.equal(sameSuitMultiplier([c('2', 'hearts'), c('3', 'hearts'), c('4', 'hearts')]), 3);
-  assert.equal(sameSuitMultiplier([c('2', 'hearts'), c('3', 'hearts'), c('4', 'clubs')]), 1);
+  assert.equal(handMultiplier([c('4', 'spades'), c('5', 'spades')]), 2);
+  assert.equal(handMultiplier([c('8', 'spades'), c('8', 'hearts')]), 2); // a pair that stands
+  assert.equal(handMultiplier([c('2', 'hearts'), c('3', 'hearts'), c('4', 'hearts')]), 3);
+  assert.equal(handMultiplier([c('9', 'hearts'), c('9', 'spades'), c('9', 'clubs')]), 3);
+  assert.equal(handMultiplier([c('2', 'hearts'), c('3', 'hearts'), c('4', 'clubs')]), 1);
 
   const stake = 1000;
   const reserved = requiredBetReserve(stake, 5000, 10000, 10);

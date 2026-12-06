@@ -8,15 +8,18 @@ import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
 import { currentMinimumBetPercent, snapshotMinimumBetPercent, turnMinimumBetPercent } from './shan-bet-policy.js';
 
 // Local-test bot bankroll is virtual and must not be connected to real wallets.
-export async function startTestBotBanker(tx, { roomId, userId }) {
+// seatPassed: the player whose turn it was to bank let their time run out, so the house takes the
+// chair for this one game. Only the clock passes it (shan-local-clock.js) — a player can never hand
+// the bot a seat that belongs to somebody else.
+export async function startTestBotBanker(tx, { roomId, userId, seatPassed = false }) {
   const room = await one(tx, `SELECT id FROM shan_rooms WHERE id = ? AND owner_id = ? AND status = 'open'`, [roomId, userId]);
   if (!room) throw notFound('Room not found');
   const count = await one(tx, 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', [roomId]);
   const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
-  if (Number(count.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) throw badRequest('Bot is unavailable with three or more players');
+  if (!seatPassed && Number(count.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) throw badRequest('Bot is unavailable with three or more players');
   if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) throw badRequest('Banker turn already active');
   const next = await nextBanker(tx, roomId);
-  if (next && !next.is_bot) throw badRequest('It is another banker\'s turn');
+  if (next && !next.is_bot && !seatPassed) throw badRequest('It is another banker\'s turn');
   const stored = await one(tx, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
   const bankroll = stored ? JSON.parse(stored.value).bankroll : 50;
   if (!Number.isSafeInteger(bankroll) || bankroll < 50 || bankroll > 1000000000) throw badRequest('Invalid bot bankroll setting');
@@ -31,8 +34,8 @@ export async function startTestBotBanker(tx, { roomId, userId }) {
 
 // Internal building block for a funded bot: the caller must own the transaction.
 // It is deliberately not exposed through the local virtual-bot endpoint.
-export async function startFundedBotBanker(tx, { roomId, userId }) {
-  const turn = await startTestBotBanker(tx, { roomId, userId });
+export async function startFundedBotBanker(tx, { roomId, userId, seatPassed = false }) {
+  const turn = await startTestBotBanker(tx, { roomId, userId, seatPassed });
   await moveShanHouseFunds(tx, { requestId: `shan_house_hold_turn_${turn.id}`, type: 'bankroll_hold',
     amount: turn.initial_bankroll, turnId: turn.id });
   await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_funded_bot_${turn.id}`, '1'] });

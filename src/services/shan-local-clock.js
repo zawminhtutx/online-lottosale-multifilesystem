@@ -1,4 +1,5 @@
 import { all, db, one, withTransaction } from '../db.js';
+import { notifyUsers } from '../live.js';
 import { dealHand } from './shan-deal.js';
 import { openNextHand } from './shan-hands.js';
 import { advanceBotIfReady } from './shan-bot-turn.js';
@@ -11,29 +12,38 @@ import { nextBanker } from './shan-rotation.js';
 import { playerDraw, playerStand, retirePlayerSeat } from './shan-deal.js';
 import { playerActions } from './shan-actions.js';
 import { playLocalPublicBot } from './shan-local-bot-player.js';
-import { turnMinimumBetPercent } from './shan-bet-policy.js';
+import { bettingSeconds, nextHandSeconds, playerTurnSeconds, turnMinimumBetPercent } from './shan-bet-policy.js';
+import { kickIdleLoneBettor } from './shan-idle-bettors.js';
 import { closeExpiredShanRooms } from './shan-room-time.js';
 import { minimumBet } from './shan-settlement.js';
 
 export const localClockStartedAt = Date.now();
-const bettingMs = 30000;
-const replayMs = 25000;
 function sqliteTime(value) {
   const parsed = Date.parse(`${String(value).replace(' ', 'T')}Z`);
   if (!Number.isFinite(parsed)) throw new Error('Invalid Shan hand timestamp');
   return parsed;
 }
 
-// Null means this is not a public bot betting hand with a held bet.
+// When the clock next acts on a hand that is taking bets, or null when this is not a public bot
+// betting hand at all. Once a stake is in, the deal follows it; with nothing staked the hand's own
+// opening time runs the betting window the admin set, so an untouched table does not wait for ever
+// (shan-idle-bettors.js then shows a lone player the door).
 export async function localBotBettingDeadline(tx, handId, startedAt = localClockStartedAt, roomSettingKey = 'shan_local_public_room') {
-  const row = await one(tx, `SELECT MIN(b.created_at) AS first_bet,
+  const row = await one(tx, `SELECT h.created_at AS opened_at, MIN(b.created_at) AS first_bet,
     (SELECT COUNT(*) FROM shan_room_members m WHERE m.room_id = t.room_id) AS member_count FROM shan_hands h
     JOIN shan_banker_turns t ON t.id = h.turn_id
-    JOIN shan_bets b ON b.hand_id = h.id AND b.status = 'held'
+    LEFT JOIN shan_bets b ON b.hand_id = h.id AND b.status = 'held'
     WHERE h.id = ? AND h.status = 'betting' AND t.status = 'active' AND t.banker_is_bot = 1
       AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`, [handId, roomSettingKey, roomSettingKey]);
-  const delay = roomSettingKey === null && Number(row?.member_count) === 1 ? 3000 : bettingMs;
-  return row?.first_bet ? Math.max(sqliteTime(row.first_bet), startedAt) + delay : null;
+  // An aggregate with no GROUP BY answers with one all-null row when nothing matched, so the hand's
+  // own opening time — never null on a real row — is what says whether this is such a hand at all.
+  if (!row?.opened_at) return null;
+  const bettingMs = (await bettingSeconds(tx)) * 1000;
+  // A single player in the online public room is dealt to quickly once the stake is in.
+  const delay = roomSettingKey === null && Number(row.member_count) === 1 ? 3000 : bettingMs;
+  return row.first_bet
+    ? Math.max(sqliteTime(row.first_bet), startedAt) + delay
+    : Math.max(sqliteTime(row.opened_at), startedAt) + bettingMs;
 }
 
 // One caller-owned transaction per hand makes polling and retries safe.
@@ -98,21 +108,61 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
     if (available !== null && available < minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(db, hand.turn_id)) * 3) continue;
     await withTransaction((tx) => addLocalPublicBotBet(tx, hand.id, roomSettingKey));
   }
+  // A human banker is not left holding the table up. Two backstops, both at the window the admin
+  // set: the hand is dealt for them once betting closes, and once every player has acted and their
+  // own move runs out the house takes the banker's chair (banker_taken_over, the same path a
+  // disconnected banker takes — their bankroll goes back, less the usual fee).
+  const humanBanker = await all(db, `SELECT h.id, h.status, h.private_state, h.created_at, t.id AS turn_id, t.room_id
+    FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+    WHERE h.status IN ('betting', 'playing') AND t.status = 'active' AND t.banker_is_bot = 0 AND t.banker_taken_over = 0
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`,
+    [roomSettingKey, roomSettingKey]);
+  for (const candidate of humanBanker) {
+    if (candidate.status === 'betting') {
+      const deadline = Math.max(sqliteTime(candidate.created_at), startedAt) + (await bettingSeconds(db)) * 1000;
+      if (now < deadline) continue;
+      await withTransaction(async (tx) => {
+        const hand = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+          WHERE h.id = ? AND h.status = 'betting' AND t.status = 'active' AND t.banker_taken_over = 0
+            AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')`, [candidate.id]);
+        if (hand) await dealHand(tx, hand.id);
+      });
+      continue;
+    }
+    const state = JSON.parse(candidate.private_state);
+    if (!Number.isSafeInteger(state.bankerDeadlineMs) || now < state.bankerDeadlineMs) continue;
+    await withTransaction(async (tx) => {
+      const hand = await one(tx, `SELECT h.id, t.id AS turn_id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+        WHERE h.id = ? AND h.status = 'playing' AND t.status = 'active' AND t.banker_is_bot = 0 AND t.banker_taken_over = 0`, [candidate.id]);
+      if (!hand) return;
+      await tx.execute({ sql: 'UPDATE shan_banker_turns SET banker_taken_over = 1 WHERE id = ?', args: [hand.turn_id] });
+      await advanceBotIfReady(tx, hand.id, now);
+    });
+  }
   const candidates = await all(db, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
     WHERE t.status = 'active' AND t.banker_is_bot = 1 AND h.status IN ('betting', 'settled')
       AND h.id = (SELECT id FROM shan_hands WHERE turn_id = t.id ORDER BY hand_number DESC LIMIT 1)
       AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`, [roomSettingKey, roomSettingKey]);
-  for (const candidate of candidates) await withTransaction(async (tx) => {
+  for (const candidate of candidates) {
+  let kicked = null;
+  await withTransaction(async (tx) => {
     const hand = await one(tx, `SELECT h.id, h.status, h.settled_at, t.id AS turn_id, t.room_id, t.initial_bankroll, t.remaining_bankroll FROM shan_hands h
       JOIN shan_banker_turns t ON t.id = h.turn_id WHERE h.id = ? AND t.status = 'active' AND t.banker_is_bot = 1`, [candidate.id]);
     if (!hand) return;
     if (hand.status === 'betting') {
       const deadline = await localBotBettingDeadline(tx, hand.id, startedAt, roomSettingKey);
       if (deadline === null || now < deadline) return;
+      // Seats without a stake are simply left out of the deal. With nothing staked at all there is
+      // no hand to deal: a lone player is shown the door and the game stops there.
+      if (!(await one(tx, `SELECT id FROM shan_bets WHERE hand_id = ? AND status = 'held' LIMIT 1`, [hand.id]))) {
+        kicked = await kickIdleLoneBettor(tx, { handId: hand.id });
+        return;
+      }
       await dealHand(tx, hand.id);
       await advanceBotIfReady(tx, hand.id);
       await startNextLocalBot(tx, hand.room_id);
-    } else if (hand.status === 'settled' && hand.settled_at && now >= Math.max(sqliteTime(hand.settled_at), startedAt) + replayMs) {
+    } else if (hand.status === 'settled' && hand.settled_at &&
+        now >= Math.max(sqliteTime(hand.settled_at), startedAt) + (await nextHandSeconds(tx)) * 1000) {
       if (!canCoverMinimumBet(hand.initial_bankroll, hand.remaining_bankroll, await turnMinimumBetPercent(tx, hand.turn_id))) {
         await finishTestBotBanker(tx, hand.turn_id);
         await startNextLocalBot(tx, hand.room_id);
@@ -121,6 +171,13 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
       }
     }
   });
+  // Outside the transaction: whoever is left in the room hears that the seat went.
+  if (kicked) {
+    const recipients = await all(db, 'SELECT user_id FROM shan_room_members WHERE room_id = ?', [kicked.roomId]);
+    notifyUsers([...recipients.map((row) => row.user_id), kicked.userId], 'player_left',
+      { room_id: kicked.roomId, user_id: kicked.userId, reason: 'no_bet' });
+  }
+  }
   // If a bot turn was postponed for insufficient house funds, resume it after
   // an admin tops up without rolling back the preceding completed game.
   const waiting = await all(db, `SELECT r.id FROM shan_rooms r
@@ -130,7 +187,18 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
       AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(r.id AS TEXT)))`, [roomSettingKey, roomSettingKey]);
   for (const room of waiting) {
     const previous = await one(db, 'SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1', [room.id]);
-    if (previous && !(await nextBanker(db, room.id))?.is_bot) continue;
+    // The seat is the next banker's to take (POST /rooms/:id/banker), but only for as long as the
+    // move window: a player who never sits down would otherwise hold the room with no hand at all,
+    // so once their time is up the house banks the next game and the rotation carries on past them.
+    const seatHeldForHuman = async () => {
+      if ((await nextBanker(db, room.id))?.is_bot) return false;
+      const last = await one(db, `SELECT finished_at FROM shan_banker_turns WHERE room_id = ? AND status = 'finished'
+        AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1`, [room.id]);
+      if (!last) return true;
+      return now < Math.max(sqliteTime(last.finished_at), startedAt) + (await playerTurnSeconds(db)) * 1000;
+    };
+    const seatPassed = Boolean(previous) && !(await nextBanker(db, room.id))?.is_bot;
+    if (previous && await seatHeldForHuman()) continue;
     if (!previous && roomSettingKey !== null && !(await nextBanker(db, room.id))?.is_bot) continue;
     if (ledger) {
       const setting = await one(db, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
@@ -141,8 +209,8 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
     await withTransaction(async (tx) => {
     if (roomSettingKey === null) {
       const previous = await one(tx, 'SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1', [room.id]);
-      await startOnlinePublicBotIfNeeded(tx, room.id, { first: !previous });
-    } else await startNextLocalBot(tx, room.id);
+      await startOnlinePublicBotIfNeeded(tx, room.id, { first: !previous, seatPassed });
+    } else await startNextLocalBot(tx, room.id, { seatPassed });
     });
   }
 }

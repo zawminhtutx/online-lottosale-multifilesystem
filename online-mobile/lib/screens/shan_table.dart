@@ -68,7 +68,15 @@ class ShanTable extends StatelessWidget {
                 ),
                 if (turn?['player_win_fee_percent'] != null) Text('  •  အနိုင် ${turn!['player_win_fee_percent']}%  ဒိုင်အမြတ် ${turn['banker_profit_fee_percent']}%', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                 if (turn?['player_win_target'] != null) Text('  •  ရည်မှန်း ${turn!['player_win_target']}% (အာမမခံ)', style: const TextStyle(color: Colors.white70, fontSize: 10)),
-                if (hand?['auto_deal_at'] is num) Text('  •  ဖဲဝေရန် ${(((hand!['auto_deal_at'] as num).toInt() - DateTime.now().millisecondsSinceEpoch) / 1000).ceil().clamp(0, 30)} စက္ကန့်', style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                // The betting window the admin set: it counts down to the deal, and for a seat that
+                // has not staked yet it is the time left to do so — a lone player who lets it run out
+                // loses the seat (src/services/shan-idle-bettors.js).
+                if (hand?['auto_deal_at'] is num) Builder(builder: (_) {
+                  final left = (((hand!['auto_deal_at'] as num).toInt() - DateTime.now().millisecondsSinceEpoch) / 1000).ceil().clamp(0, 180);
+                  final mine = bet != null && bet['status'] == 'held';
+                  return Text('  •  ${mine ? 'ဖဲဝေရန်' : 'လောင်းရန်'} $left စက္ကန့်',
+                    style: TextStyle(color: mine ? Colors.white70 : const Color(0xffffc9a3), fontSize: 10, fontWeight: mine ? FontWeight.normal : FontWeight.bold));
+                }),
               ]),
               _CardRow(cards: bankerCards, hiddenCount: !banker && playing && bankerCards.isEmpty ? 2 : 0, height: cardHeight, handId: hand?['id'], label: 'ဒိုင်ဖဲ', dealOffset: 1),
               if (bets.isNotEmpty) SizedBox(height: 53, child: SingleChildScrollView(

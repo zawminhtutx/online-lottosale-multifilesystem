@@ -2,13 +2,13 @@ import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { shuffledDeck } from './shan-cards.js';
 import { canBankerDraw, canCatchAtThree, playerActions, singlePlayerHasDo } from './shan-actions.js';
-import { compareHands, sameSuitMultiplier } from './shan-cards.js';
+import { compareHands, handMultiplier } from './shan-cards.js';
 import { settleHeldBet } from './shan-payouts.js';
 import { blackjackValue } from './shan-blackjack.js';
 import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
 import { canCoverMinimumBet } from './shan-settlement.js';
 import { advancePlayerTurn, requirePlayerTurn } from './shan-player-turn.js';
-import { turnMinimumBetPercent } from './shan-bet-policy.js';
+import { playerTurnSeconds, turnMinimumBetPercent } from './shan-bet-policy.js';
 
 // Private state must never be returned to clients; each client may only receive
 // their own cards. Call both functions inside a write transaction.
@@ -21,7 +21,10 @@ export async function dealHand(tx, handId) {
   if (!bets.length) throw badRequest('No players have bet');
   if ((bets.length + 1) * 3 > 52) throw badRequest('Too many players');
   const deck = shuffledDeck();
-  const state = { deck, banker: [], players: bets.map(({ user_id }) => ({ userId: user_id, cards: [], stood: false })) };
+  // The hand keeps the move window it was dealt with, so the admin's setting applies from the next
+  // hand on rather than cutting a move short (shan-player-turn.js).
+  const state = { deck, banker: [], turnMs: (await playerTurnSeconds(tx)) * 1000,
+    players: bets.map(({ user_id }) => ({ userId: user_id, cards: [], stood: false })) };
   for (let round = 0; round < 2; round++) {
     for (const player of state.players) player.cards.push(deck.pop());
     state.banker.push(deck.pop());
@@ -77,7 +80,7 @@ export async function catchPlayer(tx, { handId, userId }) {
   const comparison = compareHands(player.cards, state.banker);
   if (comparison === 0) throw badRequest('Hands cannot be ranked');
   const outcome = comparison > 0 ? 'win' : 'loss';
-  const multiplier = sameSuitMultiplier(comparison > 0 ? player.cards : state.banker);
+  const multiplier = handMultiplier(comparison > 0 ? player.cards : state.banker);
   if (state.players.length > 1) {
     state.pendingCatches ??= [];
     state.pendingCatches.push({ userId, betId: bet.id, bankerCards: state.banker.map((card) => ({ ...card })),
@@ -134,7 +137,7 @@ export async function finishHand(tx, handId) {
   const settlements = [];
   for (const result of [...losers, ...winners]) {
     const outcome = result.comparison > 0 ? 'win' : 'loss';
-    const multiplier = sameSuitMultiplier(outcome === 'win' ? result.playerCards : result.bankerCards);
+    const multiplier = handMultiplier(outcome === 'win' ? result.playerCards : result.bankerCards);
     const settlement = await settleHeldBet(tx, { betId: result.bet.id, outcome, multiplier, bankerCards: result.bankerCards, playerCards: result.playerCards });
     settlements.push({ userId: result.bet.user_id, outcome, multiplier, ...settlement });
     if (state.players.length >= 1) {

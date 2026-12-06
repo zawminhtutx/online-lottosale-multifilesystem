@@ -19,9 +19,16 @@ export function points(cards) {
     ['10', 'J', 'Q', 'K'].includes(card.rank) ? 0 : Number(card.rank)), 0) % 10;
 }
 
-export function sameSuitMultiplier(cards) {
-  return cards.length >= 2 && cards.every((card) => card.suit === cards[0].suit)
-    ? cards.length : 1;
+// What the winning hand pays: two cards of one suit 2× and three 3×, and the same for one rank —
+// a pair that stands pays 2× (၂+၂, ၃+၃, ၄+၄, ၇+၇, ၈+၈, ၉+၉: the pairs worth four points or more, since
+// anything less has to draw) and three of a kind pays 3×. A pair of one suit is impossible — each
+// physical card exists once — so the two readings never both apply. Two cards of one rank out of
+// three (၈+၈+၅) pay 1×: the whole hand has to be of one rank or one suit.
+export function handMultiplier(cards) {
+  if (cards.length < 2) return 1;
+  const oneSuit = cards.every((card) => card.suit === cards[0].suit);
+  const oneRank = cards.every((card) => card.rank === cards[0].rank);
+  return oneSuit || oneRank ? cards.length : 1;
 }
 
 // Cards highest first: by rank in the order A, K, Q, J, 10 … 2, and a tie on rank by suit

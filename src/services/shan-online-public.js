@@ -4,6 +4,7 @@ import { startFundedBotBanker } from './shan-banker.js';
 import { openNextHand } from './shan-hands.js';
 import { dealHand } from './shan-deal.js';
 import { advanceBotIfReady } from './shan-bot-turn.js';
+import { requireRoomSeat } from './shan-room.js';
 
 export async function onlineShanEnabled(tx) {
   const enabled = await one(tx, "SELECT value FROM settings WHERE key = 'shan_online_game_enabled'");
@@ -20,21 +21,25 @@ export async function isOnlinePublicRoom(tx, roomId) {
 
 // These transaction-owned primitives are not exposed by an online route yet.
 // Online recovery and presence must be completed before that route is enabled.
-export async function startOnlinePublicBotIfNeeded(tx, roomId, { first = false } = {}) {
+// seatPassed: the player the rotation offered the seat to let their time run out, so the house banks
+// this game instead and the rotation carries on past them (shan-local-clock.js). A table of three or
+// more usually banks itself, but not when nobody will take the chair — that would hold the room.
+export async function startOnlinePublicBotIfNeeded(tx, roomId, { first = false, seatPassed = false } = {}) {
   if (await one(tx, "SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'", [roomId])) return null;
   const next = await nextBanker(tx, roomId);
-  if (next && !next.is_bot) return null;
+  if (next && !next.is_bot && !seatPassed) return null;
   if (!first && !next) return null;
   const room = await one(tx, `SELECT owner_id FROM shan_rooms WHERE id = ? AND status = 'open'
     AND (expires_at IS NULL OR expires_at > datetime('now'))`, [roomId]);
   if (!room) return null;
   const members = await one(tx, 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', [roomId]);
   const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
-  if (Number(members.n) === 0 || (Number(members.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only'))) return null;
+  if (Number(members.n) === 0) return null;
+  if (!seatPassed && Number(members.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) return null;
   const bankroll = settings ? JSON.parse(settings.value).bankroll : 50;
   const wallet = await one(tx, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
   if (!wallet || wallet.balance < bankroll) return null;
-  const turn = await startFundedBotBanker(tx, { roomId, userId: room.owner_id });
+  const turn = await startFundedBotBanker(tx, { roomId, userId: room.owner_id, seatPassed });
   const hand = await openNextHand(tx, turn.id);
   return { turnId: turn.id, handId: hand.id };
 }
@@ -53,6 +58,7 @@ export async function joinOnlinePublicRoom(tx, userId) {
     WHERE t.room_id = ? AND t.status = 'active' AND (h.status = 'playing' OR
       (h.status = 'betting' AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')))
     ORDER BY h.id DESC LIMIT 1`, [room.id]);
+  await requireRoomSeat(tx, room.id, userId);
   await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)', args: [room.id, userId, current?.id ?? null] });
   const previous = await one(tx, 'SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1', [room.id]);
   await startOnlinePublicBotIfNeeded(tx, room.id, { first: !previous });

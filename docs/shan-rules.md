@@ -37,8 +37,15 @@ The stake times the winner's multiplier:
 | The winning hand | Multiplier |
 | --- | --- |
 | Two cards of one suit (two spades, two hearts, two diamonds, two clubs) | **2×** |
-| Three cards of one suit | **3×** |
-| Anything else | 1× |
+| Two cards of one rank — a pair that stands: ၂+၂, ၃+၃, ၄+၄ (ဒို), ၇+၇, ၈+၈, ၉+၉ (ဒို) | **2×** |
+| Three cards of one suit, or three of one rank | **3×** |
+| Anything else — two of one rank out of three included (၈+၈+၅) | 1× |
+
+Those six are every pair that can stand: a pair worth less than four points (၅+၅, ၆+၆, A+A, and a
+pair of ၁၀/J/Q/K) has to draw a third card, and the whole hand then has to be of one rank or one
+suit to pay more than 1×. A pair is never of one suit — each physical card exists once — so the two
+2× readings can never both apply, and the most any hand pays is 3×, which is what every bet
+reserves up front.
 
 A player's winnings are capped by what the banker's bankroll can pay, and the house fee is taken off
 the profit (ရှမ်းကိုးမီး Settings → အကောက်နှုန်း).
@@ -57,17 +64,20 @@ when that player takes the seat.
 
 ## Turning the game on and off
 
-ရှမ်းကိုးမီး Settings holds one switch for the game itself (dashboard and admin app alike). Turning it
-off takes the game's routes and its clock away, so it is **refused while a hand is in play or a
-stake is still held** — the switch says which it is rather than failing quietly. Settled hands and a
-paused banker turn are fine: they pick up where they left off when the game is turned back on.
+The **Game Room** page holds one switch for the game itself (dashboard sidebar and the admin app's
+own Game Room tile alike). Turning it off takes the game's routes and its clock away, so it is
+**refused while a hand is in play or a stake is still held** — the switch says which it is rather
+than failing quietly. Settled hands and a paused banker turn are fine: they pick up where they left
+off when the game is turned back on, and so is a hand still waiting for its first bet: it holds
+nothing, so it never stands in the way (one left behind by a clock that stopped would otherwise
+hold the game open for good) and it is settled away as the game shuts.
 
 `SHAN_ONLINE_GAME=1` in the server's environment holds the game open regardless; the switch then
 says so and cannot close it.
 
 ## Renting a room
 
-A room is rented by the hour. The admin sets the price (ရှမ်းကိုးမီး Settings → **Room ဖွင့်ခ**):
+A room is rented by the hour. The admin sets the price (Game Room → **Room ဖွင့်ခ**):
 points an hour, and how many hours a player may buy at once. A price of **0** leaves rooms free and
 without a clock, which is how they worked before.
 
@@ -86,6 +96,40 @@ In the game room: **ပွိုင့် → ငွေ ပြန်လဲမည
 were bought at, 100 Ks a point, less the cash-out fee the admin sets (**5%** by default). The player
 is shown the fee and the exact amount they will receive before they confirm, and the reply repeats
 both. Each cash-out carries a request id, so a retry pays once.
+
+## The betting window
+
+A hand takes bets for as long as the admin set (Game Room → **လောင်းကြေး ထည့်ရမယ့် အချိန်**, 5–180
+seconds, 30 by default — `shan_bet_seconds`). The table shows when it ends, and the clock acts on it:
+
+- A seat that has staked nothing by then **sits the hand out**: the deal only seats held bets, so the
+  hand plays on with whoever staked. That seat keeps its place and can bet on the next hand.
+- A lone player who stakes nothing has no hand to be dealt at all, so the **game stops there**: the
+  bot's turn is closed, its empty hand settled away, and the seat emptied. A private room is closed
+  with it; the public room stays open. Coming back into the room is what earns another game.
+- Once a stake is in, the deal follows it rather than the hand's own clock (a single player in the
+  public room is dealt to in three seconds), so a late bet is never cut short.
+
+## A table of six, and who waits for whom
+
+A room seats **six**: six players, or five beside the house bot when it takes a seat opposite a
+human banker. A bot *banker* deals from the dealer's chair and costs nobody a place. The seventh to
+arrive is turned away rather than seated where the table cannot show them.
+
+Nobody is allowed to hold the table up, and every wait below is the same **move window** the admin
+sets (Game Room → **အလှည့် တစ်ခု အချိန်**, 5–120 seconds, 30 by default):
+
+- A **player** who does not draw or stand in time has the least intrusive legal move made for them
+  (stand where allowed, otherwise draw).
+- A **banker** who does not deal has the hand dealt for them when betting closes; one who does not
+  play their own hand once every player has finished has the house take the chair — the same path a
+  disconnected banker takes, so their bankroll goes back less the usual fee and the turn closes.
+- A **next banker** who never sits down holds the seat only for that window; then the house banks
+  the game and the rotation carries on past them.
+
+The pause between a hand settling and the next being dealt is its own setting (**လက်နှစ်လက်အကြား
+အချိန်**, 25 seconds by default). A hand keeps the window it was dealt with, so changing the
+setting never cuts a move already under way.
 
 ## Seats that cannot act
 

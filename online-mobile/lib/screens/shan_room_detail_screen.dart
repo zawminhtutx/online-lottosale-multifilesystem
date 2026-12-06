@@ -44,6 +44,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   // When the room's rented time runs out, on this phone's clock. Null: the room never expires.
   int? _roomEndsAtMs;
   bool _roomClosed = false;
+  // A hand is being bet on or played: at a shared table nobody should wait five seconds to see
+  // another player's stake or move, so the table is read every second while one is live.
+  bool _tableLive = false;
   String? _cashoutRequestId;
   int? _cashoutPoints;
   @override
@@ -53,7 +56,11 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     _room = _load();
     _game = _loadGame();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _poll());
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (_tableLive) _poll(); // _poll() itself skips while busy, off screen or in the background
+    });
   }
 
   @override
@@ -179,6 +186,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     // What cashing points back out keeps, so the room can say so before the player confirms.
     game['cashout_fee_percent'] = wallet['cashout_fee_percent'] ?? 5;
     final hand = game['hand'] as Map?;
+    _tableLive = hand?['status'] == 'betting' || hand?['status'] == 'playing';
     if (hand?['server_now_ms'] is num) _serverOffsetMs = (hand!['server_now_ms'] as num).toInt() - DateTime.now().millisecondsSinceEpoch;
     if (!mounted) return game;
     final turn = game['turn'] as Map?;

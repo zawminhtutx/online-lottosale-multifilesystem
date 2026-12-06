@@ -4,10 +4,12 @@ import { startLocalBotBanker } from './shan-banker.js';
 import { openNextHand } from './shan-hands.js';
 
 // Invoke only from the gated local-test API, inside its write transaction.
-export async function startNextLocalBot(tx, roomId) {
+// seatPassed: the player whose turn it was to bank let their time run out, so the house takes the
+// chair for this game rather than leaving the table with no hand (shan-local-clock.js).
+export async function startNextLocalBot(tx, roomId, { seatPassed = false } = {}) {
   if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) return null;
   const next = await nextBanker(tx, roomId);
-  if (!next?.is_bot) return null;
+  if (!next?.is_bot && !seatPassed) return null;
   const room = await one(tx, `SELECT owner_id FROM shan_rooms WHERE id = ? AND status = 'open'
     AND (expires_at IS NULL OR expires_at > datetime('now'))`, [roomId]);
   if (!room) return null;
@@ -19,7 +21,7 @@ export async function startNextLocalBot(tx, roomId) {
     // Insufficient funding must not roll back settlement of the previous hand.
     if (!wallet || wallet.balance < bankroll) return null;
   }
-  const turn = await startLocalBotBanker(tx, { roomId, userId: room.owner_id });
+  const turn = await startLocalBotBanker(tx, { roomId, userId: room.owner_id, seatPassed });
   const hand = await openNextHand(tx, turn.id);
   return { turnId: turn.id, handId: hand.id };
 }

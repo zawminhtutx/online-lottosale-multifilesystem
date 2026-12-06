@@ -57,6 +57,10 @@ test('game state migration creates protected round tables', async () => {
 test('local public room persists empty and starts a solo bot hand automatically', async () => {
   const user = Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id);
   await db.execute({ sql: 'UPDATE users SET balance = 100000 WHERE id = ?', args: [user] });
+  // This test jumps the clock half a minute at a time to watch the hands follow one another, which
+  // would run through the betting window of a hand just opened and empty the seat for not staking
+  // (shan-idle-bettors.js, covered in shan-online-api.test.js). Hold the window wide meanwhile.
+  await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_bet_seconds', '180')");
   const joined = await request('POST', '/api/shan/local/public-room/join', first, {});
   assert.equal(joined.status, 200);
   const room = joined.body.id;
@@ -107,6 +111,7 @@ test('local public room persists empty and starts a solo bot hand automatically'
   const ranks = game.hand.own_cards.map((c) => c.rank);
   if (ranks.includes('A') && ranks.includes('9')) assert.equal((await request('POST', `/api/shan/local/hands/${humanHand}/banker-draw`, first, {})).status, 200);
   assert.equal((await request('POST', `/api/shan/local/hands/${humanHand}/finish`, first, {})).status, 200);
+  await db.execute("DELETE FROM settings WHERE key = 'shan_bet_seconds'");
 });
 
 test('only admin can modify bot configuration', async () => {
@@ -508,7 +513,9 @@ test('local bot game can deal, stand and settle using test bankroll', async () =
   const finished = await db.execute({ sql: 'SELECT status, payout FROM shan_bets WHERE hand_id = ?', args: [hand] });
   assert.equal(finished.rows[0].status, 'settled');
   assert.equal(Number(finished.rows[0].payout), 0);
-  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [user] })).rows[0].balance), 9500);
+  // Both hands are a pair of fours — eight points, ဒို — so the spade in the banker's pair takes it, and
+  // its pair pays double: the 500 stake costs 1000 of the 1500 the bet reserved.
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [user] })).rows[0].balance), 9000);
 });
 
 test('randomly dealt local bot hand completes after the player action', async () => {
