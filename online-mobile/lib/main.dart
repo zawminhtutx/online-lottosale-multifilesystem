@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/session.dart';
+import 'widgets/connection_status.dart';
 
 // Online Lotto — the mobile app for OnlineLotto *user* accounts: same look as the POS mobile app
 // (lottery-system/mobile), but every screen reads and writes the OnlineLotto server's API.
@@ -49,7 +50,16 @@ class OnlineLottoApp extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 1100),
               child: MediaQuery(
                 data: media.copyWith(textScaler: media.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.3)),
-                child: child ?? const SizedBox.shrink(),
+                // Over every screen, on every route: whether the line is still answering.
+                child: Stack(children: [
+                  child ?? const SizedBox.shrink(),
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(child: Align(alignment: Alignment.topCenter, child: ConnectionStatus())),
+                  ),
+                ]),
               ),
             ),
           ),

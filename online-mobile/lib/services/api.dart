@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,18 @@ class Api {
   String? brandLogo;
   // Called when the server rejects the token (expired / account closed) so the app can sign out.
   void Function()? onUnauthorized;
+
+  // The state of the line, for the whole app to show (widgets/connection_status.dart). Screens keep
+  // their last good view when a request fails, which on a dropped line looks exactly like a frozen
+  // app: these two say whether what is on the screen is still being refreshed.
+  // inFlight: requests on their way. offline: the last one never reached the server.
+  final ValueNotifier<int> inFlight = ValueNotifier<int>(0);
+  final ValueNotifier<bool> offline = ValueNotifier<bool>(false);
+
+  void _lineIsUp() {
+    // Any answer at all means the line is up, an error from the server included.
+    if (offline.value) offline.value = false;
+  }
 
   String get server => _server;
   String? get token => _token;
@@ -132,15 +145,21 @@ class Api {
       if (_token != null) 'Authorization': 'Bearer $_token',
     };
     http.Response res;
+    inFlight.value++;
     try {
       final req = http.Request(method, uri)..headers.addAll(headers);
       if (body != null) req.body = jsonEncode(body);
       // 60s so a Render free-tier cold start (server was asleep, ~50s to wake) still succeeds.
       res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+      _lineIsUp();
     } on TimeoutException {
+      offline.value = true;
       throw ApiException('Online server နှင့် ချိတ်ဆက်ချိန် ကုန်သွားပါသည်');
     } catch (_) {
+      offline.value = true;
       throw ApiException('Online server နှင့် ချိတ်ဆက်၍ မရပါ');
+    } finally {
+      inFlight.value--;
     }
 
     dynamic data;
