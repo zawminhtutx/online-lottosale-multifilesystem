@@ -68,6 +68,10 @@ User app → **Game point wallet** → *ဂိမ်းပွိုင့် က
 picture of the card) redeems the card as soon as it is read; the code can also be pasted or typed.
 The points land in the game point wallet straight away.
 
+The same card is also loaded **inside the game room** — the room's menu → *ကဒ်ဖြင့် ပွိုင့်ဖြည့်မည်*,
+with the same camera, the same picture and the same typed code — so a player who runs dry mid-game
+does not have to leave the table and lose their seat to load a card.
+
 - A code can be redeemed once. A second attempt is refused with "already been used", for the same
   buyer and for anyone else holding the same code.
 - Cancelled and expired cards are refused, each with its own message.

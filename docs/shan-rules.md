@@ -90,9 +90,22 @@ no stake is lost to the clock. No new hand or banker's turn starts on borrowed t
 the banker's turn — a human banker's bankroll goes back, less the usual profit fee — empties the
 room and cancels its pending invitations. The public room is never closed this way.
 
-## Points back to money
+## Money and points, both ways, at the table
 
-In the game room: **ပွိုင့် → ငွေ ပြန်လဲမည်**. Points return to the lottery wallet at the rate they
+The game room's menu holds the whole exchange, so neither direction costs a player their seat:
+
+**ငွေ → ပွိုင့် ဝယ်မည်** buys points out of the lottery wallet at 100 Ks a point. The cost is on the
+screen before the player confirms, and the button stays dead while it is more than the wallet holds:
+lottery credit is never spendable on points, so an unlimited wallet buys only what it actually has.
+The purchase carries a request id, so a tap that times out and is tried again buys the points once.
+
+**ကဒ်ဖြင့် ပွိုင့်ဖြည့်မည်** loads a printed game point card at the table: the card's QR read with
+the camera or out of a picture of the card, or the code typed in by hand (docs/game-point-cards.md).
+Redeeming moves no Ks — the card was paid for at the counter — and a code is only ever redeemed once.
+
+Buying and loading a card are on **Game point wallet** as well, for a player who is not at a table.
+
+**ပွိုင့် → ငွေ ပြန်လဲမည်**. Points return to the lottery wallet at the rate they
 were bought at, 100 Ks a point, less the cash-out fee the admin sets (**5%** by default). The player
 is shown the fee and the exact amount they will receive before they confirm, and the reply repeats
 both. Each cash-out carries a request id, so a retry pays once.

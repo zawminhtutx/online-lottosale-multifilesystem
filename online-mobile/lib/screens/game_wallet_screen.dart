@@ -99,7 +99,7 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
       if (error != null) Text('Wallet ရယူ၍မရပါ: $error'),
       Text('Game point လက်ကျန်: ${wallet?['balance'] ?? '—'}', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
-      const Text('2D/3D wallet ငွေ ၁၀၀ = ၁ game point။ ဝယ်ပြီးသော point ကို ငွေပြန်လဲ၍ မရပါ။'),
+      const Text('2D/3D wallet ငွေ ၁၀၀ = ၁ game point။ ပွိုင့်ကို ငွေအဖြစ် ပြန်လဲလိုပါက ကစားခန်းအတွင်း ပြန်လဲနိုင်ပြီး ပြောင်းရွှေ့ခ ဖြတ်တောက်မည်။'),
       TextField(controller: points, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'ဝယ်မည့် point အရေအတွက်')),
       Builder(builder: (_) {
         final amount = int.tryParse(points.text);

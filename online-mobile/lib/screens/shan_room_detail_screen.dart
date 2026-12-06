@@ -9,6 +9,7 @@ import '../services/sound_service.dart';
 import 'shan_seats.dart';
 import 'shan_table.dart';
 import 'shan_catch_animation.dart';
+import 'qr_scan_screen.dart';
 
 class ShanRoomDetailScreen extends StatefulWidget {
   const ShanRoomDetailScreen({super.key, required this.roomId, this.onlinePublic = false});
@@ -49,6 +50,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   bool _tableLive = false;
   String? _cashoutRequestId;
   int? _cashoutPoints;
+  String? _purchaseRequestId;
+  int? _purchasePoints;
+  String? _cardRequestId, _cardRequestCode;
   @override
   void initState() {
     super.initState();
@@ -173,6 +177,139 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       setState(() { _revision++; _room = _load(); _game = _loadGame(); });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
         'ပွိုင့် ${result['points']} → ${result['credited']} ကျပ် ထည့်ပြီးပါပြီ (ပြောင်းရွှေ့ခ ${result['fee']} ကျပ်)')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+  // Money into points, at the table. A player who runs dry mid-game buys here instead of walking
+  // back out to the wallet screen and losing their seat: 100 Ks a point, the rate the wallet screen
+  // quotes, with the cost on the screen before they confirm. Lottery credit is never spendable on
+  // points — the server refuses a purchase the wallet itself cannot cover — so the button goes dead
+  // once the cost passes the balance rather than failing at the server.
+  Future<void> _buyPoints(int walletKyats) async {
+    final session = context.read<Session>();
+    final controller = TextEditingController();
+    final confirmed = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final points = int.tryParse(controller.text.trim()) ?? 0;
+        final cost = points * 100;
+        final tooMuch = cost > walletKyats;
+        return AlertDialog(
+          title: const Text('ငွေ → ပွိုင့် ဝယ်မည်'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('2D/3D wallet: ${session.money(walletKyats)} ကျပ်'),
+            const Text('ကျပ် ၁၀၀ = ၁ ပွိုင့်'),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => refresh(() {}),
+              decoration: const InputDecoration(labelText: 'ဝယ်မည့် ပွိုင့်'),
+            ),
+            if (points > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+              tooMuch
+                ? 'ကုန်ကျမည့်ငွေ ${session.money(cost)} ကျပ် — wallet ငွေ မလုံလောက်ပါ'
+                : 'wallet မှ ဖြတ်မည့်ငွေ: ${session.money(cost)} ကျပ်',
+              style: TextStyle(fontWeight: FontWeight.bold, color: tooMuch ? Theme.of(ctx).colorScheme.error : null))),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('မလုပ်တော့')),
+            FilledButton(
+              onPressed: points > 0 && !tooMuch ? () => Navigator.pop(ctx, points) : null,
+              child: const Text('ဝယ်မည်'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (confirmed == null || !mounted) return;
+    // One id per amount, so a tap that times out and is tried again buys the points once.
+    if (_purchasePoints != confirmed) {
+      final random = Random.secure();
+      _purchaseRequestId = 'points_${List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join()}';
+      _purchasePoints = confirmed;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await Api.instance.post('/game-wallet/purchase', {'points': confirmed, 'request_id': _purchaseRequestId}) as Map;
+      _purchaseRequestId = null;
+      _purchasePoints = null;
+      if (!mounted) return;
+      await context.read<Session>().refresh();
+      if (!mounted) return;
+      setState(() { _revision++; _room = _load(); _game = _loadGame(); });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        'ပွိုင့် ${result['points']} ဝယ်ပြီးပါပြီ — လက်ကျန် ${result['balance']} point')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+  // A printed card, loaded at the table. The QR on the card holds the code and nothing else, so it
+  // is read with the camera or out of a picture of the card (a screenshot, or what the seller sent
+  // in a chat) and goes straight in; typing the code by hand still works. The request id is kept
+  // per code, so a tap that times out and is tried again loads the card once, never twice.
+  Future<void> _redeemCard() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final typed = controller.text.trim().toUpperCase();
+        Future<void> scan() async {
+          final scanned = await Navigator.of(ctx).push<String>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
+          final found = (scanned ?? '').trim().toUpperCase();
+          if (found.isEmpty || !ctx.mounted) return;
+          Navigator.pop(ctx, found);
+        }
+        return AlertDialog(
+          title: const Text('ကဒ်ဖြင့် ပွိုင့်ဖြည့်မည်'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('ကဒ်ပေါ်ပါ QR ကို ကင်မရာဖြင့် (သို့) ဖုန်းထဲရှိ ကဒ်ပုံမှ ဖတ်နိုင်သည်။'),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: scan,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('QR ဖတ်မည် (ကင်မရာ / ပုံ)'),
+            )),
+            const SizedBox(height: 8),
+            TextField(
+              controller: controller,
+              textCapitalization: TextCapitalization.characters,
+              onChanged: (_) => refresh(() {}),
+              decoration: const InputDecoration(labelText: 'ကဒ် ကုဒ်', hintText: 'GP-XXXX-XXXX-XXXX'),
+            ),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('မလုပ်တော့')),
+            FilledButton(
+              onPressed: typed.length >= 6 ? () => Navigator.pop(ctx, typed) : null,
+              child: const Text('ပွိုင့်ဖြည့်မည်'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (code == null || !mounted) return;
+    if (_cardRequestCode != code) {
+      final random = Random.secure();
+      _cardRequestId = 'card_${List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join()}';
+      _cardRequestCode = code;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await Api.instance.post('/game-wallet/redeem', {'code': code, 'request_id': _cardRequestId}) as Map;
+      _cardRequestId = null;
+      _cardRequestCode = null;
+      if (!mounted) return;
+      await context.read<Session>().refresh();
+      if (!mounted) return;
+      setState(() { _revision++; _room = _load(); _game = _loadGame(); });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ကဒ်မှ ${result['points']} point ဖြည့်ပြီးပါပြီ')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
@@ -589,16 +726,36 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
             if (lastResult != null && lastResult['hand_id'] != hand?['id']) _resultTile(lastResult, previous: true),
           ]);
         }),
+        // ငွေ ↔ ပွိုင့်, both ways, inside the room: buying points and cashing a win out are the two
+        // halves of one exchange, so they sit together here and neither costs the player their seat.
         FutureBuilder<dynamic>(future: _game, builder: (context, walletSnapshot) {
           final game = walletSnapshot.data as Map?;
           final available = (game?['game_point_balance'] as num?)?.toInt() ?? 0;
           final feePercent = (game?['cashout_fee_percent'] as num?)?.toInt() ?? 5;
-          return ListTile(
-            leading: const Icon(Icons.currency_exchange),
-            title: const Text('ပွိုင့် → ငွေ ပြန်လဲမည်'),
-            subtitle: Text('သုံးနိုင် $available point · ပွိုင့် ၁ = ၁၀၀ ကျပ် · ပြောင်းရွှေ့ခ $feePercent% ပြန်လည်ရယူမည်'),
-            onTap: _busy || available <= 0 ? null : () => _cashout(available, feePercent),
-          );
+          final session = context.watch<Session>();
+          return Column(children: [
+            const Divider(height: 1),
+            const ListTile(dense: true, title: Text('ဂိမ်းပွိုင့် လဲလှယ်မှု', style: TextStyle(fontWeight: FontWeight.bold))),
+            ListTile(
+              leading: const Icon(Icons.add_card),
+              title: const Text('ငွေ → ပွိုင့် ဝယ်မည်'),
+              subtitle: Text('2D/3D wallet ${session.money(session.balance)} ကျပ် · ကျပ် ၁၀၀ = ၁ ပွိုင့်'),
+              onTap: _busy ? null : () => _buyPoints(session.balance),
+            ),
+            ListTile(
+              leading: const Icon(Icons.qr_code_scanner),
+              title: const Text('ကဒ်ဖြင့် ပွိုင့်ဖြည့်မည်'),
+              subtitle: const Text('ဂိမ်းပွိုင့် ကဒ်ပေါ်ပါ QR ကို ကင်မရာ (သို့) ကဒ်ပုံမှ ဖတ်ပြီး ဖြည့်မည်'),
+              onTap: _busy ? null : _redeemCard,
+            ),
+            ListTile(
+              leading: const Icon(Icons.currency_exchange),
+              title: const Text('ပွိုင့် → ငွေ ပြန်လဲမည်'),
+              subtitle: Text('သုံးနိုင် $available point · ပွိုင့် ၁ = ၁၀၀ ကျပ် · ပြောင်းရွှေ့ခ $feePercent% ပြန်လည်ရယူမည်'),
+              onTap: _busy || available <= 0 ? null : () => _cashout(available, feePercent),
+            ),
+            const Divider(height: 1),
+          ]);
         }),
         ExpansionTile(title: Text('Room ကစားသူများ (${members.length})'), children: [
           ...members.map((member) => ListTile(
