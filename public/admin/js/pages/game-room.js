@@ -1,0 +1,118 @@
+import { api } from '/common/js/api.js';
+import { t } from '/common/js/i18n.js';
+import { h, mount, pageHeader, toast, money, dateTime } from '/common/js/ui.js';
+import { shanStyles, shanNumber as number, shanField as field } from '../shan-styles.js';
+
+// Running the game room: the switch that opens and shuts the game itself, what an hour of a room
+// costs the player who opens it, and the house wallet the game pays out of. The bot's own numbers
+// and who may sell point cards stay on ရှမ်းကိုးမီး Settings.
+export default async function gameRoom(main) {
+  mount(main, pageHeader(t('Game Room')), h('p', {}, 'Loading…'));
+  let wallet, gameMode, rent;
+  try { [wallet, gameMode, rent] = await Promise.all([api.get('/shan/house-wallet'), api.get('/shan/game-mode'), api.get('/shan/room-settings')]); }
+  catch (e) { mount(main, pageHeader(t('Game Room')), h('p', {}, `ဖွင့်မရပါ: ${e.message}`), h('button', { onclick: () => gameRoom(main) }, 'ပြန်စမ်းမည်')); return; }
+
+  // One switch for the game itself. Shutting it takes the game routes and the clock away, so it is
+  // refused while a hand is in play or a stake is still held — the button says so rather than
+  // failing silently. A hand still waiting for its first bet holds nothing and does not block it.
+  const gameState = h('p', { class: 'muted' });
+  const gameButton = h('button', { type: 'button', class: 'btn btn-primary' });
+  const paintGame = () => {
+    gameButton.textContent = gameMode.enabled ? 'Game mode ပိတ်မည်' : 'Game mode ဖွင့်မည်';
+    gameButton.className = gameMode.enabled ? 'btn btn-danger' : 'btn btn-primary';
+    gameButton.disabled = Boolean(gameMode.enabled && (gameMode.busy || gameMode.forced_on));
+    gameState.textContent = gameMode.enabled
+      ? (gameMode.forced_on
+          ? 'Game mode ဖွင့်ထားသည် — server environment (SHAN_ONLINE_GAME=1) မှ ဖွင့်ထားသဖြင့် ဤနေရာမှ ပိတ်လို့မရပါ။'
+          : gameMode.busy
+            ? 'Game mode ဖွင့်ထားသည် — ကစားနေသောလက်များ ရှိနေသဖြင့် ယခု ပိတ်လို့မရပါ။ ပြီးဆုံးမှ ပြန်စမ်းပါ။'
+            : 'Game mode ဖွင့်ထားသည် — user၊ master နှင့် agent အားလုံး ကစားနိုင်သည်။')
+      : 'Game mode ပိတ်ထားသည် — ကစားခန်းများ ဝင်လို့မရပါ။';
+  };
+  gameButton.addEventListener('click', async () => {
+    const turningOff = gameMode.enabled;
+    gameButton.disabled = true;
+    try {
+      await api.post(`/shan/game-mode/${turningOff ? 'disable' : 'enable'}`, {});
+      gameMode = await api.get('/shan/game-mode');
+      paintGame();
+      toast(turningOff ? 'Game mode ပိတ်ပြီးပါပြီ' : 'Game mode ဖွင့်ပြီးပါပြီ', 'good');
+    } catch (e) {
+      gameMode = await api.get('/shan/game-mode').catch(() => gameMode);
+      paintGame();
+      toast(`${turningOff ? 'ပိတ်မရပါ' : 'ဖွင့်မရပါ'}: ${e.message}`, 'bad');
+    }
+  });
+  paintGame();
+  const gameCard = h('section', { class: 'shan-card' },
+    h('h2', {}, 'Game mode'),
+    h('p', {}, 'ဖွင့်လိုက်မှ ကစားခန်းများ ဝင်နိုင်မည်။ ပိတ်လိုက်ပါက ကစားခန်းများနှင့် ဂိမ်းနာရီ ရပ်မည် — ကစားနေသောလက် ပြီးဆုံးပြီးမှ ပိတ်နိုင်သည်။'),
+    gameButton, gameState);
+
+  const hourPrice = number(rent.hour_price, 0, 100000000);
+  const maxHours = number(rent.max_hours, 1, 24);
+  const cashoutFee = number(rent.cashout_fee_percent, 0, 100);
+  const betSeconds = number(rent.bet_seconds, 5, 180);
+  const turnSeconds = number(rent.turn_seconds, 5, 120);
+  const nextHandSeconds = number(rent.next_hand_seconds, 5, 120);
+  const rentPreview = h('p', { class: 'muted' });
+  const paintRent = () => {
+    const price = Number(hourPrice.value);
+    const hours = Number(maxHours.value);
+    rentPreview.textContent = price === 0
+      ? 'ဖွင့်ခ ၀ ဖြစ်နေသဖြင့် room များ အခမဲ့ ဖြစ်ပြီး အချိန်ကန့်သတ်ချက် မရှိပါ။'
+      : `${hours} နာရီအထိ ဝယ်နိုင်မည် — ၁ နာရီ ${money(price)} point၊ ${hours} နာရီ ${money(price * hours)} point။ နာရီပြည့်ပါက room အလိုအလျောက် ပိတ်မည်။`;
+  };
+  for (const input of [hourPrice, maxHours]) input.addEventListener('input', paintRent);
+  paintRent();
+  const rentForm = h('form', { class: 'shan-card', onsubmit: async (event) => {
+    event.preventDefault();
+    const button = rentForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      rent = await api.put('/shan/room-settings', { hour_price: Number(hourPrice.value), max_hours: Number(maxHours.value),
+        cashout_fee_percent: Number(cashoutFee.value), bet_seconds: Number(betSeconds.value),
+        turn_seconds: Number(turnSeconds.value), next_hand_seconds: Number(nextHandSeconds.value) });
+      paintRent();
+      toast('Room ဖွင့်ခ သိမ်းပြီးပါပြီ', 'good');
+    } catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
+    finally { button.disabled = false; }
+  } },
+    h('h2', {}, 'Room ဖွင့်ခ၊ လောင်းချိန် နှင့် ပွိုင့်ပြန်လဲခ'),
+    h('p', {}, 'Room ဖွင့်သူ၏ ဂိမ်းပွိုင့်မှ နာရီအလိုက် ကြိုတင် ဖြတ်မည်။ နာရီပြည့်လျှင် ကစားနေသောလက် ပြီးဆုံးပြီးချိန်တွင် room ပိတ်မည်။'),
+    field('၁ နာရီ ဖွင့်ခ (point)', hourPrice),
+    field('အများဆုံး ဝယ်နိုင်သော နာရီ', maxHours),
+    field('လောင်းကြေး ထည့်ရမယ့် အချိန် (စက္ကန့်)', betSeconds),
+    h('p', { class: 'muted' }, 'ဒီအချိန်အတွင်း လောင်းကြေး မထည့်သူ့ကို အဲဒီလက် ချန်လွတ်မည်။ ကစားသမား တစ်ယောက်ထဲ ရှိပြီး မလောင်းဘဲ နေပါက ပွဲကို ရပ်ပြီး အဲဒီသူ့ကို ' +
+      'room ထဲက ထုတ်မည် — ပြန်ဝင်မှ ပြန်ကစားနိုင်မည်။'),
+    field('အလှည့် တစ်ခု အချိန် (စက္ကန့်)', turnSeconds),
+    h('p', { class: 'muted' }, 'ကစားသမား ဖဲဆွဲ/ရပ်၊ ဒိုင်အလှည့်၊ နှင့် ဒိုင်လုပ်မည့်သူ ထိုင်ရမယ့် အချိန်။ ကုန်လွန်ပါက ဒိုင်ဖဲကို bot အဆုံးတိုင် ကစားပေးမည်။'),
+    field('လက်နှစ်လက်အကြား အချိန် (စက္ကန့်)', nextHandSeconds),
+    field('ပွိုင့် → ငွေ ပြန်လဲခ (%)', cashoutFee),
+    rentPreview,
+    h('p', { class: 'muted' }, 'ပွိုင့် ၁ = ၁၀၀ ကျပ်။ ပြန်လဲသည့်အခါ အထက်ပါ % ကို ဖြတ်တောက်မည်ဖြစ်ကြောင်း player ကို ကစားခန်းတွင် ပြပြီးမှ အတည်ပြုခိုင်းသည်။'),
+    h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
+
+  const amount = number('', 1, 1000000000), note = h('input', { type: 'text', maxlength: 255, required: true });
+  let pendingKey, requestId, busy = false;
+  async function move(action) {
+    if (busy) return;
+    if (!amount.reportValidity() || !note.reportValidity() || !note.value.trim()) { toast('ပမာဏနှင့် မှတ်ချက် ထည့်ပါ', 'bad'); return; }
+    const key = JSON.stringify([action, amount.value, note.value.trim()]);
+    if (key !== pendingKey) { pendingKey = key; requestId = `house_${crypto.randomUUID().replaceAll('-', '')}`; }
+    busy = true; buttons.forEach(b => b.disabled = true);
+    try { await api.post(`/shan/house-wallet/${action}`, { amount: Number(amount.value), note: note.value.trim(), request_id: requestId }); pendingKey = null; toast('House wallet စာရင်းသိမ်းပြီးပါပြီ', 'good'); await gameRoom(main); }
+    catch (e) { toast(`လုပ်ဆောင်မရပါ: ${e.message}`, 'bad'); }
+    finally { busy = false; buttons.forEach(b => b.disabled = false); }
+  }
+  const buttons = [h('button', { type: 'button', class: 'btn btn-primary', onclick: () => move('deposit') }, 'Point ဖြည့်'), h('button', { type: 'button', class: 'btn', onclick: () => move('withdraw') }, 'Point ထုတ်')];
+  const history = h('div', {}, ...(wallet.transactions ?? []).map(row => h('div', { class: 'shan-entry' }, h('strong', {}, `${row.type} · ${money(row.amount)} point`), h('span', {}, `${dateTime(row.created_at)} · ${row.note ?? ''} · လက်ကျန် ${money(row.balance_after)}`))));
+  const walletCard = h('section', { class: 'shan-card' },
+    h('h2', {}, 'House wallet'),
+    h('p', {}, `လက်ကျန်: ${money(wallet.balance)} point`),
+    field('ဖြည့် / ထုတ်မည့် point', amount), field('မှတ်ချက်', note),
+    h('div', { class: 'shan-actions' }, buttons),
+    h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history);
+
+  mount(main, pageHeader(t('Game Room')), h('div', { class: 'shan-grid' }, gameCard, rentForm, walletCard), shanStyles());
+}

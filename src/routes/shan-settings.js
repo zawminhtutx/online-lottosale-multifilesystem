@@ -8,6 +8,7 @@ import { canCoverMinimumBet } from '../services/shan-settlement.js';
 import { badRequest } from '../errors.js';
 import { onlineShanEnabled } from '../services/shan-online-public.js';
 import { roomRentTerms } from '../services/shan-room-time.js';
+import { bettingSeconds, nextHandSeconds, playerTurnSeconds } from '../services/shan-bet-policy.js';
 import { cashoutFeePercent } from '../services/game-points.js';
 
 export const router = Router();
@@ -29,15 +30,25 @@ const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true,
 
 router.get('/fees', requireRole('user', 'agent', 'master', 'admin'), async (_req, res) => res.json(await currentShanFees(db)));
 
+// A hand still in play, or a stake still held, has to finish before the game can be shut: turning
+// it off takes the game routes and the clock away, and held money must not be left behind them. A
+// hand that is only taking bets, with none placed, holds nothing — the rooms read a live hand the
+// same way (shan-online-public.js, shan-rooms.js), so it must not stand in the way of the switch
+// either: one left behind by a clock that stopped would otherwise hold the game open for good.
+const liveHandSql = `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+  WHERE t.status = 'active' AND (h.status = 'playing'
+    OR (h.status = 'betting' AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held'))) LIMIT 1`;
+// Those empty betting hands are settled away as the game shuts, the way an emptied room settles its
+// own (finishTestBotBanker), so the next hand is dealt fresh when the game is opened again.
+const settleEmptyBettingHandsSql = `UPDATE shan_hands SET status = 'settled', settled_at = datetime('now')
+  WHERE status = 'betting' AND turn_id IN (SELECT id FROM shan_banker_turns WHERE status = 'active')
+    AND NOT EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = shan_hands.id AND b.status = 'held')`;
+
 router.get('/game-mode', requireRole('admin'), async (_req, res) => {
   res.json({
     enabled: await onlineShanEnabled(db),
-    // A hand still in play, or a bet still held, has to be settled before the game can be shut:
-    // turning it off takes the game routes and the clock away, and a held stake must not be left
-    // behind them. This says whether that is the case right now.
-    busy: Boolean(await one(db, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
-      WHERE t.status = 'active' AND (h.status <> 'settled'
-        OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`)),
+    // Whether a hand or a stake stands in the way of shutting it right now.
+    busy: Boolean(await one(db, liveHandSql)),
     // The environment can force the game on; the switch below cannot override that.
     forced_on: process.env.SHAN_ONLINE_GAME === '1',
   });
@@ -57,13 +68,12 @@ router.post('/game-mode/enable', requireRole('admin'), async (_req, res) => {
 });
 
 // Shutting the game: the routes and the clock go away with it, so nothing may still be in play.
-// Settled hands and a paused banker turn are fine — they pick up again when it is turned back on.
+// Settled hands and a paused banker turn are fine — they pick up again when it is turned back on,
+// and so is a hand still waiting for its first bet (liveHandSql).
 router.post('/game-mode/disable', requireRole('admin'), async (_req, res) => {
   await withTransaction(async (tx) => {
-    const live = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
-      WHERE t.status = 'active' AND (h.status <> 'settled'
-        OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`);
-    if (live) throw badRequest('ကစားနေသော လက်များ ပြီးဆုံးပြီးမှ Game mode ပိတ်နိုင်ပါသည်');
+    if (await one(tx, liveHandSql)) throw badRequest('ကစားနေသော လက်များ ပြီးဆုံးပြီးမှ Game mode ပိတ်နိုင်ပါသည်');
+    await tx.execute(settleEmptyBettingHandsSql);
     await tx.execute("INSERT INTO settings(key, value, updated_at) VALUES ('shan_online_game_enabled', '0', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = '0', updated_at = datetime('now')");
   });
   res.json({ enabled: await onlineShanEnabled(db), forced_on: process.env.SHAN_ONLINE_GAME === '1' });
@@ -89,11 +99,22 @@ const roomSettingsSchema = z.object({
   hour_price: z.number().int().min(0).max(100000000),
   max_hours: z.number().int().min(1).max(24),
   cashout_fee_percent: z.number().int().min(0).max(100),
+  // How long a hand takes bets. A player who stakes nothing by then sits the hand out, and a lone
+  // player who stakes nothing is shown the door (shan-idle-bettors.js). Left out, it keeps the
+  // window it has: this is also how the rent form saved it before the window existed.
+  bet_seconds: z.number().int().min(5).max(180).optional(),
+  // One move's time: a player's draw-or-stand, the banker's own move, and how long the next
+  // banker's seat is held for them. Running out hands the move to the house.
+  turn_seconds: z.number().int().min(5).max(120).optional(),
+  // The pause between a hand settling and the next being dealt.
+  next_hand_seconds: z.number().int().min(5).max(120).optional(),
 }).strict();
 
 router.get('/room-settings', requireRole('admin'), async (_req, res) => {
-  const [terms, feePercent] = await Promise.all([roomRentTerms(db), cashoutFeePercent(db)]);
-  res.json({ ...terms, cashout_fee_percent: feePercent });
+  const [terms, feePercent, betSeconds, turnSeconds, nextHand] = await Promise.all([roomRentTerms(db),
+    cashoutFeePercent(db), bettingSeconds(db), playerTurnSeconds(db), nextHandSeconds(db)]);
+  res.json({ ...terms, cashout_fee_percent: feePercent, bet_seconds: betSeconds,
+    turn_seconds: turnSeconds, next_hand_seconds: nextHand });
 });
 
 router.put('/room-settings', requireRole('admin'), async (req, res) => {
@@ -102,6 +123,9 @@ router.put('/room-settings', requireRole('admin'), async (req, res) => {
     ['shan_room_hour_price', String(body.hour_price)],
     ['shan_room_max_hours', String(body.max_hours)],
     ['game_point_cashout_fee_percent', String(body.cashout_fee_percent)],
+    ...(body.bet_seconds === undefined ? [] : [['shan_bet_seconds', String(body.bet_seconds)]]),
+    ...(body.turn_seconds === undefined ? [] : [['shan_turn_seconds', String(body.turn_seconds)]]),
+    ...(body.next_hand_seconds === undefined ? [] : [['shan_next_hand_seconds', String(body.next_hand_seconds)]]),
   ];
   await withTransaction(async (tx) => {
     for (const [settingKey, value] of rows) {
@@ -109,8 +133,10 @@ router.put('/room-settings', requireRole('admin'), async (req, res) => {
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, args: [settingKey, value] });
     }
   });
-  const [terms, feePercent] = await Promise.all([roomRentTerms(db), cashoutFeePercent(db)]);
-  res.json({ ...terms, cashout_fee_percent: feePercent });
+  const [terms, feePercent, betSeconds, turnSeconds, nextHand] = await Promise.all([roomRentTerms(db),
+    cashoutFeePercent(db), bettingSeconds(db), playerTurnSeconds(db), nextHandSeconds(db)]);
+  res.json({ ...terms, cashout_fee_percent: feePercent, bet_seconds: betSeconds,
+    turn_seconds: turnSeconds, next_hand_seconds: nextHand });
 });
 
 router.get('/settings', requireRole('admin'), async (_req, res) => {

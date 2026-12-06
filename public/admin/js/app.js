@@ -16,6 +16,7 @@ import commissions from '/common/js/pages/commissions.js';
 import sale from './pages/sale.js';
 import masterSettings from './pages/master-settings.js';
 import shanSettings from './pages/shan-settings.js';
+import gameRoom from './pages/game-room.js';
 import gamePointVouchers from './pages/game-point-vouchers.js';
 
 // The admin only opens master accounts. A master runs its own book and its own tree: files, terms,
@@ -60,6 +61,8 @@ startApp({
     [/^\/slip-cancel-requests$/, staffOnly(slipCancelRequests)],
     [/^\/settings$/, bookOnly(masterSettings)],
     [/^\/shan-settings$/, onlyFor(['admin'], shanSettings)],
+    // Opening the game room, its hourly rent and the house wallet: the admin's, like game settings.
+    [/^\/game-room$/, onlyFor(['admin'], gameRoom)],
     // Game point cards are printed money: the admin prints them, and so does a master the admin has
     // switched on (users.point_card_access). The server refuses everyone else.
     [/^\/game-point-vouchers$/, onlyFor(['admin', 'master'], gamePointVouchers)],
@@ -80,6 +83,7 @@ startApp({
     { href: '#/wallet-requests', icon: '⇅', label: 'Wallet requests', active: (p) => p === '/wallet-requests', visible: notAdmin },
     { href: '#/slip-cancel-requests', icon: '🗑', label: 'Slip delete requests', active: (p) => p === '/slip-cancel-requests', visible: notAdmin },
     { href: '#/settings', icon: '⚙', label: 'Settings', active: (p) => p === '/settings', visible: masterNav },
+    { href: '#/game-room', icon: '🎲', label: 'Game Room', active: (p) => p === '/game-room', visible: adminNav },
     { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
     { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: sellsPointCards },
     { href: '#/profile', icon: '👤', label: 'Profile', active: (p) => p === '/profile' },

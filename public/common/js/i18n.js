@@ -573,6 +573,9 @@ export const MY = {
   'No bets': 'မထိုးရသေး',
   'Wallet requests': 'ငွေသွင်း/ထုတ် တောင်းဆိုမှု',
 
+  // ဂိမ်းခန်း (admin dashboard → Game Room): ဂိမ်းဖွင့်/ပိတ်၊ room ဖွင့်ခ နှင့် House wallet
+  'Game Room': 'ဂိမ်းခန်း',
+
   // ဂိမ်းပွိုင့် ကဒ် (admin dashboard → Game point cards)
   'Game point cards': 'ဂိမ်းပွိုင့် ကဒ်များ',
   'Game point card': 'ဂိမ်းပွိုင့် ကဒ်',
