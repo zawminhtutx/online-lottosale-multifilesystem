@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/session.dart';
+import '../services/sound_service.dart';
 import 'big2_plays.dart';
 import 'big2_table.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
@@ -36,6 +37,10 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   bool _closed = false;
   // The cards the player has lifted out of their hand, by value so the set survives a reload.
   final Set<int> picked = {};
+  // How many plays this trick had when the table was last read: one more of them means a card has
+  // landed, whoever put it there, and that is what the sound is for.
+  int _playsSeen = 0;
+  int? _gameSeen;
   Timer? _poll;
   Timer? _tick;
 
@@ -63,6 +68,14 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
     try {
       final data = await Api.instance.get('/big2/rooms/${widget.roomId}/table') as Map;
       if (!mounted) return;
+      // A card has gone down on the table since this screen last looked: the slap of it, once,
+      // however many plays arrived together (services/sound_service.dart).
+      final game = data['game'] as Map?;
+      final gameId = (game?['id'] as num?)?.toInt();
+      final plays = (game?['plays'] as List? ?? const []).length;
+      if (gameId != null && gameId == _gameSeen && plays > _playsSeen) SoundService.instance.big2Play();
+      _gameSeen = gameId;
+      _playsSeen = plays;
       setState(() {
         table = data;
         error = null;
@@ -165,103 +178,122 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
     return Scaffold(
       backgroundColor: const Color(0xff101f24),
       endDrawer: _drawer(room, members, me),
-      body: Stack(children: [
-        Positioned.fill(child: Big2Table(
-          room: room,
-          game: game,
-          members: members,
-          userId: me,
-          selected: picked,
-          onToggle: (card) => setState(() {
-            final value = big2CardValue(card);
-            if (!picked.remove(value)) picked.add(value);
-          }),
-          lastResult: table!['last_result'] as Map?,
-          seconds: _seconds,
-        )),
+      // The table above, the buttons below it: nothing is laid over the player's own cards, which
+      // is where they have to be able to see and tap every one of thirteen.
+      body: Column(children: [
+        Expanded(child: Stack(children: [
+          Positioned.fill(child: Big2Table(
+            room: room,
+            game: game,
+            members: members,
+            userId: me,
+            selected: picked,
+            onToggle: (card) => setState(() {
+              final value = big2CardValue(card);
+              if (!picked.remove(value)) picked.add(value);
+            }),
+            lastResult: table!['last_result'] as Map?,
+            seconds: _seconds,
+          )),
 
-        // The way out, the table's name, and the drawer of figures.
-        Positioned(top: 0, left: 0, right: 0, child: SafeArea(
-          child: Row(children: [
-            IconButton(onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.arrow_back, color: Colors.white)),
-            Expanded(child: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-            if (error != null) const Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 18),
-            IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh, color: Colors.white)),
-            Builder(builder: (context) => IconButton(
-              onPressed: () => Scaffold.of(context).openEndDrawer(),
-              icon: const Icon(Icons.info_outline, color: Colors.white))),
-          ]),
-        )),
-
-        // What there is to do, over the felt.
-        Positioned(right: 10, bottom: 8, child: SafeArea(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (canStart)
-              FilledButton.icon(
-                onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('ပွဲစမည်'),
-              ),
-            if (game == null && !canStart)
-              Text(room['kind'] == 'public' ? 'ကစားသမား စောင့်ဆိုင်းနေသည်' : 'ကစားခန်း ဖွင့်ထားသူ ပွဲစသည်အထိ စောင့်ပါ',
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            if (game != null && mine.isNotEmpty) ...[
-              // ဖဲရွေး: the hand's cheapest play of each size that answers the table. A size the
-              // hand cannot make a play of is not offered at all (big2_plays.dart).
-              if (myTurn) Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (final size in big2PlaySizes)
-                    if (_pick(size) != null) Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: OutlinedButton(
-                        onPressed: busy ? null : () => setState(() {
-                          picked
-                            ..clear()
-                            ..addAll(_pick(size)!.map(big2CardValue));
-                        }),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xffbfe6c9),
-                          side: const BorderSide(color: Color(0x66bfe6c9)),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text('$size ချပ်'),
-                      ),
-                    ),
-                ]),
-              ),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                OutlinedButton(
-                  onPressed: busy || !myTurn || onTable == null ? null : () => _act(
-                    () => Api.instance.post('/big2/games/${game['id']}/pass', {}), done: 'ဖြတ်လိုက်ပါပြီ'),
-                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xffffdc91)),
-                  child: const Text('ဖြတ်မည်'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: busy || !myTurn || _pickedCards.isEmpty ? null : () => _act(
-                    () => Api.instance.post('/big2/games/${game['id']}/play', {'cards': _pickedCards})),
-                  child: Text(_pickedCards.isEmpty ? 'ဖဲရွေးပါ' : 'ချမည် (${_pickedCards.length})'),
-                ),
-              ]),
-              if (!myTurn) const Padding(padding: EdgeInsets.only(top: 4),
-                child: Text('အခြားသူ၏ အလှည့်', style: TextStyle(color: Colors.white54, fontSize: 11))),
-              // The seat was stood in for while this phone was away; reading the table has handed
-              // it back, so the next move is the player's again (services/big2-game.js).
-              if (game['my_seat_bot_played'] == true) const Padding(padding: EdgeInsets.only(top: 4),
-                child: Text('သင့်ကိုယ်စား Bot ကစားပေးနေသည် — သင့်အလှည့်တွင် ဖဲချပါ',
-                  style: TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold))),
-            ],
-          ],
-        ))),
+          // The way out, the table's name, and the drawer of figures.
+          Positioned(top: 0, left: 0, right: 0, child: SafeArea(
+            child: Row(children: [
+              IconButton(onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back, color: Colors.white)),
+              Expanded(child: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+              if (error != null) const Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 18),
+              IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh, color: Colors.white)),
+              Builder(builder: (context) => IconButton(
+                onPressed: () => Scaffold.of(context).openEndDrawer(),
+                icon: const Icon(Icons.info_outline, color: Colors.white))),
+            ]),
+          )),
+        ])),
+        _bar(room, game, mine, myTurn: myTurn, onTable: onTable, canStart: canStart),
       ]),
+    );
+  }
+
+  // What there is to do, under the cards rather than over them: the ဖဲရွေး buttons for the sizes
+  // this hand can actually answer with, then Pass and ချမည်.
+  Widget _bar(Map room, Map? game, List<Map> mine,
+      {required bool myTurn, required Map? onTable, required bool canStart}) {
+    final sizes = game == null || !myTurn
+        ? const <int>[]
+        : [for (final size in big2PlaySizes) if (_pick(size) != null) size];
+    return Container(
+      width: double.infinity,
+      color: const Color(0xff0b171b),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      child: SafeArea(
+        top: false,
+        child: Row(children: [
+          // On the left, what the table is waiting for or what is being played for the player.
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (game == null)
+              Text(canStart
+                  ? 'ပွဲစနိုင်ပါပြီ'
+                  : room['kind'] == 'public' ? 'ကစားသမား စောင့်ဆိုင်းနေသည်' : 'ကစားခန်း ဖွင့်ထားသူ ပွဲစသည်အထိ စောင့်ပါ',
+                style: const TextStyle(color: Colors.white70, fontSize: 12))
+            else if (game['my_seat_bot_played'] == true)
+              const Text('သင့်ကိုယ်စား Bot ကစားပေးနေသည် — သင့်အလှည့်တွင် ဖဲချပါ',
+                style: TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold))
+            else if (!myTurn)
+              const Text('အခြားသူ၏ အလှည့်', style: TextStyle(color: Colors.white54, fontSize: 12))
+            else if (sizes.isEmpty && onTable != null)
+              const Text('ဖိနိုင်သော ဖဲ မရှိပါ — Pass', style: TextStyle(color: Color(0xffffc9a3), fontSize: 12))
+            else
+              Text(_pickedCards.isEmpty ? 'ဖဲရွေးပါ (သို့) အောက်မှ အရေအတွက် နှိပ်ပါ' : 'ရွေးထား ${_pickedCards.length} ချပ်',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            if (sizes.isNotEmpty) Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(spacing: 6, children: [
+                for (final size in sizes)
+                  OutlinedButton(
+                    onPressed: busy ? null : () => setState(() {
+                      picked
+                        ..clear()
+                        ..addAll(_pick(size)!.map(big2CardValue));
+                    }),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xffbfe6c9),
+                      side: const BorderSide(color: Color(0x66bfe6c9)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                      minimumSize: Size.zero,
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text('$size ချပ်'),
+                  ),
+              ]),
+            ),
+          ])),
+          const SizedBox(width: 8),
+          if (canStart)
+            FilledButton.icon(
+              onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('ပွဲစမည်'),
+            ),
+          if (game != null && mine.isNotEmpty) ...[
+            OutlinedButton(
+              onPressed: busy || !myTurn || onTable == null ? null : () => _act(
+                () => Api.instance.post('/big2/games/${game['id']}/pass', {}), done: 'Pass လုပ်ပြီးပါပြီ'),
+              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xffffdc91)),
+              child: const Text('Pass'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: busy || !myTurn || _pickedCards.isEmpty ? null : () => _act(
+                () => Api.instance.post('/big2/games/${game['id']}/play', {'cards': _pickedCards})),
+              child: Text(_pickedCards.isEmpty ? 'ချမည်' : 'ချမည် (${_pickedCards.length})'),
+            ),
+          ],
+        ]),
+      ),
     );
   }
 

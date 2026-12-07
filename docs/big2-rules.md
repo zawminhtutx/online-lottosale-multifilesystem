@@ -48,7 +48,7 @@ suit.
   two or three that card may not have been dealt at all; then whoever holds the lowest card in play
   opens, with anything.
 - **Answering.** A play is answered only by **the same number of cards**, and only by one that beats
-  it. A player who cannot or will not **ဖြတ်မည် (pass)**.
+  it. A player who cannot or will not **Pass**.
 - **Nobody passes to a clear table.** Whoever is on turn with nothing to beat has to play.
 - **A trick.** When everybody else has passed, the table is cleared and whoever led it leads again,
   with any play they like.
@@ -172,24 +172,32 @@ The player app's table is the ရှမ်းကိုးမီး one's twin �
 look like two tables of one house (`online-mobile/lib/screens/big2_table.dart`). It turns the phone
 on its side, because thirteen cards want the long edge of it.
 
-On the felt: what the table is played for and the clock on whoever has the move; the play that has
-to be beaten, with who put it there; the other seats round the edge, each with its name, the backs
-of its cards and a word on whether it has passed, the seat on the move ringed in gold. The player's
-own thirteen cards lie along the bottom — **tap to lift a card, tap again to put it back** — with
-**ဖြတ်မည်** and **ချမည်** beside them, and **ပွဲစမည်** between games.
+On the felt: what the table is played for and the clock on whoever has the move; the other seats
+round the edge, each with its name, the backs of its cards and a word on whether it has passed, the
+seat on the move ringed in gold. The player's own thirteen cards lie along the bottom — **tap to
+lift a card, tap again to put it back**.
 
-Over those, on the player's turn, are the **ဖဲရွေး** buttons: **၁ ချပ် · ၂ ချပ် · ၃ ချပ် · ၅ ချပ်**.
-Each lifts the hand's *cheapest* play of its own size that answers what is on the table, keeping the
-big cards back, and **a size the hand cannot make a play of is not offered at all** — no pair in
-hand, no ၂ ချပ် button; a single on the table, no ၅ ချပ် button, since only a single answers a
-single. The buttons only save the player the picking: every play is still checked by the server when
-it is sent (`online-mobile/lib/screens/big2_plays.dart`, and `must_include` on the game view carries
-the ၃ ဒေါင့် that an opening play has to hold). Between games the middle of the
-table says what the last one did, seat by seat.
+The plays of the trick lie **side by side** in the middle, in the order they were made (`trick` on
+the game view): the one that has to be beaten is the last of them, full size and ringed, and the
+plays before it stay on the table smaller and dimmer rather than being covered over, each with the
+name of whoever put it there. A play **slides in** as it lands, and the table gives it the click of
+a card going down — whoever played it, the house's bots included. When everybody has passed the
+trick is over and the middle clears for whoever leads the next one.
 
-The figures that do not belong on the felt are behind the **ⓘ** drawer: what a card and the entry
-money cost, how the table settles, every seat's points, the last game in full, and the way out of
-the table or out of a room of one's own.
+Under the cards, never over them, is the bar of buttons: **Pass** and **ချမည်**, **ပွဲစမည်** between
+games, and a line saying whose turn it is or what the table is waiting for. Among them, on the
+player's turn, are the **ဖဲရွေး** buttons: **၁ ချပ် · ၂ ချပ် · ၃ ချပ် · ၅ ချပ်**. Each lifts the hand's
+*cheapest* play of its own size that answers the table, keeping the big cards back, and **a size the
+hand cannot make a play of is not offered at all** — no pair in hand, no ၂ ချပ် button; a single on
+the table, no ၅ ချပ် button, since only a single answers a single. The buttons only save the player
+the picking: every play is still checked by the server when it is sent
+(`online-mobile/lib/screens/big2_plays.dart`, and `must_include` on the game view carries the
+၃ ဒေါင့် that an opening play has to hold).
+
+Between games the middle of the table says what the last one did, seat by seat. The figures that do
+not belong on the felt are behind the **ⓘ** drawer: what a card and the entry money cost, how the
+table settles, every seat's points, the last game in full, and the way out of the table or out of a
+room of one's own.
 
 ## The API
 

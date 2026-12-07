@@ -40,6 +40,10 @@ void main() {
         'turn_user_id': _me,
         'my_turn': true,
         'table': {'user_id': 2, 'cards': [{'rank': '7', 'suit': 'hearts'}]},
+        'trick': [
+          {'user_id': 1, 'cards': [{'rank': '5', 'suit': 'clubs'}]},
+          {'user_id': 2, 'cards': [{'rank': '7', 'suit': 'hearts'}]},
+        ],
         'players': [
           {'user_id': 1, 'cards_left': 2, 'passed': false},
           {'user_id': 2, 'cards_left': 9, 'passed': true},
@@ -56,10 +60,15 @@ void main() {
     // The play that has to be beaten, and who put it there.
     expect(find.text('Bot 1 ချထားသည်'), findsOneWidget);
     expect(find.text('7\n♥'), findsOneWidget);
+    // And the play before it is still on the table, beside it rather than under it.
+    expect(find.text('5\n♣'), findsOneWidget);
+    final earlier = tester.getCenter(find.text('5\n♣'));
+    final latest = tester.getCenter(find.text('7\n♥'));
+    expect(earlier.dx, lessThan(latest.dx), reason: 'the plays lie in the order they were made');
     // The player's own hand, and the other seat as a count rather than cards.
     expect(find.text('9\n♠'), findsOneWidget);
     expect(find.text('2\n♣'), findsOneWidget);
-    expect(find.text('ဖြတ်ထားသည်'), findsOneWidget);
+    expect(find.text('Pass ထားသည်'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

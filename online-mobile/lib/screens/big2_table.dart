@@ -70,7 +70,7 @@ class Big2Table extends StatelessWidget {
                     Text('${shanPlayerName(members, onTable['user_id'], userId: userId)} ချထားသည်',
                       style: const TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
-                    _row((onTable['cards'] as List).cast<Map>(), height: cardHeight * .82),
+                    _trick(height: cardHeight * .78, width: constraints.maxWidth * .72),
                   ] else if (game != null)
                     Text(myTurn ? 'စားပွဲပေါ် ဖဲမရှိ — ဘာမဆို ချနိုင်သည်' : 'စားပွဲပေါ် ဖဲမရှိ',
                       style: const TextStyle(color: Colors.white70, fontSize: 12))
@@ -91,7 +91,7 @@ class Big2Table extends StatelessWidget {
             if (mine.isNotEmpty) Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
-                height: cardHeight + 16,
+                height: cardHeight + 10,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -177,13 +177,63 @@ class Big2Table extends StatelessWidget {
           style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
         Text(player['bot_played'] == true
             ? 'Bot ကစားပေးနေ'
-            : passed ? 'ဖြတ်ထားသည်' : 'ဖဲ ${player['cards_left']} ချပ်',
+            : passed ? 'Pass ထားသည်' : 'ဖဲ ${player['cards_left']} ချပ်',
           style: TextStyle(
             color: player['bot_played'] == true
                 ? const Color(0xffffdc91)
                 : passed ? const Color(0xffffc9a3) : const Color(0xffbfe6c9),
             fontSize: 9)),
       ]),
+    );
+  }
+
+  // This trick, play beside play in the order they were made: the one that has to be beaten is the
+  // last of them, drawn full size and ringed, and the plays before it stay on the table smaller and
+  // dimmer rather than being covered over. Each new play slides in rather than appearing.
+  Widget _trick({required double height, required double width}) {
+    // A server that does not send the trick yet (an app updated ahead of it) still sends the play
+    // that has to be beaten, which is a trick of one.
+    final onTable = game?['table'] as Map?;
+    final sent = (game?['trick'] as List? ?? const []).cast<Map>();
+    final plays = sent.isEmpty && onTable != null ? [onTable] : sent;
+    final shown = plays.length > 4 ? plays.sublist(plays.length - 4) : plays;
+    if (shown.isEmpty) return SizedBox(height: height);
+    return SizedBox(
+      width: width,
+      height: height + 14,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        reverse: true, // the newest play is the one worth keeping in view
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          for (var i = 0; i < shown.length; i += 1)
+            TweenAnimationBuilder<double>(
+              key: ValueKey('${game?['id']}-${plays.length - shown.length + i}'),
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, child) => Opacity(
+                opacity: value,
+                child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Opacity(
+                    opacity: i == shown.length - 1 ? 1 : .55,
+                    child: _row((shown[i]['cards'] as List).cast<Map>(),
+                      height: i == shown.length - 1 ? height : height * .78),
+                  ),
+                  Text(shanPlayerName(members, shown[i]['user_id'], userId: userId),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: i == shown.length - 1 ? const Color(0xffffdc91) : Colors.white38,
+                      fontSize: 9,
+                      fontWeight: i == shown.length - 1 ? FontWeight.bold : FontWeight.normal)),
+                ]),
+              ),
+            ),
+        ]),
+      ),
     );
   }
 

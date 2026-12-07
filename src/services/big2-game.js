@@ -23,6 +23,8 @@ import { creditShanHouseFee } from './shan-house-wallet.js';
 //   turnMs        the window the game was dealt with, so the admin changing it never shortens a
 //                 move already under way;
 //   plays         what has been played, newest last, for the table to show;
+//   trick         the plays since the table was last led to, in the order they were made, so the
+//                 table can lay them out side by side rather than one over another;
 //   botFor        the seats a bot is standing in for: a player who walked out of a game, or whose
 //                 window ran out because their phone is no longer answering. The bot plays their
 //                 hand until they are back, and the game is still theirs — their own stake, their
@@ -40,6 +42,7 @@ function advanceTurn(state, now) {
   if (stillIn.length <= 1) {
     state.table = null;
     state.passed = [];
+    state.trick = []; // a new trick: the cards of the last one are off the table
     state.turnUserId = stillIn[0] ?? state.order.find((userId) => state.hands[userId].length > 0);
   } else {
     let candidate = nextSeat(state.order, state.turnUserId);
@@ -65,6 +68,9 @@ export function publicGame(state, game, userId) {
     table: state.table ? { user_id: state.table.userId, cards: state.table.cards } : null,
     passed: state.passed ?? [],
     plays: (state.plays ?? []).slice(-LAST_PLAYS),
+    // This trick's plays in the order they were made: the table lays them out beside each other,
+    // so a play never hides the one before it (online-mobile/lib/screens/big2_table.dart).
+    trick: state.trick ?? (state.table ? [{ user_id: state.table.userId, cards: state.table.cards }] : []),
     players: state.order.map((id) => ({
       user_id: id,
       cards_left: state.hands[id].length,
@@ -123,6 +129,7 @@ export async function startBig2Game(tx, { roomId, userId }) {
     table: null,
     passed: [],
     plays: [],
+    trick: [],
     botFor: [],
     turnMs: settings.turn_seconds * 1000,
     // Whoever holds ၃ ဒေါင့် opens the game; where it was not dealt, the lowest card in play does.
@@ -180,6 +187,7 @@ export async function playBig2Cards(tx, { gameId, userId, cards, now = Date.now(
   state.table = { userId, cards: play.cards };
   state.passed = [];
   state.plays = [...(state.plays ?? []), { user_id: userId, cards: play.cards, kind: play.kind }].slice(-LAST_PLAYS);
+  state.trick = [...(state.trick ?? []), { user_id: userId, cards: play.cards, kind: play.kind }];
   state.openingPlay = false;
   // Playing is proof enough that the player is back: whatever was standing in for them stops.
   if (!asBot) state.botFor = (state.botFor ?? []).filter((id) => id !== userId);

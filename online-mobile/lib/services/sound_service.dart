@@ -36,6 +36,10 @@ class SoundService {
   final AudioPlayer _shanChip = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
+  // A card going down on the ဘစ်ဂျူး table — the slap of it, whoever played it.
+  final AudioPlayer _big2Play = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
 
   Future<void> _play(AudioPlayer player, String asset) async {
     try {
@@ -62,4 +66,7 @@ class SoundService {
   Future<void> shanDeal() => _play(_shanDeal, 'sounds/keybuttonpress.wav');
   Future<void> shanPrompt() => _play(_shanPrompt, 'sounds/digit_entry.wav');
   Future<void> shanChip() => _play(_shanChip, 'sounds/submit.wav');
+  // Big 2: a card landing on the table. The short click of a key is the nearest thing in the
+  // sound set to a card being put down, which is what the ရှမ်းကိုးမီး deal uses as well.
+  Future<void> big2Play() => _play(_big2Play, 'sounds/keybuttonpress.wav');
 }
