@@ -131,7 +131,11 @@ the right with `PATCH /api/users/:id { "point_card_access": true }`.
 | POST | `/api/game-wallet/redeem` | `code` + `request_id`; credits the points once. |
 
 Scanning uses `mobile_scanner`, and reading a QR out of a picture uses `image_picker`; both apps
-declare the camera permission, and a phone that refuses the camera can still read a picture.
+declare the camera permission, and a phone that refuses the camera can still read a picture. The
+frame drawn over the picture is there to aim by: the reader is given every code it sees, and the
+biggest of them is taken as the one being held up. It is **not** passed as the plugin's
+`scanWindow`, which wants every corner of the code inside the frame and so loses the reading of a
+card held close — which is what stopped the player app reading cards at all.
 
 ## Not built yet
 

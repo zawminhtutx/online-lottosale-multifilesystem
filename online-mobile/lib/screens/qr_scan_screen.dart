@@ -8,8 +8,12 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 ///
 /// A game point card's QR holds the card's code and nothing else, so whatever is read here goes
 /// straight into the field that redeems it.
+///
+/// Everything the camera reads is given back: the frame drawn over the picture is there to aim by,
+/// and does not decide what counts (frameRect below says why).
 class QrScanScreen extends StatefulWidget {
-  const QrScanScreen({super.key, this.title = 'QR scan ဖတ်မည်', this.hint = 'ကဒ်ပေါ်ပါ QR ကို ဘောင်အတွင်း ထားပါ'});
+  const QrScanScreen({super.key, this.title = 'QR scan ဖတ်မည်',
+    this.hint = 'ကဒ်ပေါ်ပါ QR ကို ဘောင်ထဲ ချိန်ပါ — အလင်းရောင်ရှိရာတွင် ကိုင်ပါ'});
   final String title;
   final String hint;
 
@@ -51,14 +55,12 @@ class _QrScanScreenState extends State<QrScanScreen> {
       final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
       if (picked == null) return;
       final result = await controller.analyzeImage(picked.path, formats: const [BarcodeFormat.qrCode]);
-      final codes = (result?.barcodes ?? const <Barcode>[])
-          .map((barcode) => (barcode.rawValue ?? barcode.displayValue ?? '').trim())
-          .where((value) => value.isNotEmpty);
-      if (codes.isEmpty) {
+      final code = codeInView(result?.barcodes ?? const <Barcode>[]);
+      if (code == null) {
         _say('ဤပုံတွင် QR မတွေ့ပါ — ပိုပြတ်သားသော ပုံ ရွေးပါ');
         return;
       }
-      _found(codes.first);
+      _found(code);
     } catch (e) {
       _say('$e');
     } finally {
@@ -90,18 +92,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
       return Stack(children: [
         Positioned.fill(child: MobileScanner(
           controller: controller,
-          // The reader looks inside the frame only: a card held in the window is read, and a QR
-          // somewhere else in the picture — a poster behind the table, say — is left alone.
-          scanWindow: window,
-          onDetect: (capture) {
-            for (final barcode in capture.barcodes) {
-              final value = barcode.rawValue ?? barcode.displayValue;
-              if (value != null && value.trim().isNotEmpty) {
-                _found(value);
-                return;
-              }
-            }
-          },
+          onDetect: (capture) => _found(codeInView(capture.barcodes)),
           // A phone without a camera, or one where the permission was refused, can still read a
           // picture, so the screen stays usable instead of showing only an error.
           errorBuilder: (context, error) => Center(child: Padding(
@@ -136,9 +127,34 @@ class _QrScanScreenState extends State<QrScanScreen> {
   );
 }
 
+/// Which code to take of the ones in view. Where the picture holds more than one — a card lying
+/// beside another, a poster behind the table — it is the biggest of them, which is the one somebody
+/// is holding up to the camera; a code that reports no size of its own is still read, so a reading
+/// is never lost for want of one. Null when nothing in view holds anything.
+String? codeInView(Iterable<Barcode> barcodes) {
+  String? best;
+  var biggest = -1.0;
+  for (final barcode in barcodes) {
+    final value = (barcode.rawValue ?? barcode.displayValue ?? '').trim();
+    if (value.isEmpty) continue;
+    final size = barcode.size;
+    final area = size.width > 0 && size.height > 0 ? size.width * size.height : 0.0;
+    if (area > biggest) {
+      best = value;
+      biggest = area;
+    }
+  }
+  return best;
+}
+
 /// Where the frame goes: a square in the middle of the picture, clear of the hint and the "ပုံမှ
 /// ဖတ်မည်" button along the bottom. Big enough that a card held at arm's length fills it, and never
 /// wider than the screen on a small phone or taller than the room left for it.
+///
+/// It is something to aim by, and nothing more. The reader is **not** told to look inside it: that
+/// is the plugin's `scanWindow`, which wants every corner of the code to fall inside the frame, so
+/// a card held close enough to read comfortably has its corners outside and the reading is thrown
+/// away — the camera sees the code and the screen does nothing, which is what this screen did.
 Rect frameRect(Size size, {double bottomBar = 116}) {
   final room = Size(size.width, (size.height - bottomBar).clamp(0.0, size.height));
   final side = (room.shortestSide * 0.74).clamp(0.0, room.shortestSide);
