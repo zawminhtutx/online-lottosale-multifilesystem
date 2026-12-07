@@ -28,7 +28,9 @@ out as usual, and so is A+9, which must draw.
 
 ## Who wins
 
-1. A blackjack beats any plain hand. Two blackjacks: the higher total (19 beats 18).
+1. A blackjack beats any plain hand. Two blackjacks: the higher total (19 beats 18) — so **A+၇ (18)
+   does not beat a ကုလားဖဲ with ၉ (19)**, and **A+၈ (19) does**, on the ace being the higher card of
+   the two nineteens.
 2. Otherwise the higher points win.
 3. **Equal points go to the shorter hand**: two cards beat three. ၁+၄ and ၁+၂+၂ are both five, and
    the two-card ၁+၄ takes it.

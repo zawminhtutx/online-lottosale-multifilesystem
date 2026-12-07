@@ -71,6 +71,16 @@ test('blackjack beats a plain hand, then compares total and cards', () => {
   // A nine-point hand is still beaten by any blackjack.
   assert.ok(compareHands([c('A', 'spades'), c('8', 'spades')], [c('4', 'spades'), c('5', 'hearts')]) > 0);
   assert.ok(compareHands([c('4', 'spades'), c('5', 'hearts')], [c('A', 'spades'), c('8', 'spades')]) < 0);
+  // A+၇ is eighteen and a ကုလားဖဲ with ၉ is nineteen, so A+၇ does not beat it — only A+၈ does, and
+  // then on the ace being the higher card of two nineteens.
+  for (const face of ['10', 'J', 'Q', 'K']) {
+    const faceNine = [c(face, 'spades'), c('9', 'diamonds')];
+    assert.ok(compareHands([c('A', 'clubs'), c('7', 'hearts')], faceNine) < 0, `A+7 loses to ${face}+9`);
+    assert.ok(compareHands(faceNine, [c('A', 'clubs'), c('7', 'hearts')]) > 0, `${face}+9 beats A+7`);
+    assert.ok(compareHands([c('A', 'clubs'), c('8', 'hearts')], faceNine) > 0, `A+8 beats ${face}+9`);
+    assert.ok(compareHands(faceNine, [c('A', 'clubs'), c('8', 'hearts')]) < 0, `${face}+9 loses to A+8`);
+  }
+
   // Two 19s: the higher card decides, then the suit.
   assert.ok(compareHands([c('K', 'spades'), c('9', 'hearts')], [c('Q', 'spades'), c('9', 'clubs')]) > 0);
   assert.ok(compareHands([c('K', 'spades'), c('9', 'hearts')], [c('K', 'hearts'), c('9', 'clubs')]) > 0);
