@@ -17,7 +17,10 @@ test('points count to the last digit, and one suit or one rank multiplies the st
   // Two cards of one suit pay double — a nine made of 4 + 5 in spades, for instance.
   assert.equal(handMultiplier([c('4', 'spades'), c('5', 'spades')]), 2);
   assert.equal(handMultiplier([c('4', 'spades'), c('5', 'hearts')]), 1);
+  // Three cards all of one suit pay triple, whatever they are worth.
   assert.equal(handMultiplier([c('2', 'spades'), c('3', 'spades'), c('4', 'spades')]), 3);
+  assert.equal(handMultiplier([c('K', 'hearts'), c('7', 'hearts'), c('2', 'hearts')]), 3);
+  assert.equal(handMultiplier([c('2', 'spades'), c('3', 'spades'), c('4', 'hearts')]), 1);
   // And so does a pair that stands: every pair worth four points or more (၂+၂, ၃+၃, ၄+၄ which is
   // ဒို, ၇+၇, ၈+၈, ၉+၉ which is ဒို). A pair is never of one suit, so it is read as one rank.
   for (const rank of ['2', '3', '4', '7', '8', '9']) {
@@ -28,19 +31,38 @@ test('points count to the last digit, and one suit or one rank multiplies the st
   assert.equal(handMultiplier([c('8', 'spades'), c('8', 'hearts'), c('5', 'clubs')]), 1);
 });
 
-test('equal points go to the better cards, not to the shorter hand', () => {
+test('equal points go to the shorter hand, then the better cards, then the suit', () => {
+  // Two cards beat three on the same points: ၁+၄ is five and so is ၁+၂+၂, and the two-card five wins.
+  const twoCardFive = [c('A', 'clubs'), c('4', 'diamonds')];
+  const threeCardFive = [c('A', 'spades'), c('2', 'spades'), c('2', 'hearts')];
+  assert.ok(compareHands(twoCardFive, threeCardFive) > 0);
+  assert.ok(compareHands(threeCardFive, twoCardFive) < 0);
+  // Even with every card against it: the shorter hand wins before the cards are looked at.
+  assert.ok(compareHands([c('7', 'clubs'), c('8', 'diamonds')], [c('2', 'spades'), c('2', 'hearts'), c('A', 'spades')]) > 0);
+  // Three cards against three: the points decide, and then the cards.
+  assert.ok(compareHands([c('2', 'spades'), c('2', 'hearts'), c('A', 'spades')], [c('A', 'clubs'), c('2', 'clubs'), c('2', 'diamonds')]) > 0);
+
+  // Same number of cards, same points: the higher card takes it — ၁+၄ over ၂+၃.
+  assert.ok(compareHands([c('A', 'clubs'), c('4', 'diamonds')], [c('2', 'clubs'), c('3', 'diamonds')]) > 0);
+  assert.ok(compareHands([c('2', 'clubs'), c('3', 'diamonds')], [c('A', 'clubs'), c('4', 'diamonds')]) < 0);
   // Both hands are eight: the five beats the four, so 5 + 3 takes it.
   assert.ok(compareHands([c('5', 'clubs'), c('3', 'hearts')], [c('4', 'spades'), c('4', 'hearts')]) > 0);
   assert.ok(compareHands([c('4', 'spades'), c('4', 'hearts')], [c('5', 'clubs'), c('3', 'hearts')]) < 0);
-  // An ace is the highest card in a tie, so a three-card five beats a two-card five.
-  assert.ok(compareHands([c('2', 'spades'), c('2', 'hearts'), c('A', 'clubs')], [c('7', 'clubs'), c('8', 'diamonds')]) > 0);
-  // Same ranks: the higher suit wins — spade, heart, diamond, club.
+
+  // Same ranks: the higher suit wins — စပိတ်, ဟက်, ဒေါင့်, ညှင်း (spade, heart, diamond, club).
+  assert.ok(compareHands([c('2', 'spades'), c('3', 'hearts')], [c('2', 'hearts'), c('3', 'diamonds')]) > 0);
+  // It is the better card's suit that counts, not whether a hand holds a spade somewhere: the ၃ of
+  // ဒေါင့် outranks the ၃ of ညှင်း, and the ၂ of စပိတ် does not save the other hand.
+  assert.ok(compareHands([c('2', 'spades'), c('3', 'clubs')], [c('2', 'hearts'), c('3', 'diamonds')]) < 0);
   assert.ok(compareHands([c('5', 'spades'), c('3', 'hearts')], [c('5', 'diamonds'), c('3', 'clubs')]) > 0);
   assert.ok(compareHands([c('5', 'diamonds'), c('3', 'clubs')], [c('5', 'spades'), c('3', 'hearts')]) < 0);
   // The second card breaks a tie on the first.
   assert.ok(compareHands([c('9', 'spades'), c('6', 'hearts')], [c('9', 'hearts'), c('6', 'diamonds')]) > 0);
-  // More points still win outright.
+  // More points still win outright, however many cards either hand holds.
   assert.ok(compareHands([c('9', 'clubs'), c('K', 'clubs')], [c('A', 'spades'), c('7', 'spades')]) > 0);
+  // The shorter hand only wins a tie: a three-card nine still beats a two-card eight.
+  assert.ok(compareHands([c('4', 'clubs'), c('2', 'hearts'), c('3', 'diamonds')], [c('5', 'diamonds'), c('3', 'clubs')]) > 0);
+  assert.ok(compareHands([c('5', 'diamonds'), c('3', 'clubs')], [c('4', 'clubs'), c('2', 'hearts'), c('3', 'diamonds')]) < 0);
 });
 
 test('blackjack beats a plain hand, then compares total and cards', () => {

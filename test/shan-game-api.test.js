@@ -26,6 +26,9 @@ before(async () => {
   }
   await applyLateUserColumns(db);
   await enablePointFixture(db);
+  // After the point fixture: migration 035 in it rebuilds shan_banker_turns by `SELECT *`,
+  // so the turn's top-up column is added once that rebuild is behind us.
+  await db.executeMultiple(readFileSync(new URL('../db/migrations/040_shan_banker_topup.sql', import.meta.url), 'utf8'));
   const rows = [];
   for (const [name, balance] of [['prod-banker', 50000], ['prod-player', 20000]]) {
     const row = (await db.execute({ sql: `INSERT INTO users(username, password_hash, role, name, balance) VALUES (?, 'unused', 'user', ?, ?) RETURNING id, role`, args: [name, name, balance] })).rows[0];

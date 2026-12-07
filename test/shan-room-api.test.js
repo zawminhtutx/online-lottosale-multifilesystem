@@ -35,6 +35,9 @@ before(async () => {
   }
   await applyLateUserColumns(db);
   await enablePointFixture(db);
+  // After the point fixture: migration 035 in it rebuilds shan_banker_turns by `SELECT *`,
+  // so the turn's top-up column is added once that rebuild is behind us.
+  await db.executeMultiple(readFileSync(new URL('../db/migrations/040_shan_banker_topup.sql', import.meta.url), 'utf8'));
   const users = [];
   for (const name of ['first', 'second', 'outsider']) {
     const result = await db.execute({ sql: `INSERT INTO users(username, password_hash, role, name) VALUES (?, 'unused', 'user', ?) RETURNING id, role`, args: [name, name] });
@@ -51,8 +54,12 @@ before(async () => {
 test('game state migration creates protected round tables', async () => {
   const result = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('shan_banker_turns', 'shan_hands', 'shan_bets')");
   assert.equal(result.rows.length, 3);
+  // The last migration this suite's fixture applies is the banker top-up column (040), so that is
+  // the version it records; the number moving is how fixture drift shows itself.
   const version = await db.execute("SELECT value FROM settings WHERE key = 'schema_version'");
-  assert.equal(Number(version.rows[0].value), 35);
+  assert.equal(Number(version.rows[0].value), 40);
+  const topup = await db.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_banker_turns') WHERE name = 'topped_up'");
+  assert.equal(Number(topup.rows[0].n), 1);
 });
 
 test('local public room persists empty and starts a solo bot hand automatically', async () => {
@@ -204,6 +211,37 @@ test('room membership requires acceptance by the invited account', async () => {
   assert.equal(remaining.body.owner_id, Number(user.rows[0].id));
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, second, {})).status, 200);
   assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).status, 404);
+});
+
+// ဖိတ်မည် takes a name typed in as readily as a player tapped off the online list: whoever is asked
+// need not be online, and the owner needs no list of them at all.
+test('a room owner invites by username as well as by id', async () => {
+  const room = await request('POST', '/api/shan/rooms', first, { name: 'Typed invite' });
+  assert.equal(room.status, 201);
+  // Letter case is not part of the name, and the stored spelling is what comes back.
+  const invite = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { username: ' SeCoNd ' });
+  assert.equal(invite.status, 201);
+  const secondId = Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id);
+  assert.equal(invite.body.invitee_id, secondId);
+  // The same name twice is the one invitation, and it says whose.
+  const again = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { username: 'second' });
+  assert.equal(again.status, 400);
+  assert.match(again.body.error, /second/);
+  // A name nobody answers to, your own name, and a body naming neither or both.
+  const missing = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { username: 'nobody-here' });
+  assert.equal(missing.status, 404);
+  assert.match(missing.body.error, /nobody-here/);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { username: 'first' })).status, 400);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, {})).status, 400);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { username: 'outsider', user_id: secondId })).status, 400);
+  // Accepting a typed invitation seats them like any other.
+  assert.equal((await request('POST', `/api/shan/invites/${invite.body.id}/respond`, second, { accept: true })).status, 200);
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).body.members.length, 2);
+  // A player already at the table is not invited again, and the message says who.
+  const seated = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { username: 'second' });
+  assert.equal(seated.status, 400);
+  assert.match(seated.body.error, /second/);
+  for (const token of [second, first]) await request('POST', `/api/shan/rooms/${room.body.id}/leave`, token, {});
 });
 
 test('a player who joins during a hand plays from the next hand', async () => {

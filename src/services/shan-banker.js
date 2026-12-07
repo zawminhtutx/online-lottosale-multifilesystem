@@ -1,5 +1,5 @@
 import { one } from '../db.js';
-import { badRequest, notFound } from '../errors.js';
+import { badRequest, forbidden, notFound } from '../errors.js';
 import { applyGamePoints } from './game-points.js';
 import { bankerTurnIsOver, canCoverMinimumBet, closeBankerTurn } from './shan-settlement.js';
 import { nextBanker } from './shan-rotation.js';
@@ -7,6 +7,10 @@ import { snapshotShanFees, shanTurnFees } from './shan-fees.js';
 import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
 import { currentMinimumBetPercent, snapshotMinimumBetPercent } from './shan-bet-policy.js';
 import { roomBankerBankroll } from './shan-room.js';
+
+// What the banker staked over the whole turn: the figure they sat down with plus every top-up
+// (db/migrations/040). Older databases have no such column, and nothing in them was topped up.
+const bankerPutIn = (turn) => turn.initial_bankroll + Number(turn.topped_up ?? 0);
 
 // Local-test bot bankroll is virtual and must not be connected to real wallets.
 // seatPassed: the player whose turn it was to bank let their time run out, so the house takes the
@@ -62,7 +66,7 @@ export async function finishTestBotBanker(tx, turnId, { emptyRoom = false } = {}
   if (await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
     (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId])) throw badRequest('Hand is not settled');
   const fees = await shanTurnFees(tx, turnId);
-  const { commission, bankerReturn } = closeBankerTurn(turn.initial_bankroll, turn.remaining_bankroll, fees.banker_profit_fee_percent);
+  const { commission, bankerReturn } = closeBankerTurn(bankerPutIn(turn), turn.remaining_bankroll, fees.banker_profit_fee_percent);
   const funded = await one(tx, 'SELECT value FROM settings WHERE key = ?', [`shan_funded_bot_${turnId}`]);
   if (funded && bankerReturn) await moveShanHouseFunds(tx, { requestId: `shan_house_return_turn_${turnId}`,
     type: 'bankroll_return', amount: bankerReturn, turnId });
@@ -94,6 +98,42 @@ export async function startHumanBanker(tx, { roomId, userId, bankroll }) {
   return turn;
 }
 
+// မတည်ငွေ ထပ်ထည့်မည် — more money onto the bankroll, at any point in the turn.
+//
+// Only the player banking it, and only where the room lets the banker name their own stake: in a
+// ရိုးရိုး public room the admin's figure is the figure, the same for every banker, so there is
+// nothing to add to.
+//
+// It may be done with a hand open, mid-deal included: the only thing more money behind the table
+// changes for a bettor is that a win can be paid in full (settlePlayerWin caps the payout at the
+// bankroll), so it is never against them. Two things it deliberately leaves alone:
+//
+//   * initial_bankroll, because the bettors' minimum bet is 10% of it and has to stay what they
+//     were shown when they sat down;
+//   * the banker's own money at the end — the extra is remembered in topped_up, so closing the turn
+//     charges the profit fee on winnings alone.
+//
+// Once the bankroll reaches nought the turn is over and settled on the spot (shan-deal.js), so
+// there is no topping up a turn that has already ended.
+export async function topUpBankerBankroll(tx, { turnId, userId, points }) {
+  if (![turnId, userId, points].every(Number.isSafeInteger) || turnId < 1 || userId < 1) throw badRequest('Invalid top-up');
+  if (points < 50 || points > 1000000000) throw badRequest('ထပ်ထည့်ငွေ အနည်းဆုံး 50 point ဖြစ်ရမည်');
+  const turn = await one(tx, `SELECT id, room_id, banker_user_id, initial_bankroll, remaining_bankroll, topped_up, hands_played
+    FROM shan_banker_turns WHERE id = ? AND status = 'active' AND banker_is_bot = 0 AND banker_taken_over = 0`, [turnId]);
+  if (!turn) throw notFound('Active banker turn not found');
+  if (turn.banker_user_id !== userId) throw forbidden('ဒိုင်လုပ်သူသာ မတည်ငွေ ထပ်ထည့်နိုင်သည်');
+  if ((await roomBankerBankroll(tx, turn.room_id)) !== null) {
+    throw badRequest('ရိုးရိုး ကစားခန်းတွင် ဒိုင်တည်ငွေ အတိအကျ ဖြစ်ရမည် — ထပ်ထည့်လို့ မရပါ');
+  }
+  const total = turn.remaining_bankroll + points;
+  if (!Number.isSafeInteger(total)) throw badRequest('ထပ်ထည့်ငွေ များလွန်းပါသည်');
+  await applyGamePoints(tx, userId, -points, 'bet', { note: `Shan turn ${turnId}: banker bankroll top-up` });
+  await tx.execute({ sql: 'UPDATE shan_banker_turns SET remaining_bankroll = remaining_bankroll + ?, topped_up = topped_up + ? WHERE id = ?',
+    args: [points, points, turnId] });
+  return { turn_id: turnId, added: points, remaining_bankroll: total, topped_up: Number(turn.topped_up) + points,
+    initial_bankroll: turn.initial_bankroll, hands_played: turn.hands_played };
+}
+
 export async function finishHumanBanker(tx, turnId, { force = false } = {}) {
   if (!Number.isSafeInteger(turnId) || turnId < 1) throw badRequest('Invalid banker turn');
   const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 0 AND status = 'active'`, [turnId]);
@@ -106,7 +146,7 @@ export async function finishHumanBanker(tx, turnId, { force = false } = {}) {
     (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
   if (unsettled) throw badRequest('Hand is not settled');
   const fees = await shanTurnFees(tx, turnId);
-  const { commission, bankerReturn } = closeBankerTurn(turn.initial_bankroll, turn.remaining_bankroll, fees.banker_profit_fee_percent);
+  const { commission, bankerReturn } = closeBankerTurn(bankerPutIn(turn), turn.remaining_bankroll, fees.banker_profit_fee_percent);
   await creditShanHouseFee(tx, { amount: commission, requestId: `shan_house_human_fee_turn_${turnId}`, turnId, note: `Banker profit fee for turn ${turnId}` });
   if (bankerReturn) await applyGamePoints(tx, turn.banker_user_id, bankerReturn, 'refund', { note: `Shan banker turn ${turnId}: bankroll return; fee ${commission}` });
   await tx.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished', commission = ?, finished_at = datetime('now') WHERE id = ?`, args: [commission, turnId] });
@@ -123,7 +163,7 @@ export async function finishDisconnectedBanker(tx, turnId) {
     (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
   if (unsettled) throw badRequest('Hand is not settled');
   const fees = await shanTurnFees(tx, turnId);
-  const { commission, bankerReturn } = closeBankerTurn(turn.initial_bankroll, turn.remaining_bankroll, fees.banker_profit_fee_percent);
+  const { commission, bankerReturn } = closeBankerTurn(bankerPutIn(turn), turn.remaining_bankroll, fees.banker_profit_fee_percent);
   await creditShanHouseFee(tx, { amount: commission, requestId: `shan_house_human_fee_turn_${turnId}`,
     turnId, note: `Banker profit fee for disconnected turn ${turnId}` });
   if (bankerReturn) await applyGamePoints(tx, turn.banker_user_id, bankerReturn, 'refund', { note: `Shan disconnected banker turn ${turnId}: bankroll return; fee ${commission}` });

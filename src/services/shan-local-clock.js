@@ -10,7 +10,7 @@ import { onlineShanEnabled, startOnlinePublicBotIfNeeded } from './shan-online-p
 import { addLocalPublicBotBet } from './shan-local-bot-player.js';
 import { nextBanker } from './shan-rotation.js';
 import { playerDraw, playerStand, retirePlayerSeat } from './shan-deal.js';
-import { playerActions } from './shan-actions.js';
+import { bankerDoEndsHand, playerActions } from './shan-actions.js';
 import { playLocalPublicBot } from './shan-local-bot-player.js';
 import { bettingSeconds, nextHandSeconds, playerTurnSeconds, turnMinimumBetPercent } from './shan-bet-policy.js';
 import { kickIdleLoneBettor } from './shan-idle-bettors.js';
@@ -109,6 +109,16 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
     if (!held) {
       await retirePlayerSeat(tx, { handId: candidate.id, userId: player.userId });
       await advanceBotIfReady(tx, candidate.id, now);
+      return;
+    }
+    // A banker showing ဒို has ended the hand: nobody draws against it, so this seat has nothing to
+    // decide. A hand dealt since that rule stands every seat at the deal (shan-deal.js) and never
+    // reaches here; one dealt before it can still be waiting on a seat that may not move, so the
+    // seat is closed and the hand goes on to the banker.
+    if (bankerDoEndsHand(current.banker)) {
+      await retirePlayerSeat(tx, { handId: candidate.id, userId: player.userId });
+      await advanceBotIfReady(tx, candidate.id, now);
+      await startNextLocalBot(tx, hand.room_id);
       return;
     }
     const actions = playerActions(player.cards);

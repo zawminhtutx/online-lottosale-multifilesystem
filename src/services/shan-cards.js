@@ -32,12 +32,14 @@ export function handMultiplier(cards) {
 }
 
 // Cards highest first: by rank in the order A, K, Q, J, 10 … 2, and a tie on rank by suit
-// (spade, heart, diamond, club).
+// (စပိတ်, ဟက်, ဒေါင့်, ညှင်း — spade, heart, diamond, club).
 const descending = (cards) => [...cards].sort((a, b) =>
   ranks.indexOf(b.rank) - ranks.indexOf(a.rank) || suits.indexOf(b.suit) - suits.indexOf(a.suit));
 
-// Equal points are settled by the cards themselves, whether a hand holds two or three of them:
-// the higher card wins — A, K, Q, J, 10 … — and when every rank matches, the higher suit does.
+// Equal points in hands of the same length are settled by the cards themselves: the higher card
+// wins — A, K, Q, J, 10 … — and when every rank matches, the higher suit does (၂+၃ against ၂+၃ goes
+// to whoever holds the better suit). Hands of different lengths never reach here: the shorter one
+// has already won (see compareHands).
 function compareCards(first, second) {
   const a = descending(first);
   const b = descending(second);
@@ -53,9 +55,14 @@ function compareCards(first, second) {
   return 0;
 }
 
-// A positive result means the first hand wins; a negative result means the second wins. A blackjack
-// (the agreed 18 / 19 pairs) beats any plain hand; otherwise the points decide, and equal points go
-// to the better cards. The number of cards is never itself a reason to win.
+// A positive result means the first hand wins; a negative result means the second wins.
+//
+// A blackjack (the agreed 18 / 19 pairs) beats any plain hand. Otherwise the points decide, and
+// equal points are read in this order:
+//
+//   1. the shorter hand wins — two cards beat three, so ၁+၄ takes it from ၁+၂+၂;
+//   2. hands of the same length go to the higher card — ၁+၄ beats ၂+၃;
+//   3. and when the ranks match too, to the higher suit — စပိတ်, ဟက်, ဒေါင့်, ညှင်း.
 export function compareHands(first, second) {
   const aBlackjack = blackjackValue(first);
   const bBlackjack = blackjackValue(second);
@@ -67,5 +74,7 @@ export function compareHands(first, second) {
   }
   const difference = points(first) - points(second);
   if (difference) return difference;
+  // Fewer cards for the same points is the better hand.
+  if (first.length !== second.length) return second.length - first.length;
   return compareCards(first, second);
 }

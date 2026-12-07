@@ -1,10 +1,9 @@
 import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { shuffledDeck } from './shan-cards.js';
-import { canBankerDraw, canCatchAtThree, playerActions, singlePlayerHasDo } from './shan-actions.js';
+import { bankerDoEndsHand, canBankerDraw, canCatchAtThree, playerActions, singlePlayerHasDo, standsAsDealt } from './shan-actions.js';
 import { compareHands, handMultiplier } from './shan-cards.js';
 import { settleHeldBet } from './shan-payouts.js';
-import { blackjackValue } from './shan-blackjack.js';
 import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
 import { bankerTurnIsOver } from './shan-settlement.js';
 import { advancePlayerTurn, requirePlayerTurn } from './shan-player-turn.js';
@@ -29,7 +28,9 @@ export async function dealHand(tx, handId) {
     for (const player of state.players) player.cards.push(deck.pop());
     state.banker.push(deck.pop());
   }
-  for (const player of state.players) player.stood = !playerActions(player.cards).includes('draw');
+  // A banker dealt ဒို ends the hand where it stands: nobody draws against it, so every hand stands
+  // as dealt and the move is the banker's (shan-actions.js).
+  for (const player of state.players) player.stood = standsAsDealt(state.banker, player.cards);
   advancePlayerTurn(state);
   await tx.execute({ sql: `UPDATE shan_hands SET status = 'playing', private_state = ? WHERE id = ?`, args: [JSON.stringify(state), handId] });
   return { handId, playerCount: state.players.length };
@@ -123,7 +124,8 @@ export async function finishHand(tx, handId) {
   if (!singlePlayerHasDo(state) && state.banker.length === 2 && state.banker.some((card) => card.rank === 'A') && state.banker.some((card) => card.rank === '9')) throw badRequest('Banker must draw');
   const bets = await all(tx, `SELECT id, user_id, stake FROM shan_bets WHERE hand_id = ? AND status = 'held' ORDER BY id`, [handId]);
   const pending = bets.map((bet) => ({ bet, player: state.players.find((player) => player.userId === bet.user_id) }));
-  if (pending.some(({ player }) => !player || (!player.stood && blackjackValue(state.banker) === null))) throw badRequest('Players have not finished');
+  // A banker showing ဒို needs nobody's move: whoever is not ဒို has lost already (shan-actions.js).
+  if (pending.some(({ player }) => !player || (!player.stood && !bankerDoEndsHand(state.banker)))) throw badRequest('Players have not finished');
   const results = pending.map(({ bet, player }) => {
     const captured = (state.pendingCatches ?? []).find((entry) => entry.betId === bet.id && entry.userId === bet.user_id);
     const bankerCards = captured?.bankerCards ?? state.banker;
@@ -170,6 +172,9 @@ export async function playerDraw(tx, { handId, userId, automatic = false }) {
   const state = JSON.parse(hand.private_state);
   const player = state.players.find((entry) => entry.userId === userId);
   if (!player) throw notFound('Player not found');
+  // The banker is showing ဒို, so the hand is over for everyone who is not ဒို themselves: no card
+  // is given out against it, whosever turn it is and however the clock stands (shan-actions.js).
+  if (bankerDoEndsHand(state.banker)) throw badRequest('ဒိုင် ဒိုဖဲ ဖြစ်သည် — ဖဲဆွဲစရာ မလိုပါ');
   requirePlayerTurn(state, userId, Date.now(), automatic);
   if (state.pendingCatches?.some((entry) => entry.userId === userId)) throw badRequest('Player has already been caught');
   if (player.stood || !playerActions(player.cards).includes('draw')) throw badRequest('Cannot draw');

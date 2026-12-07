@@ -63,8 +63,11 @@ export function settlePlayerLoss(bankroll, stake, multiplier, reserved) {
   return { bankroll: bankroll + loss, loss, refund: reserved - loss };
 }
 
-export function closeBankerTurn(initial, bankroll, feePercent = 5) {
-  if (![initial, bankroll].every(Number.isSafeInteger) || initial < 0 || bankroll < 0) throw new RangeError('Invalid bankroll');
-  const commission = fee(Math.max(0, bankroll - initial), feePercent);
+// Closing a banker's turn. `putIn` is everything the banker staked: what they sat down with, plus
+// anything they topped the bankroll up with while the turn ran (db/migrations/040). The fee is
+// charged on the winnings alone, so the banker's own money comes back untaxed.
+export function closeBankerTurn(putIn, bankroll, feePercent = 5) {
+  if (![putIn, bankroll].every(Number.isSafeInteger) || putIn < 0 || bankroll < 0) throw new RangeError('Invalid bankroll');
+  const commission = fee(Math.max(0, bankroll - putIn), feePercent);
   return { commission, bankerReturn: bankroll - commission };
 }

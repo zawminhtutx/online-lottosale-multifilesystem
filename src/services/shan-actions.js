@@ -12,6 +12,14 @@ export function singlePlayerHasDo(state) {
   return state.players?.length === 1 && state.players[0].stood === true && isDo(state.players[0].cards);
 }
 
+// A banker showing ဒို — 8 or 9 points, or one of the agreed 18 / 19 pairs — ends the hand where it
+// stands. Nobody draws against it: a player who is not ဒို themselves has lost without having to
+// draw, and the banker settles the hand as it is. Only a two-card banker hand counts; once the
+// banker has taken a third card the hand is played out as usual.
+export function bankerDoEndsHand(bankerHand) {
+  return Array.isArray(bankerHand) && bankerHand.length === 2 && isDo(bankerHand);
+}
+
 export function canBankerDraw(hand) {
   return Array.isArray(hand) && hand.length === 2 && !isDo(hand);
 }
@@ -23,6 +31,14 @@ export function playerActions(hand) {
   const aNine = hand.some((card) => card.rank === 'A') && hand.some((card) => card.rank === '9');
   if (aNine || points(hand) < 4) return ['draw'];
   return ['draw', 'stand'];
+}
+
+// How a hand stands the moment it is dealt (services/shan-deal.js). Against a banker showing ဒို
+// every hand stands as dealt, because nobody draws against it; otherwise a hand stands only when it
+// has no draw to take — ဒို of its own, or four through seven where drawing is a choice the player
+// has yet to make.
+export function standsAsDealt(bankerHand, playerHand) {
+  return bankerDoEndsHand(bankerHand) || !playerActions(playerHand).includes('draw');
 }
 
 // The three-point banker catches an already completed three-card hand.

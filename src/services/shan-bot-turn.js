@@ -2,8 +2,7 @@ import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { botDecision } from './shan-bot.js';
 import { bankerDraw, catchPlayer, finishHand } from './shan-deal.js';
-import { blackjackValue } from './shan-blackjack.js';
-import { singlePlayerHasDo } from './shan-actions.js';
+import { bankerDoEndsHand, singlePlayerHasDo } from './shan-actions.js';
 
 async function botPolicy(tx) {
   const row = await one(tx, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
@@ -57,7 +56,7 @@ export async function advanceBotIfReady(tx, handId, now = Date.now()) {
   let held = await all(tx, `SELECT user_id FROM shan_bets WHERE hand_id = ? AND status = 'held' ORDER BY id`, [handId]);
   const players = new Map(state.players.map((player) => [player.userId, player]));
   if (hand.banker_taken_over) {
-    if (blackjackValue(state.banker) === null && held.some((row) => !players.get(row.user_id)?.stood)) return { advanced: false };
+    if (!bankerDoEndsHand(state.banker) && held.some((row) => !players.get(row.user_id)?.stood)) return { advanced: false };
     // A+9 is the sole forced banker draw; otherwise stand on current cards.
     if (state.banker.length === 2 && state.banker.some((card) => card.rank === 'A') && state.banker.some((card) => card.rank === '9')) {
       await bankerDraw(tx, handId);
@@ -65,7 +64,7 @@ export async function advanceBotIfReady(tx, handId, now = Date.now()) {
     await finishHand(tx, handId);
     return { advanced: true };
   }
-  if (!state.bankerStood && blackjackValue(state.banker) === null) {
+  if (!state.bankerStood && !bankerDoEndsHand(state.banker)) {
     const policy = await botPolicy(tx);
     for (let step = 0; step < state.players.length; step++) {
       const current = JSON.parse((await one(tx, 'SELECT private_state FROM shan_hands WHERE id = ?', [handId])).private_state);
@@ -78,7 +77,7 @@ export async function advanceBotIfReady(tx, handId, now = Date.now()) {
       held = await all(tx, `SELECT user_id FROM shan_bets WHERE hand_id = ? AND status = 'held' ORDER BY id`, [handId]);
     }
   }
-  if (blackjackValue(state.banker) === null && held.some((row) => !players.get(row.user_id)?.stood)) return { advanced: false };
+  if (!bankerDoEndsHand(state.banker) && held.some((row) => !players.get(row.user_id)?.stood)) return { advanced: false };
   if (!state.bankerStood) {
     // At most one draw, one catch per player, and one stand are possible.
     for (let step = 0; step < state.players.length + 3; step++) {

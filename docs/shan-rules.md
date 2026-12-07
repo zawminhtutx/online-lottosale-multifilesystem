@@ -17,18 +17,31 @@ A two-card hand of 8 or 9 points, or one of the agreed blackjacks — A+7 = 18, 
 A hand that reaches 8 or 9 on its **third** card wins the same way, but **"ဒိုပြီ" is not announced**
 for it: the shout belongs to a hand that was dealt that way.
 
+### A banker's ဒို ends the hand
+
+When the **banker** is dealt ဒို — 8, 9, or one of the agreed 18 / 19 pairs — the hand is over where
+it stands. **Nobody draws against it**: a player who is not ဒို themselves has already lost, without
+having to draw, and the banker settles the hand as it is. Every hand therefore **stands as it was
+dealt**: the table offers no draw or stand (`hand.banker_do`), asking for a card is refused, and the
+clock moves nobody — there is nothing left for a seat to decide. A banker who has already taken a third card is not this: that hand is played
+out as usual, and so is A+9, which must draw.
+
 ## Who wins
 
 1. A blackjack beats any plain hand. Two blackjacks: the higher total (19 beats 18).
 2. Otherwise the higher points win.
-3. **Equal points go to the better cards**, whether a hand holds two or three of them — the number
-   of cards is never itself a reason to win:
+3. **Equal points go to the shorter hand**: two cards beat three. ၁+၄ and ၁+၂+၂ are both five, and
+   the two-card ၁+၄ takes it.
+4. **Equal points and the same number of cards go to the better cards**:
    - the higher card wins, in the order **A, K, Q, J, 10, 9 … 2**; if the top cards match, the next
      ones decide;
    - all ranks equal: the higher **suit** wins — **စပိတ် (spade) › ဟက် (heart) › ဒေါင့် (diamond) › ညှင်း
-     (club)**.
+     (club)**. It is the better card's suit that counts, not whether a hand holds a spade somewhere:
+     ၂+၃ of ဒေါင့်/ညှင်း beats ၂+၃ of စပိတ်/ညှင်း because the three of ဒေါင့် outranks the three of ညှင်း.
 
-   So 4+4 and 5+3 are both eight, and 5+3 takes it on the five. 5♠+3♥ beats 5♦+3♣ on the suit.
+   So ၁+၄ and ၂+၃ are both five, and ၁+၄ takes it; 4+4 and 5+3 are both eight, and 5+3 takes it on
+   the five; 5♠+3♥ beats 5♦+3♣ on the suit. More points still win outright, however many cards
+   either hand holds — a three-card nine beats a two-card eight.
 
 ## What is paid
 
@@ -38,7 +51,7 @@ The stake times the winner's multiplier:
 | --- | --- |
 | Two cards of one suit (two spades, two hearts, two diamonds, two clubs) | **2×** |
 | Two cards of one rank — a pair that stands: ၂+၂, ၃+၃, ၄+၄ (ဒို), ၇+၇, ၈+၈, ၉+၉ (ဒို) | **2×** |
-| Three cards of one suit, or three of one rank | **3×** |
+| Three cards of one suit (all three စပိတ်, or all three ဟက် …), or three of one rank | **3×** |
 | Anything else — two of one rank out of three included (၈+၈+၅) | 1× |
 
 Those six are every pair that can stand: a pair worth less than four points (၅+၅, ၆+၆, A+A, and a
@@ -89,8 +102,12 @@ is an invitation — which **only the player whose room it is** may send (`POST 
 A guest at somebody else's table cannot invite anyone, and a player with no room of their own has no
 one to invite; when an owner leaves, the room becomes the next player's and the invitations with it.
 The owner invites from the room list or from the table itself (the **ကစားသမား ဖိတ်မည်** button, which
-nobody else is shown), choosing from whoever is online and not already seated. The player who was
-asked sees that room in their own Room list, named, with who asked them and the two answers on it.
+nobody else is shown). One sheet offers two ways to name the player: **type their username** and
+send it, or **tap one of the players online now** — the sheet lists them, leaving out whoever is
+already seated, and typing narrows that list as well. A typed name reaches somebody who is offline
+and somebody the owner has never played with; the body carries `username` or `user_id`, exactly one
+of the two, and the name is matched whole with letter case ignored. The player who was asked sees
+that room in their own Room list, named, with who asked them and the two answers on it.
 
 Its clock runs from the moment it opens: the room list and the table both count down to when the
 hours run out, red in the last five minutes (`time_left_ms` on `GET /api/shan/rooms` and on the room
@@ -104,7 +121,7 @@ Room** screen carries the same, and `GET /api/shan/lobby` is what the players ar
 | Type | What the banker puts up |
 | --- | --- |
 | **ရိုးရိုး** (normal) | The admin's figure, exactly — for every banker, the house bot included. One room, one size of game, and the minimum bet is a tenth of it. |
-| **VIP** | Whoever takes the chair names their own bankroll, as in a player's own room. |
+| **VIP** | Whoever takes the chair names their own bankroll, as in a player's own room — and may add to it while their turn runs. |
 
 A room's type, and the figure a normal room fixes, are changed **between games only**: a turn being
 played was opened on the figures the players were shown. Shutting a public room is refused while a
@@ -176,6 +193,26 @@ the turn opened with, moves with every settled hand, and is what the turn ends o
 banker is done and the seat goes round, five hands or not. The deck and the hands still in play
 remain the server's own.
 
+### Putting more in — မတည်ငွေ ထပ်ထည့်
+
+A player banking a room where the banker names their own stake — a VIP public room, or a player's
+own private room — may put more on the bankroll without leaving the chair: the **မတည်ထပ်ထည့်** button
+over the table and in the room drawer, at least 50 points a time
+(`POST /api/shan/turns/:turnId/bankroll { "points": n }`; the turn carries `can_top_up` for whoever
+may). It is allowed at any point in the turn, a hand in play included, because more money behind the
+table only ever means a win can be paid in full.
+
+Two things a top-up does not touch:
+
+- **the bettors' stake.** The minimum bet stays a tenth of the bankroll the turn *opened* with, the
+  figure the players were shown when they sat down;
+- **the banker's own money.** What was added is remembered (`topped_up`, `turn.topped_up` on the
+  table), and closing the turn measures the profit against everything the banker put in, so the
+  profit fee is charged on winnings alone.
+
+A ရိုးရိုး public room has nothing to add to: the admin's figure is the figure there, the same for
+every banker, and the server refuses a top-up in one.
+
 ## The betting window
 
 **Every seat in, and the cards come out two seconds later.** Nobody waits out a window there is
@@ -191,7 +228,12 @@ The table shows when it ends, and the clock acts on it:
   hand plays on with whoever staked. That seat keeps its place and can bet on the next hand.
 - A lone player who stakes nothing has no hand to be dealt at all, so the **game stops there**: the
   bot's turn is closed, its empty hand settled away, and the seat emptied. A private room is closed
-  with it; the public room stays open. Coming back into the room is what earns another game.
+  with it; a public room stays open, the admin's rooms included. Coming back into the room is what
+  earns another game.
+- **Unless somebody it asked has yet to answer.** A room with an invitation still pending is left
+  exactly as it is: opening a room in order to ask a friend to it is the whole point of a private
+  room, and asking takes longer than the betting window, so the owner is waiting on an answer rather
+  than idling. Once there is nobody left to wait for, the rule above applies as usual.
 
 Both bankers deal on the same rule: the bot deals the hand, and a human banker who has not dealt by
 then has it dealt for them (they keep the seat — only sitting on their hands once the cards are out

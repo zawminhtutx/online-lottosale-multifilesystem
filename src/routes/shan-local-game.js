@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { requireRole } from '../auth.js';
 import { db, one, withTransaction } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
-import { startHumanBanker, finishHumanBanker, startLocalBotBanker, finishTestBotBanker } from '../services/shan-banker.js';
+import { startHumanBanker, finishHumanBanker, startLocalBotBanker, finishTestBotBanker, topUpBankerBankroll } from '../services/shan-banker.js';
 import { openNextHand } from '../services/shan-hands.js';
 import { holdBet } from '../services/shan-bets.js';
 import { bankerDraw, catchPlayer, dealHand, finishHand, playerDraw, playerStand } from '../services/shan-deal.js';
@@ -197,6 +197,14 @@ router.post('/hands/:handId/:action', async (req, res) => {
     return result;
   });
   res.json(result);
+});
+
+// မတည်ငွေ ထပ်ထည့်မည်: more onto the bankroll between hands, where the room lets the banker name
+// their own stake. The bettors' minimum bet is untouched (services/shan-banker.js).
+router.post('/turns/:turnId/bankroll', async (req, res) => {
+  const turnId = id.parse(req.params.turnId);
+  const { points } = z.object({ points: z.number().int().min(50) }).parse(req.body);
+  res.json(await withTransaction((tx) => topUpBankerBankroll(tx, { turnId, userId: req.user.id, points })));
 });
 
 router.post('/turns/:turnId/finish', async (req, res) => {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
+import 'shan_invite_sheet.dart';
 import 'shan_room_detail_screen.dart';
 
 class ShanRoomsScreen extends StatefulWidget {
@@ -197,42 +198,12 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
     if (confirmed == true && mounted) await _action(() => Api.instance.post('/shan/rooms/${room['id']}/close', {}));
   }
 
-  void _invite(dynamic room) {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: players.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('Online ကစားသူ မရှိသေးပါ'),
-              )
-            : ListView(
-                shrinkWrap: true,
-                children: players
-                    .map(
-                      (p) => ListTile(
-                        title: Text(
-                          '${p['name_mm'] ?? p['name'] ?? p['username']}',
-                        ),
-                        subtitle: Text('@${p['username']}'),
-                        trailing: TextButton(
-                          child: const Text('ဖိတ်မည်'),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            _action(
-                              () => Api.instance.post(
-                                '/shan/rooms/${room['id']}/invites',
-                                {'user_id': p['id']},
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-      ),
-    );
+  // ဖိတ်မည်: a username typed in, or one of the players online now (screens/shan_invite_sheet.dart).
+  // The online list is the one this screen already reloads every five seconds.
+  Future<void> _invite(dynamic room) async {
+    final target = await pickShanInvitee(context, online: players);
+    if (target == null || !mounted) return;
+    await _action(() => Api.instance.post('/shan/rooms/${room['id']}/invites', target.body));
   }
 
   @override

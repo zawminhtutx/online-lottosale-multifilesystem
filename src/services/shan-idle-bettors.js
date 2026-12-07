@@ -10,6 +10,11 @@ import { finishTestBotBanker } from './shan-banker.js';
 // A table with other players who did stake is never touched: those seats are skipped, not emptied.
 // Everything is rechecked inside the caller's write transaction, so a bet landing in the same
 // second keeps the seat.
+//
+// Nor is a room touched while somebody it has asked has yet to answer. Opening a room in order to
+// invite a friend is the whole point of a private room, and asking takes longer than the betting
+// window: the owner is waiting on an answer, not idling. This used to cancel their own room out
+// from under them, and the invitation with it, about thirty seconds after they sent it.
 
 // The bot player accounts are members like any other; they never hold a seat of their own here.
 const botPlayerIds = async (tx) => new Set((await all(tx,
@@ -26,6 +31,8 @@ export async function kickIdleLoneBettor(tx, { handId }) {
   // Any stake at all, on this hand or one still being played, means the game is alive: leave it.
   if (await one(tx, `SELECT b.id FROM shan_bets b WHERE b.hand_id = ? AND b.status = 'held' LIMIT 1`, [handId])) return null;
   if (await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND h.status = 'playing' LIMIT 1`, [hand.turn_id])) return null;
+  // Somebody has been asked to the table and has not answered: the room waits for them.
+  if (await one(tx, `SELECT id FROM shan_invites WHERE room_id = ? AND status = 'pending' LIMIT 1`, [hand.room_id])) return null;
 
   const bots = await botPlayerIds(tx);
   const members = (await all(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ?', [hand.room_id]))
@@ -40,9 +47,13 @@ export async function kickIdleLoneBettor(tx, { handId }) {
   // next player to come in starts a fresh game (shan-local-clock.js opens it).
   if (!(await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? LIMIT 1', [hand.room_id]))) {
     await finishTestBotBanker(tx, hand.turn_id, { emptyRoom: true });
-    const publicRoom = await one(tx, `SELECT key FROM settings WHERE key IN ('shan_local_public_room', 'shan_online_public_room')
-      AND value = ? LIMIT 1`, [String(hand.room_id)]);
-    // A private room is done once it is empty; the public room stays open for whoever comes next.
+    // Public either way it can be: a room the admin opened (kind) or the one the game opens by
+    // itself when the first player walks in (the setting). Reading only the setting once left an
+    // admin's room to be closed here, which would have taken it out of the lobby for good.
+    const publicRoom = await one(tx, `SELECT r.id FROM shan_rooms r WHERE r.id = ? AND (r.kind = 'public'
+      OR EXISTS (SELECT 1 FROM settings s WHERE s.key IN ('shan_local_public_room', 'shan_online_public_room')
+        AND s.value = CAST(r.id AS TEXT)))`, [hand.room_id]);
+    // A private room is done once it is empty; a public room stays open for whoever comes next.
     if (!publicRoom) {
       await tx.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [hand.room_id] });
       await tx.execute({ sql: `UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'`, args: [hand.room_id] });

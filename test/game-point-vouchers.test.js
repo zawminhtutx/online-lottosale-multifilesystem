@@ -18,7 +18,7 @@ const { normalizeVoucherCode, newVoucherCode } = await import('../src/services/g
 
 let server, base, admin, buyer, buyerId, other, master, masterId, otherMaster;
 const MIGRATIONS = ['030_shan_rooms.sql', '031_shan_game_state.sql', '032_shan_house_wallet.sql',
-  '033_shan_presence.sql', '034_game_points.sql', '035_shan_minimum_points.sql', '038_shan_room_time.sql', '039_shan_room_kinds.sql', '036_game_point_vouchers.sql'];
+  '033_shan_presence.sql', '034_game_points.sql', '035_shan_minimum_points.sql', '038_shan_room_time.sql', '039_shan_room_kinds.sql', '040_shan_banker_topup.sql', '036_game_point_vouchers.sql'];
 
 before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', ...MIGRATIONS.map((file) => `../db/migrations/${file}`)]) {

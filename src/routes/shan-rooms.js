@@ -144,10 +144,24 @@ router.post('/rooms/:roomId/leave', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Who to ask to the table: a player picked from those online now (user_id), or a name typed in
+// (username — the player need not be online, and the room owner may not have them on any list).
+// Exactly one of the two; the name is matched whole, letter case ignored.
+const inviteeSchema = z
+  .object({ user_id: z.number().int().positive().optional(), username: z.string().trim().min(1).max(50).optional() })
+  .refine((body) => (body.user_id === undefined) !== (body.username === undefined),
+    { message: 'ဖိတ်ကြားမည့် ကစားသမား တစ်ဦးကို ရွေးပါ' });
+
+// The invitee as the row in users, or nothing: looked up inside the caller's transaction so a name
+// typed in is read against the same database state as the room and the seats.
+const findInvitee = (tx, { user_id: userId, username }) => one(tx,
+  `SELECT id, username FROM users WHERE ${userId === undefined ? 'lower(username) = lower(?)' : 'id = ?'}
+     AND role IN ('user', 'agent', 'master') AND status = 'active'`,
+  [userId === undefined ? username : userId]);
+
 router.post('/rooms/:roomId/invites', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
-  const inviteeId = z.object({ user_id: z.number().int().positive() }).parse(req.body).user_id;
-  if (inviteeId === req.user.id) throw badRequest('Cannot invite yourself');
+  const asked = inviteeSchema.parse(req.body);
   const invite = await withTransaction(async (tx) => {
     const member = await one(tx, `SELECT r.id, r.owner_id, r.kind FROM shan_rooms r JOIN shan_room_members m ON m.room_id = r.id
       WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
@@ -157,10 +171,12 @@ router.post('/rooms/:roomId/invites', async (req, res) => {
     // owner leaves, the next player in becomes the owner and invites from then on.
     if (member.kind === 'public') throw badRequest('အများသုံး ကစားခန်းသို့ ဖိတ်စာ မလိုပါ — ကစားသမားတိုင်း ဝင်ကစားနိုင်သည်');
     if (Number(member.owner_id) !== req.user.id) throw badRequest('ဖိတ်ကြားခွင့်မရှိပါ — ကစားခန်း ဖွင့်ထားသူသာ ဖိတ်နိုင်သည်');
-    const target = await one(tx, `SELECT id FROM users WHERE id = ? AND role IN ('user', 'agent', 'master') AND status = 'active'`, [inviteeId]);
-    if (!target) throw notFound('User not found');
-    if (await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [roomId, inviteeId])) throw badRequest('User already in room');
-    if (await one(tx, `SELECT id FROM shan_invites WHERE room_id = ? AND invitee_id = ? AND status = 'pending'`, [roomId, inviteeId])) throw badRequest('Invitation already pending');
+    const target = await findInvitee(tx, asked);
+    if (!target) throw notFound(asked.username ? `“${asked.username}” အမည်ဖြင့် ကစားသမား မရှိပါ` : 'User not found');
+    const inviteeId = Number(target.id);
+    if (inviteeId === req.user.id) throw badRequest('မိမိကိုယ်ကို ဖိတ်လို့ မရပါ');
+    if (await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [roomId, inviteeId])) throw badRequest(`${target.username} ကစားခန်းအထဲတွင် ရှိနေပြီး ဖြစ်ပါသည်`);
+    if (await one(tx, `SELECT id FROM shan_invites WHERE room_id = ? AND invitee_id = ? AND status = 'pending'`, [roomId, inviteeId])) throw badRequest(`${target.username} အတွက် ဖိတ်စာ ပို့ထားပြီး ဖြစ်ပါသည်`);
     return one(tx, `INSERT INTO shan_invites(room_id, inviter_id, invitee_id) VALUES (?, ?, ?) RETURNING id, room_id, inviter_id, invitee_id, status, created_at`, [roomId, req.user.id, inviteeId]);
   });
   res.status(201).json(invite);

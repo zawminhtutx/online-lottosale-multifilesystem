@@ -4,7 +4,7 @@ import { all, db, one } from '../db.js';
 import { requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
 import { nextBanker } from '../services/shan-rotation.js';
-import { canBankerDraw, isDo, playerActions } from '../services/shan-actions.js';
+import { bankerDoEndsHand, canBankerDraw, isDo, playerActions } from '../services/shan-actions.js';
 
 // "ဒိုပြီ" is announced for a hand that stands on the cards it was dealt — a natural eight or nine,
 // or one of the agreed blackjacks. A hand that got there on its third card wins the same way but is
@@ -17,6 +17,7 @@ import { onlineShanEnabled } from '../services/shan-online-public.js';
 import { cashoutFeePercent, gamePointBalance, shanPointsGameReady } from '../services/game-points.js';
 import { turnMinimumBetPercent } from '../services/shan-bet-policy.js';
 import { minimumBet } from '../services/shan-settlement.js';
+import { roomBankerBankroll } from '../services/shan-room.js';
 
 export const router = Router();
 
@@ -62,15 +63,20 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
       (event.single_opponent === true && (event.user_id === req.user.id || row.banker_user_id === req.user.id)))
       ? { player_cards: event.player_cards ?? [] } : {}),
   })));
-  const turn = await one(db, `SELECT id, banker_user_id, banker_is_bot, banker_taken_over, initial_bankroll, remaining_bankroll, hands_played FROM shan_banker_turns
-    WHERE room_id = ? AND status = 'active'`, [roomId]);
+  const turn = await one(db, `SELECT id, banker_user_id, banker_is_bot, banker_taken_over, initial_bankroll, remaining_bankroll,
+    hands_played, topped_up FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId]);
   if (!turn) return res.json({ ...purse, turn: null, hand: null, next_banker: await nextBanker(db, roomId), last_result: lastResult, catch_events: catchEvents });
   const hand = await one(db, `SELECT id, hand_number, status, private_state FROM shan_hands WHERE turn_id = ? ORDER BY hand_number DESC LIMIT 1`, [turn.id]);
   // What the banker has left to pay with, bot or player alike: the table is entitled to know what
   // it is playing against, and the turn ends when this can no longer cover the minimum bet.
   const publicTurn = { id: turn.id, banker_user_id: turn.banker_user_id, banker_is_bot: Boolean(turn.banker_is_bot || turn.banker_taken_over), hands_played: turn.hands_played,
-    remaining_bankroll: turn.remaining_bankroll,
+    remaining_bankroll: turn.remaining_bankroll, topped_up: Number(turn.topped_up ?? 0),
     minimum_bet: minimumBet(turn.initial_bankroll, await turnMinimumBetPercent(db, turn.id)), ...await shanTurnFees(db, turn.id) };
+  // Whether this reader may put more on the bankroll: the player banking it, in a room where the
+  // banker names their own stake. Between hands as well, which the table works out from the hand
+  // itself (services/shan-banker.js, POST /turns/:id/bankroll).
+  publicTurn.can_top_up = !publicTurn.banker_is_bot && turn.banker_user_id === req.user.id
+    && await roomBankerBankroll(db, roomId) === null;
   if (publicTurn.banker_is_bot) {
     const setting = await one(db, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
     const botSettings = setting ? JSON.parse(setting.value) : null;
@@ -91,7 +97,10 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
   const own = (state.players ?? []).find((player) => player.userId === req.user.id);
   const isBanker = !turn.banker_taken_over && turn.banker_user_id === req.user.id;
   const myTurn = !Object.hasOwn(state, 'actionTurnUserId') || state.actionTurnUserId === req.user.id;
-  const actions = hand.status === 'playing' && own && !own.stood && myBet?.status === 'held' && myTurn ? playerActions(own.cards) : [];
+  // A banker showing ဒို ends the hand: nobody draws against it, so no move is offered and the table
+  // says why instead (services/shan-actions.js).
+  const bankerDo = bankerDoEndsHand(state.banker);
+  const actions = hand.status === 'playing' && !bankerDo && own && !own.stood && myBet?.status === 'held' && myTurn ? playerActions(own.cards) : [];
   const localClock = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
   const autoDealAt = localClock ? await localBotBettingDeadline(db, hand.id)
     : await onlineShanEnabled(db) ? await localBotBettingDeadline(db, hand.id, undefined, null) : null;
@@ -107,6 +116,9 @@ router.get('/rooms/:roomId/game', requireRole('user', 'agent', 'master'), gameEn
       available_actions: actions,
       banker_can_draw: Boolean(isBanker && hand.status === 'playing' && !state.bankerStood && canBankerDraw(state.banker)),
       own_do: isDealtDo(isBanker ? state.banker : own?.cards),
+      // The banker is showing ဒို, so the hand is over: nobody draws, and every player who is not
+      // ဒို has lost. The table says so in place of the draw / stand buttons.
+      banker_do: bankerDo,
       single_catch_complete: Boolean((state.catchEvents ?? []).some((event) => event.single_opponent === true)),
       multi_catch_complete: hand.status === 'settled' && (state.catchEvents ?? []).some((event) => event.batch_size > 1),
       own_cards: isBanker ? (state.banker ?? []) : (own?.cards ?? []),

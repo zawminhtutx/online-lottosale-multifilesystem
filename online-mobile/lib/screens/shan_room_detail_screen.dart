@@ -7,6 +7,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import 'shan_seats.dart';
+import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
 import 'shan_catch_animation.dart';
 import 'qr_scan_screen.dart';
@@ -504,6 +505,14 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     if (amount != null && mounted) await _perform('${_gameBase()}/rooms/${widget.roomId}/banker', {'bankroll': amount, 'accept_rules': true, 'expected_fees': fees});
   }
 
+  // More onto the bankroll, mid-turn: the same keypad as everywhere else, and the server refuses it
+  // in a ရိုးရိုး room where the house fixes the figure (POST /shan/turns/:id/bankroll).
+  Future<void> _topUp(Map turn) async {
+    final points = await _amount('မတည်ငွေ ထပ်ထည့်မည်', minimum: 50);
+    if (points == null || !mounted) return;
+    await _perform('${_gameBase()}/turns/${turn['id']}/bankroll', {'points': points});
+  }
+
   Future<void> _bet(int handId, int minimum) async {
     if (_busy || _activeCatch != null) return;
     int? stake = _pendingBetId != null && _pendingBetHand == handId ? _pendingBetStake : null;
@@ -582,6 +591,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     final status = hand?['status'];
     final bet = hand?['my_bet'] as Map?;
     final actions = hand?['available_actions'] as List? ?? [];
+    // မတည်ငွေ ထပ်ထည့်: the banker puts more behind the table without leaving the chair — only where
+    // the room lets the banker name their own stake, which the server works out (turn.can_top_up).
+    if (isBanker && turn['can_top_up'] == true) add('မတည်ထပ်ထည့်', () => _topUp(turn));
     if (hand == null || status == 'settled') {
       if (isBanker) add('လက်သစ်', () => _perform('$base/turns/${turn['id']}/hands'));
       if (botOwner) add('လက်သစ်', () => _perform('/shan/local/turns/${turn['id']}/bot/next'));
@@ -621,37 +633,15 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     }
     if (!mounted) return;
     final seated = ((room['members'] as List?) ?? const []).map((member) => member['id']).toSet();
-    final guests = online.where((player) => !seated.contains(player['id'])).toList();
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: guests.isEmpty
-            ? const Padding(padding: EdgeInsets.all(24),
-                child: Text('ဖိတ်ကြားနိုင်သော online ကစားသမား မရှိသေးပါ'))
-            : ListView(shrinkWrap: true, children: [
-                const ListTile(dense: true,
-                  title: Text('ဖိတ်ကြားမည့် ကစားသမား', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('ဖိတ်ထားသူ၏ Room စာရင်းတွင် ဤကစားခန်း ပေါ်လာမည်')),
-                ...guests.map((player) => ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.person)),
-                  title: Text('${player['name_mm'] ?? player['name'] ?? player['username']}'),
-                  subtitle: Text('@${player['username']}'),
-                  trailing: TextButton(
-                    child: const Text('ဖိတ်မည်'),
-                    onPressed: () { Navigator.pop(ctx); _sendInvite(player as Map); },
-                  ),
-                )),
-              ]),
-      ),
-    );
+    final target = await pickShanInvitee(context, online: online, seated: seated);
+    if (target != null && mounted) await _sendInvite(target);
   }
 
-  Future<void> _sendInvite(Map player) async {
-    final who = '${player['name_mm'] ?? player['name'] ?? player['username']}';
+  Future<void> _sendInvite(InviteTarget target) async {
     setState(() => _busy = true);
     try {
-      await Api.instance.post('/shan/rooms/${widget.roomId}/invites', {'user_id': player['id']});
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$who ကို ဖိတ်ပြီးပါပြီ')));
+      await Api.instance.post('/shan/rooms/${widget.roomId}/invites', target.body);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${target.who} ကို ဖိတ်ပြီးပါပြီ')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
@@ -789,13 +779,24 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
               ListTile(dense: true, title: Text('ဒိုင် မတည်ကျန်: ${shanPointLabel(turn['remaining_bankroll'] as num)} point'),
                 subtitle: const Text('ဒိုင်၏ လက်ကျန် မတည်ငွေ — အနည်းဆုံးလောင်းကြေး မလောက်တော့ပါက ဒိုင်အလှည့် ပြီးဆုံးမည်')),
             if (turn['initial_bankroll'] != null) ListTile(dense: true, title: Text('စတင်မတည်ငွေ: ${turn['initial_bankroll']} point')),
-            if (turn['minimum_bet'] != null) ListTile(dense: true, title: Text('အနည်းဆုံး: ${turn['minimum_bet']} point'), subtitle: const Text('လောင်းကြေး၏ ၃ ဆကို ယာယီထိန်းထားမည်')),
+            if (((turn['topped_up'] as num?)?.toInt() ?? 0) > 0)
+              ListTile(dense: true, title: Text('ထပ်ထည့်ထားငွေ: ${shanPointLabel(turn['topped_up'] as num)} point'),
+                subtitle: const Text('ဒိုင်အလှည့် အတွင်း ထပ်ထည့်ထားသော မတည်ငွေ — အမြတ်ခ ကောက်ရာတွင် မပါဝင်ပါ')),
+            if (turn['minimum_bet'] != null) ListTile(dense: true, title: Text('အနည်းဆုံး: ${turn['minimum_bet']} point'), subtitle: const Text('လောင်းကြေး၏ ၃ ဆကို ယာယီထိန်းထားမည် — ဒိုင် မတည်ငွေ ထပ်ထည့်လည်း ဤပမာဏ မပြောင်းပါ')),
             if (hand?['wait_for_next_hand'] == true) const ListTile(dense: true, title: Text('လက်ရှိလက်ပြီးမှ စတင်ကစားနိုင်ပါမည်')),
             if (((hand?['players'] as List?) ?? []).any((player) => player['user_id'] == myId && player['caught'] == true) && status == 'playing')
               const ListTile(dense: true, title: Text('ဒိုင်ဖမ်းထားသည်။ အခြားအိမ်များပြီးမှ ငွေရှင်းပါမည်။')),
+            // A banker showing ဒို ends the hand: no draw, no stand, and whoever is not ဒို has lost.
+            if (hand?['banker_do'] == true && status == 'playing')
+              ListTile(dense: true,
+                title: const Text('ဒိုင် ဒိုဖဲ ဖြစ်သည် — ဖဲဆွဲစရာ မလိုပါ'),
+                subtitle: Text(isBanker
+                    ? 'မဒိုသော ထိုးသားများ ရှုံးပြီး — လက်ရှင်းနိုင်ပါပြီ'
+                    : 'မဒိုပါက ရှုံးမည် — ဒိုင် လက်ရှင်းသည်အထိ စောင့်ပါ')),
             if (myBet != null && myBet['status'] == 'held') ListTile(dense: true, title: Text('လောင်းထားငွေ: ${myBet['stake']} point')),
             Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: Wrap(spacing: 8, children: [
               if (isBanker && (hand == null || status == 'settled')) OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/turns/${turn['id']}/hands'), child: const Text('လက်သစ်ဖွင့်')),
+              if (isBanker && turn['can_top_up'] == true) OutlinedButton(onPressed: _busy ? null : () => _topUp(turn), child: const Text('မတည်ငွေ ထပ်ထည့်')),
               if (controlsBot && (hand == null || status == 'settled')) OutlinedButton(onPressed: _busy ? null : () => _perform('/shan/local/turns/${turn['id']}/bot/next'), child: const Text('Bot လက်သစ်')),
               if (!isBanker && handId != null && status == 'betting' && myBet == null && hand?['wait_for_next_hand'] != true) OutlinedButton(onPressed: _busy ? null : () => _bet(handId, turn['minimum_bet'] as int), child: Text(_pendingBetId != null && _pendingBetHand == handId ? 'လောင်းကြေး ပြန်စစ်/ပို့' : 'လောင်းမည်')),
               if (isBanker && handId != null && status == 'betting') OutlinedButton(onPressed: _busy ? null : () => _perform('${_gameBase()}/hands/$handId/deal'), child: const Text('ဖဲဝေမည်')),

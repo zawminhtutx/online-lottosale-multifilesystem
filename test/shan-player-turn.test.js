@@ -14,13 +14,13 @@ const { db, one, withTransaction } = await import('../src/db.js');
 const { startHumanBanker, startTestBotBanker } = await import('../src/services/shan-banker.js');
 const { openNextHand } = await import('../src/services/shan-hands.js');
 const { holdBet } = await import('../src/services/shan-bets.js');
-const { playerStand } = await import('../src/services/shan-deal.js');
+const { finishHand, playerDraw, playerStand } = await import('../src/services/shan-deal.js');
 const { reconcileLocalBotClock } = await import('../src/services/shan-local-clock.js');
 const { nextBanker } = await import('../src/services/shan-rotation.js');
 let banker, first, second, room, hand;
 
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   await applyLateUserColumns(db);
   const ids = [];
   for (const name of ['turn-banker', 'turn-first', 'turn-second']) ids.push(Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance,unlimited) VALUES (?,'x','user',?,10000,1) RETURNING id", [name, name])).id));
@@ -71,4 +71,32 @@ test('admin bot-only setting selects bot even with more than two members', async
   await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: otherRoom, userId: banker, bankroll: 5000 })), /turn/i);
   const bot = await withTransaction((tx) => startTestBotBanker(tx, { roomId: otherRoom, userId: banker }));
   assert.equal(bot.banker_is_bot, 1);
+});
+
+// ဒိုင်က ၈ / ၉ (၁၈ / ၁၉ ပါ) ဆိုရင် မဒိုသော ထိုးသား ဖဲဆွဲစရာ မလိုဘဲ ရှုံးသည်: the banker's ဒို ends the hand
+// where it stands, so nobody draws against it and the banker settles it as it is.
+test('a banker showing do ends the hand, and nobody draws against it', async () => {
+  const now = Date.now();
+  // ၄+၅ in the banker's hand is nine. One player holds three points and would otherwise have to
+  // draw; the other holds seven and could have chosen to.
+  const state = { deck: [{ rank: '7', suit: 'clubs' }],
+    banker: [{ rank: '4', suit: 'spades' }, { rank: '5', suit: 'hearts' }],
+    players: [
+      { userId: first, cards: [{ rank: 'A', suit: 'clubs' }, { rank: '2', suit: 'diamonds' }], stood: false },
+      { userId: second, cards: [{ rank: '4', suit: 'clubs' }, { rank: '3', suit: 'diamonds' }], stood: false },
+    ], actionTurnUserId: first, actionDeadlineMs: now - 1 };
+  await db.execute({ sql: "UPDATE shan_hands SET status = 'playing', private_state = ? WHERE id = ?", args: [JSON.stringify(state), hand] });
+
+  // Asking for a card is refused, and the clock leaves the seat alone instead of drawing for it.
+  await assert.rejects(withTransaction((tx) => playerDraw(tx, { handId: hand, userId: first })), /ဒို/);
+  await reconcileLocalBotClock(now, now, null);
+  const waiting = JSON.parse((await one(db, 'SELECT private_state FROM shan_hands WHERE id = ?', [hand])).private_state);
+  assert.deepEqual(waiting.players.map((player) => player.cards.length), [2, 2]);
+
+  // The banker settles it with both players still unmoved: both lose, neither having drawn.
+  const result = await withTransaction((tx) => finishHand(tx, hand));
+  assert.deepEqual(result.settlements.map((settlement) => settlement.outcome), ['loss', 'loss']);
+  const settled = JSON.parse((await one(db, 'SELECT private_state FROM shan_hands WHERE id = ?', [hand])).private_state);
+  assert.deepEqual(settled.players.map((player) => player.cards.length), [2, 2]);
+  assert.equal((await one(db, 'SELECT status FROM shan_hands WHERE id = ?', [hand])).status, 'settled');
 });

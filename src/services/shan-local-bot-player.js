@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { one } from '../db.js';
 import { holdBet } from './shan-bets.js';
-import { playerActions } from './shan-actions.js';
+import { bankerDoEndsHand, playerActions } from './shan-actions.js';
 import { points } from './shan-cards.js';
 import { playerDraw, playerStand } from './shan-deal.js';
 import { minimumBet } from './shan-settlement.js';
@@ -60,6 +60,9 @@ export async function playLocalPublicBot(tx, handId, roomSettingKey = 'shan_loca
   const state = JSON.parse(hand.private_state);
   const bot = state.players.find((p) => botIds.has(p.userId));
   if (!bot || bot.stood) return;
+  // Nobody draws against a banker showing ဒို, the bot player included: the hand is over and the
+  // banker settles it as it stands (shan-actions.js).
+  if (bankerDoEndsHand(state.banker)) return;
   if (Object.hasOwn(state, 'actionTurnUserId') && state.actionTurnUserId !== bot.userId) return;
   const userId = bot.userId;
   const actions = playerActions(bot.cards);
