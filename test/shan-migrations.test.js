@@ -17,11 +17,15 @@ test('all migrations run on a fresh isolated local database', async () => {
     await import('../scripts/migrate.mjs?repeat=1');
     verify = createClient({ url });
     const version = await verify.execute("SELECT value FROM settings WHERE key = 'schema_version'");
-    assert.equal(Number(version.rows[0].value), 38);
+    assert.equal(Number(version.rows[0].value), 39);
     const tables = await verify.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('shan_rooms','shan_hands','shan_bets','shan_house_wallet','shan_house_transactions','shan_presence_sessions','game_point_wallets','game_point_vouchers')");
     assert.equal(tables.rows.length, 8);
     const rented = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_rooms') WHERE name IN ('expires_at','paid_hours','paid_points')");
     assert.equal(Number(rented.rows[0].n), 3);
+    // A room now carries what it is: private or public, and for a public one the admin's type and
+    // the bankroll a normal room fixes (db/migrations/039).
+    const kinds = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_rooms') WHERE name IN ('kind','room_type','banker_bankroll')");
+    assert.equal(Number(kinds.rows[0].n), 3);
     assert.equal(Number((await verify.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 0);
   } finally {
     verify?.close();

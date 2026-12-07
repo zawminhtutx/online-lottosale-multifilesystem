@@ -20,7 +20,7 @@ const { addLocalPublicBotBet } = await import('../src/services/shan-local-bot-pl
 let bankerId, turnId, roomId;
 
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/038_shan_room_time.sql']) {
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);

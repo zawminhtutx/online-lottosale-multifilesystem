@@ -28,6 +28,17 @@ export function disconnectedBankerDeadline(disconnectedAt, now) {
   return { remainingMs, replaceBanker: remainingMs === 0 };
 }
 
+// A normal room's fixed bankroll, or null when whoever banks names their own (a VIP room, or a
+// player's own private room). Every path that opens a banker's turn asks this, so one room means
+// one size of game — the admin's figure for a normal room, the banker's own otherwise
+// (db/migrations/039, services/shan-public-rooms.js).
+export async function roomBankerBankroll(tx, roomId) {
+  const room = await one(tx, 'SELECT room_type, banker_bankroll FROM shan_rooms WHERE id = ?', [roomId]);
+  if (!room || room.room_type !== 'normal') return null;
+  const bankroll = Number(room.banker_bankroll);
+  return Number.isSafeInteger(bankroll) && bankroll >= 50 ? bankroll : null;
+}
+
 // A table seats six. They can be six players, or five with the house bot taking a seat beside them
 // — the bot player is a member like any other, so counting the member rows covers both. A bot
 // *banker* deals and holds no seat, so it never costs anyone a place.

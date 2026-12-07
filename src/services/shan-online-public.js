@@ -4,7 +4,7 @@ import { startFundedBotBanker } from './shan-banker.js';
 import { openNextHand } from './shan-hands.js';
 import { dealHand } from './shan-deal.js';
 import { advanceBotIfReady } from './shan-bot-turn.js';
-import { requireRoomSeat } from './shan-room.js';
+import { requireRoomSeat, roomBankerBankroll } from './shan-room.js';
 
 export async function onlineShanEnabled(tx) {
   const enabled = await one(tx, "SELECT value FROM settings WHERE key = 'shan_online_game_enabled'");
@@ -36,7 +36,7 @@ export async function startOnlinePublicBotIfNeeded(tx, roomId, { first = false, 
   const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
   if (Number(members.n) === 0) return null;
   if (!seatPassed && Number(members.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) return null;
-  const bankroll = settings ? JSON.parse(settings.value).bankroll : 50;
+  const bankroll = (await roomBankerBankroll(tx, roomId)) ?? (settings ? JSON.parse(settings.value).bankroll : 50);
   const wallet = await one(tx, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
   if (!wallet || wallet.balance < bankroll) return null;
   const turn = await startFundedBotBanker(tx, { roomId, userId: room.owner_id, seatPassed });
@@ -48,7 +48,10 @@ export async function joinOnlinePublicRoom(tx, userId) {
   const setting = await one(tx, "SELECT value FROM settings WHERE key = 'shan_online_public_room'");
   let room = setting && await one(tx, "SELECT id, owner_id FROM shan_rooms WHERE id = ? AND status = 'open'", [Number(setting.value)]);
   if (!room) {
-    room = await one(tx, 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id, owner_id', [userId]);
+    // The one room the game opens by itself is a public room too, of the VIP kind: whoever takes
+    // the chair names their own bankroll, as it always has (services/shan-public-rooms.js).
+    room = await one(tx, `INSERT INTO shan_rooms(owner_id, kind, room_type) VALUES (?, 'public', 'vip')
+      RETURNING id, owner_id`, [userId]);
     await tx.execute({ sql: `INSERT INTO settings(key, value, updated_at) VALUES ('shan_online_public_room', ?, datetime('now'))
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, args: [String(room.id)] });
   }

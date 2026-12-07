@@ -22,7 +22,7 @@ const { renewShanPresence } = await import('../src/services/shan-online-presence
 const { openNextHand } = await import('../src/services/shan-hands.js');
 let server, base, first, second, admin, firstId, secondId, adminId;
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql', '../db/migrations/038_shan_room_time.sql']) {
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
@@ -251,6 +251,48 @@ const setBetSeconds = async (seconds) => {
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal(saved.body.bet_seconds, seconds);
 };
+
+// The admin's rooms, over the wire: it opens them, the players walk in with no invitation, and the
+// admin shuts them again. A player's own room stays private and invitation-only.
+test('the admin opens public rooms players walk into, and shuts them again', async () => {
+  assert.equal((await request('POST', '/api/shan/public-rooms', first, { room_type: 'vip' })).status, 403);
+  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'public_rooms_funding_01', type: 'deposit', amount: 40000, actorId: adminId, note: 'public rooms test' }));
+
+  const vip = await request('POST', '/api/shan/public-rooms', admin, { name: 'VIP ခန်း', room_type: 'vip' });
+  assert.equal(vip.status, 201, JSON.stringify(vip.body));
+  assert.equal(vip.body.banker_bankroll, null);
+  const normal = await request('POST', '/api/shan/public-rooms', admin, { name: 'ရိုးရိုး ခန်း', room_type: 'normal', banker_bankroll: 5000 });
+  assert.equal(normal.status, 201, JSON.stringify(normal.body));
+  assert.equal(normal.body.banker_bankroll, 5000);
+  // A normal room has to name a bankroll, and a VIP room must not name one.
+  assert.equal((await request('POST', '/api/shan/public-rooms', admin, { room_type: 'normal' })).status, 400);
+  assert.equal((await request('POST', '/api/shan/public-rooms', admin, { room_type: 'vip', banker_bankroll: 5000 })).status, 400);
+
+  // Both are in the lobby every player is offered, with their type and their seats.
+  const lobby = (await request('GET', '/api/shan/lobby', first)).body;
+  assert.equal(lobby.filter((room) => [vip.body.id, normal.body.id].includes(room.id)).length, 2);
+  const listed = lobby.find((room) => room.id === normal.body.id);
+  assert.equal(listed.room_type, 'normal');
+  assert.equal(listed.seats_left, 6);
+  assert.equal(listed.name, 'ရိုးရိုး ခန်း');
+
+  // Walking in: no invitation, and the house bot banks it on the admin's figure.
+  const joined = await request('POST', `/api/shan/lobby/${normal.body.id}/join`, first, {});
+  assert.equal(joined.status, 200, JSON.stringify(joined.body));
+  assert.equal((await request('GET', `/api/shan/rooms/${normal.body.id}`, first)).status, 200);
+  const game = (await request('GET', `/api/shan/rooms/${normal.body.id}/game`, first)).body;
+  assert.equal(game.turn.banker_is_bot, true);
+  assert.equal(game.turn.remaining_bankroll, 5000);
+  // That figure is the banker's for whoever sits down, so a player cannot name their own here.
+  assert.equal((await request('POST', `/api/shan/rooms/${normal.body.id}/banker`, first, { bankroll: 9000, accept_rules: true })).status, 400);
+
+  // Shutting it is the admin's alone, and it leaves the lobby with the player shown out.
+  assert.equal((await request('POST', `/api/shan/public-rooms/${normal.body.id}/close`, first, {})).status, 403);
+  assert.equal((await request('POST', `/api/shan/public-rooms/${normal.body.id}/close`, admin, {})).status, 200);
+  assert.equal((await request('GET', `/api/shan/rooms/${normal.body.id}`, first)).status, 404);
+  assert.equal((await request('GET', '/api/shan/lobby', first)).body.some((room) => room.id === normal.body.id), false);
+  assert.equal((await request('POST', `/api/shan/public-rooms/${vip.body.id}/close`, admin, {})).status, 200);
+});
 
 test('a lone player who stakes nothing inside the betting window loses the seat', async () => {
   await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'idle_bettor_funding_0001', type: 'deposit', amount: 30000, actorId: adminId, note: 'idle bettor test' }));

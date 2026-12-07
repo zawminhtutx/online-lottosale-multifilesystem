@@ -1,17 +1,14 @@
 // The line, as the player sees it. A dropped line used to look exactly like a frozen app: every
 // screen keeps its last good view, so nothing on it moved and nothing said why. These lock what the
-// badge over the screens says, and that a quick request never makes it flash.
+// badge over the screens says, and that a request still on its way never puts a circle on the table.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_lotto_mobile/services/api.dart';
 import 'package:online_lotto_mobile/widgets/connection_status.dart';
 
 const offlineText = 'Internet မရှိပါ — ပြန်ချိတ်နေသည်…';
-const waitingText = 'ဆာဗာကို ချိတ်နေသည်…';
 
-Widget underTest() => const MaterialApp(
-      home: Scaffold(body: ConnectionStatus(slowAfter: Duration(milliseconds: 100))),
-    );
+Widget underTest() => const MaterialApp(home: Scaffold(body: ConnectionStatus()));
 
 void main() {
   tearDown(() {
@@ -38,23 +35,14 @@ void main() {
     expect(find.text(offlineText), findsNothing);
   });
 
-  testWidgets('a quick request never flashes the circle, a slow one shows it', (tester) async {
+  testWidgets('a request still out, however slow, puts no circle on the screen', (tester) async {
     await tester.pumpWidget(underTest());
     Api.instance.inFlight.value = 1;
-    await tester.pump(const Duration(milliseconds: 40));
-    expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'answered inside slowAfter');
-
-    Api.instance.inFlight.value = 0;
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 5));
     expect(find.byType(CircularProgressIndicator), findsNothing);
-
-    Api.instance.inFlight.value = 1;
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text(waitingText), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     Api.instance.inFlight.value = 0;
     await tester.pump();
-    expect(find.text(waitingText), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }

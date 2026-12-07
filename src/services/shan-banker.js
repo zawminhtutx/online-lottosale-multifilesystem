@@ -6,6 +6,7 @@ import { nextBanker } from './shan-rotation.js';
 import { snapshotShanFees, shanTurnFees } from './shan-fees.js';
 import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
 import { currentMinimumBetPercent, snapshotMinimumBetPercent } from './shan-bet-policy.js';
+import { roomBankerBankroll } from './shan-room.js';
 
 // Local-test bot bankroll is virtual and must not be connected to real wallets.
 // seatPassed: the player whose turn it was to bank let their time run out, so the house takes the
@@ -21,7 +22,9 @@ export async function startTestBotBanker(tx, { roomId, userId, seatPassed = fals
   const next = await nextBanker(tx, roomId);
   if (next && !next.is_bot && !seatPassed) throw badRequest('It is another banker\'s turn');
   const stored = await one(tx, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
-  const bankroll = stored ? JSON.parse(stored.value).bankroll : 50;
+  // A normal room fixes what every banker puts up, the house bot included; anywhere else the bot
+  // uses its own setting (services/shan-public-rooms.js).
+  const bankroll = (await roomBankerBankroll(tx, roomId)) ?? (stored ? JSON.parse(stored.value).bankroll : 50);
   if (!Number.isSafeInteger(bankroll) || bankroll < 50 || bankroll > 1000000000) throw badRequest('Invalid bot bankroll setting');
   const botPolicySettings = stored ? JSON.parse(stored.value) : {};
   if (!canCoverMinimumBet(bankroll, bankroll, botPolicySettings.minimum_bet_percent ?? 10)) throw badRequest('Bankroll cannot cover the minimum bet');
@@ -72,6 +75,10 @@ export async function finishTestBotBanker(tx, turnId, { emptyRoom = false } = {}
 // These primitives are internal and require a single caller-owned write transaction.
 export async function startHumanBanker(tx, { roomId, userId, bankroll }) {
   if (![roomId, userId, bankroll].every(Number.isSafeInteger) || roomId < 1 || userId < 1 || bankroll < 50) throw badRequest('Invalid banker bankroll');
+  // In a normal room the admin's figure is the figure: the players were shown it, and the minimum
+  // bet is worked out from it, so a client offering anything else is out of date.
+  const fixed = await roomBankerBankroll(tx, roomId);
+  if (fixed !== null && bankroll !== fixed) throw badRequest(`ဤကစားခန်းတွင် ဒိုင်တည်ငွေ ${fixed} point အတိအကျ ဖြစ်ရမည်`);
   if (!canCoverMinimumBet(bankroll, bankroll, await currentMinimumBetPercent(tx))) throw badRequest('Bankroll cannot cover the minimum bet');
   const member = await one(tx, `SELECT u.id FROM users u JOIN shan_room_members m ON m.user_id = u.id
     JOIN shan_rooms r ON r.id = m.room_id WHERE u.id = ? AND u.role IN ('user', 'agent', 'master') AND u.status = 'active' AND r.id = ? AND r.status = 'open'`, [userId, roomId]);

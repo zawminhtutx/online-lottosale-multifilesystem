@@ -1,0 +1,70 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { db, withTransaction } from '../db.js';
+import { requireRole } from '../auth.js';
+import { notFound } from '../errors.js';
+import { config } from '../config.js';
+import { onlineShanEnabled } from '../services/shan-online-public.js';
+import { shanPointsGameReady } from '../services/game-points.js';
+import { closePublicRoom, createPublicRoom, joinPublicRoom, listPublicRooms, publicRoom, updatePublicRoom }
+  from '../services/shan-public-rooms.js';
+
+// The admin's own rooms, and the lobby the players walk into.
+//
+// /public-rooms is the admin's: opening a room, naming it, saying whether the banker's stake is the
+// house's figure (ရိုးရိုး) or whoever sits down names their own (VIP), and shutting it again.
+// /lobby is what a player sees: the same rooms, to walk into without an invitation. A player's own
+// room is private and invitation-only, and is none of this router's business (routes/shan-rooms.js).
+export const router = Router();
+const idSchema = z.coerce.number().int().positive();
+
+const createSchema = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  room_type: z.enum(['normal', 'vip']),
+  banker_bankroll: z.number().int().min(50).max(1000000000).optional(),
+}).strict();
+
+const patchSchema = z.object({
+  name: z.string().trim().max(60).optional(),
+  room_type: z.enum(['normal', 'vip']).optional(),
+  banker_bankroll: z.number().int().min(50).max(1000000000).optional(),
+}).strict();
+
+// The game has to be on for a player to walk in; the admin arranges its rooms either way, so that
+// the tables are ready before the doors open.
+async function gameEnabled(_req, _res, next) {
+  const local = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
+  if ((local && await shanPointsGameReady(db)) || await onlineShanEnabled(db)) return next();
+  next(notFound());
+}
+
+router.get('/public-rooms', requireRole('admin'), async (_req, res) => res.json(await listPublicRooms(db)));
+
+router.post('/public-rooms', requireRole('admin'), async (req, res) => {
+  const body = createSchema.parse(req.body);
+  res.status(201).json(await withTransaction((tx) => createPublicRoom(tx, {
+    adminId: req.user.id, name: body.name, roomType: body.room_type, bankerBankroll: body.banker_bankroll,
+  })));
+});
+
+router.patch('/public-rooms/:roomId', requireRole('admin'), async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const body = patchSchema.parse(req.body);
+  res.json(await withTransaction((tx) => updatePublicRoom(tx, roomId, {
+    name: body.name, roomType: body.room_type, bankerBankroll: body.banker_bankroll,
+  })));
+});
+
+router.post('/public-rooms/:roomId/close', requireRole('admin'), async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  res.json(await withTransaction((tx) => closePublicRoom(tx, roomId)));
+});
+
+router.get('/lobby', requireRole('user', 'agent', 'master'), gameEnabled, async (_req, res) =>
+  res.json(await listPublicRooms(db)));
+
+router.post('/lobby/:roomId/join', requireRole('user', 'agent', 'master'), gameEnabled, async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const joined = await withTransaction((tx) => joinPublicRoom(tx, roomId, req.user.id));
+  res.json({ ...joined, room: await publicRoom(db, roomId) });
+});

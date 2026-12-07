@@ -55,7 +55,7 @@ router.post('/rooms', async (req, res) => {
 });
 
 router.get('/rooms', async (req, res) => {
-  res.json(await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at,
+  res.json(await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at, r.kind, r.room_type, r.banker_bankroll,
     (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
     (SELECT COUNT(*) FROM shan_room_members WHERE room_id = r.id) AS member_count FROM shan_rooms r
     JOIN shan_room_members m ON m.room_id = r.id WHERE m.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`, [req.user.id]));
@@ -63,7 +63,10 @@ router.get('/rooms', async (req, res) => {
 
 router.get('/rooms/:roomId', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
+  // kind / room_type / banker_bankroll: a public room needs no invitation, and a normal one fixes
+  // what the banker puts up, so the table can say so before anybody takes the chair.
   const room = await one(db, `SELECT r.id, r.owner_id, r.created_at, r.expires_at, r.paid_hours, r.paid_points,
+    r.kind, r.room_type, r.banker_bankroll,
     (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name FROM shan_rooms r
     JOIN shan_room_members m ON m.room_id = r.id
     WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
@@ -137,9 +140,14 @@ router.post('/rooms/:roomId/invites', async (req, res) => {
   const inviteeId = z.object({ user_id: z.number().int().positive() }).parse(req.body).user_id;
   if (inviteeId === req.user.id) throw badRequest('Cannot invite yourself');
   const invite = await withTransaction(async (tx) => {
-    const member = await one(tx, `SELECT r.id FROM shan_rooms r JOIN shan_room_members m ON m.room_id = r.id
+    const member = await one(tx, `SELECT r.id, r.owner_id, r.kind FROM shan_rooms r JOIN shan_room_members m ON m.room_id = r.id
       WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
     if (!member) throw notFound('Room not found');
+    // Invitations are the room owner's to send: a player who has no room of their own has nobody to
+    // invite, and a guest cannot fill somebody else's table. Ownership follows the room — when an
+    // owner leaves, the next player in becomes the owner and invites from then on.
+    if (member.kind === 'public') throw badRequest('အများသုံး ကစားခန်းသို့ ဖိတ်စာ မလိုပါ — ကစားသမားတိုင်း ဝင်ကစားနိုင်သည်');
+    if (Number(member.owner_id) !== req.user.id) throw badRequest('ဖိတ်ကြားခွင့်မရှိပါ — ကစားခန်း ဖွင့်ထားသူသာ ဖိတ်နိုင်သည်');
     const target = await one(tx, `SELECT id FROM users WHERE id = ? AND role IN ('user', 'agent', 'master') AND status = 'active'`, [inviteeId]);
     if (!target) throw notFound('User not found');
     if (await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [roomId, inviteeId])) throw badRequest('User already in room');

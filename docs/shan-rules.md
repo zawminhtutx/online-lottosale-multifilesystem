@@ -82,6 +82,31 @@ hold the game open for good) and it is settled away as the game shuts.
 `SHAN_ONLINE_GAME=1` in the server's environment holds the game open regardless; the switch then
 says so and cannot close it.
 
+## Two kinds of room
+
+**A player's own room is private.** They open it, the hours are charged to them, and the only way in
+is an invitation — which **only the player whose room it is** may send (`POST /api/shan/rooms/:id/invites`).
+A guest at somebody else's table cannot invite anyone, and a player with no room of their own has no
+one to invite; when an owner leaves, the room becomes the next player's and the invitations with it.
+
+**A room the admin opens is public**: anybody walks in, with no invitation and no rent
+(Admin dashboard → **ဂိမ်းခန်း** → *အများသုံး ကစားခန်းများ*, or the admin app's
+**Game Room** screen, which carries the same card; `GET /api/shan/lobby` is what the players are
+offered). A public room carries a type:
+
+| Type | What the banker puts up |
+| --- | --- |
+| **ရိုးရိုး** (normal) | The admin's figure, exactly — for every banker, the house bot included. One room, one size of game, and the minimum bet is a tenth of it. |
+| **VIP** | Whoever takes the chair names their own bankroll, as in a player's own room. |
+
+A room's type, and the figure a normal room fixes, are changed **between games only**: a turn being
+played was opened on the figures the players were shown. Shutting a public room is refused while a
+hand is being played or a stake is held; otherwise everyone in it is shown out, a bot turn is closed
+so the house gets its bankroll back, and the room leaves the lobby.
+
+The one room the game opens by itself when the first player walks in is a public VIP room, which is
+what it has always been.
+
 ## Renting a room
 
 A room is rented by the hour. The admin sets the price (Game Room → **Room ဖွင့်ခ**):

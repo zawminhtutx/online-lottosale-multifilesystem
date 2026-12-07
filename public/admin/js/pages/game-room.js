@@ -3,13 +3,13 @@ import { t } from '/common/js/i18n.js';
 import { h, mount, pageHeader, toast, money, dateTime } from '/common/js/ui.js';
 import { shanStyles, shanNumber as number, shanField as field } from '../shan-styles.js';
 
-// Running the game room: the switch that opens and shuts the game itself, what an hour of a room
-// costs the player who opens it, and the house wallet the game pays out of. The bot's own numbers
-// and who may sell point cards stay on ရှမ်းကိုးမီး Settings.
+// Running the game room: the switch that opens and shuts the game itself, the rooms the house keeps
+// open for anybody to walk into, what an hour of a player's own room costs, and the house wallet the
+// game pays out of. The bot's own numbers and who may sell point cards stay on ရှမ်းကိုးမီး Settings.
 export default async function gameRoom(main) {
   mount(main, pageHeader(t('Game Room')), h('p', {}, 'Loading…'));
-  let wallet, gameMode, rent;
-  try { [wallet, gameMode, rent] = await Promise.all([api.get('/shan/house-wallet'), api.get('/shan/game-mode'), api.get('/shan/room-settings')]); }
+  let wallet, gameMode, rent, publicRooms;
+  try { [wallet, gameMode, rent, publicRooms] = await Promise.all([api.get('/shan/house-wallet'), api.get('/shan/game-mode'), api.get('/shan/room-settings'), api.get('/shan/public-rooms')]); }
   catch (e) { mount(main, pageHeader(t('Game Room')), h('p', {}, `ဖွင့်မရပါ: ${e.message}`), h('button', { onclick: () => gameRoom(main) }, 'ပြန်စမ်းမည်')); return; }
 
   // One switch for the game itself. Shutting it takes the game routes and the clock away, so it is
@@ -116,5 +116,82 @@ export default async function gameRoom(main) {
     h('div', { class: 'shan-actions' }, buttons),
     h('h3', {}, 'နောက်ဆုံး စာရင်းများ'), history);
 
-  mount(main, pageHeader(t('Game Room')), h('div', { class: 'shan-grid' }, gameCard, rentForm, walletCard), shanStyles());
+  // The house's own rooms: anybody may walk into one, with no invitation and no rent. A ရိုးရိုး room
+  // fixes what every banker puts up — the house bot included — so the minimum bet and the size of
+  // the game are the same whoever takes the chair; in a VIP room whoever sits down names their own.
+  // A player's own room is private and invitation-only, and is not arranged from here.
+  const roomName = h('input', { type: 'text', maxlength: 60, placeholder: 'ဥပမာ: ရိုးရိုး ၁' });
+  const roomType = h('select', {}, h('option', { value: 'normal' }, 'ရိုးရိုး — ဒိုင်တည်ငွေ သတ်မှတ်'), h('option', { value: 'vip' }, 'VIP — ဒိုင်လုပ်သူ စိတ်ကြိုက်'));
+  const roomBankroll = number(5000, 50, 1000000000);
+  const bankrollField = field('ဒိုင်တည်ငွေ (point)', roomBankroll);
+  const paintType = () => { bankrollField.hidden = roomType.value !== 'normal'; roomBankroll.required = roomType.value === 'normal'; };
+  roomType.addEventListener('change', paintType);
+  paintType();
+  const roomList = h('div', {});
+  const paintRooms = () => {
+    roomList.replaceChildren(publicRooms.length === 0
+      ? h('p', { class: 'muted' }, 'အများသုံး ကစားခန်း မရှိသေးပါ — အောက်မှ ဖွင့်နိုင်သည်။')
+      : h('div', {}, publicRooms.map((room) => {
+          const banker = room.banker_is_bot === null || room.banker_is_bot === undefined ? 'ဒိုင် မရှိသေး'
+            : `${room.banker_is_bot ? 'Bot ဒိုင်' : 'လူဒိုင်'} · လက် ${room.hands_played ?? 0}/၅ · မတည်ကျန် ${money(room.remaining_bankroll ?? 0)}`;
+          return h('div', { class: 'shan-entry' },
+            h('strong', {}, `#${room.id} ${room.name ?? ''} — ${room.room_type === 'normal' ? 'ရိုးရိုး' : 'VIP'}`),
+            h('span', {}, `${room.room_type === 'normal' ? `ဒိုင်တည်ငွေ ${money(room.banker_bankroll)} point` : 'ဒိုင်တည်ငွေ ဒိုင်လုပ်သူ စိတ်ကြိုက်'} · ကစားသမား ${room.member_count}/${room.seats} · ${banker}`),
+            h('div', { class: 'shan-actions' },
+              h('button', { type: 'button', class: 'btn btn-sm', onclick: () => retype(room) }, room.room_type === 'normal' ? 'VIP ပြောင်းမည်' : 'ရိုးရိုး ပြောင်းမည်'),
+              room.room_type === 'normal' ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => reprice(room) }, 'ဒိုင်တည်ငွေ ပြောင်း') : '',
+              h('button', { type: 'button', class: 'btn btn-sm btn-danger', onclick: () => shut(room) }, 'ပိတ်မည်')));
+        })));
+  };
+  const reload = async () => { publicRooms = await api.get('/shan/public-rooms'); paintRooms(); };
+  const retype = async (room) => {
+    const next = room.room_type === 'normal' ? 'vip' : 'normal';
+    const payload = { room_type: next };
+    if (next === 'normal') {
+      const typed = prompt('ဒိုင်တည်ငွေ (point)', String(room.banker_bankroll ?? 5000));
+      if (typed === null) return;
+      payload.banker_bankroll = Number(typed);
+    }
+    try { await api.patch(`/shan/public-rooms/${room.id}`, payload); await reload(); toast('ကစားခန်း အမျိုးအစား ပြောင်းပြီးပါပြီ', 'good'); }
+    catch (e) { toast(`မပြောင်းနိုင်ပါ: ${e.message}`, 'bad'); }
+  };
+  const reprice = async (room) => {
+    const typed = prompt('ဒိုင်တည်ငွေ (point)', String(room.banker_bankroll ?? 5000));
+    if (typed === null) return;
+    try { await api.patch(`/shan/public-rooms/${room.id}`, { banker_bankroll: Number(typed) }); await reload(); toast('ဒိုင်တည်ငွေ သိမ်းပြီးပါပြီ', 'good'); }
+    catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
+  };
+  const shut = async (room) => {
+    if (!confirm(`#${room.id} ${room.name ?? ''} ကို ပိတ်မလား? ထဲမှာရှိသူများ ထွက်ရမည်။`)) return;
+    try { await api.post(`/shan/public-rooms/${room.id}/close`, {}); await reload(); toast('ကစားခန်း ပိတ်ပြီးပါပြီ', 'good'); }
+    catch (e) { toast(`ပိတ်မရပါ: ${e.message}`, 'bad'); }
+  };
+  paintRooms();
+  const roomsForm = h('form', { class: 'shan-card', onsubmit: async (event) => {
+    event.preventDefault();
+    const button = roomsForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const payload = { room_type: roomType.value };
+      if (roomName.value.trim()) payload.name = roomName.value.trim();
+      if (roomType.value === 'normal') payload.banker_bankroll = Number(roomBankroll.value);
+      await api.post('/shan/public-rooms', payload);
+      roomName.value = '';
+      await reload();
+      toast('အများသုံး ကစားခန်း ဖွင့်ပြီးပါပြီ', 'good');
+    } catch (e) { toast(`ဖွင့်မရပါ: ${e.message}`, 'bad'); }
+    finally { button.disabled = false; }
+  } },
+    h('h2', {}, 'အများသုံး ကစားခန်းများ'),
+    h('p', {}, 'ဤခန်းများကို ကစားသမားတိုင်း ဖိတ်စာ မလိုဘဲ ဝင်ကစားနိုင်သည်။ ကစားသမား ကိုယ်တိုင် ဆောက်သော ခန်းမှာ private — ဖိတ်ထားသူများသာ ဝင်နိုင်သည်။'),
+    roomList,
+    h('h3', {}, 'ခန်းအသစ် ဖွင့်မည်'),
+    field('ခန်းအမည်', roomName),
+    field('အမျိုးအစား', roomType),
+    bankrollField,
+    h('p', { class: 'muted' }, 'ရိုးရိုး — ဒိုင်လုပ်သူတိုင်း (bot အပါအဝင်) ဤတည်ငွေအတိအကျ ထည့်ရမည်။ VIP — ဒိုင်လုပ်သူ ကိုယ်တိုင် တည်ငွေ သတ်မှတ်မည်။ ' +
+      'အမျိုးအစား / တည်ငွေ ပြောင်းလဲမှုကို ပွဲပြီးချိန်တွင်သာ လုပ်နိုင်သည်။'),
+    h('button', { type: 'submit', class: 'btn btn-primary' }, 'ကစားခန်း ဖွင့်မည်'));
+
+  mount(main, pageHeader(t('Game Room')), h('div', { class: 'shan-grid' }, gameCard, roomsForm, rentForm, walletCard), shanStyles());
 }

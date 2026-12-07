@@ -24,12 +24,13 @@ const { bankerDraw, catchPlayer, dealHand, finishHand, playerDraw, playerStand }
 const { advanceBotIfReady, runBotStep } = await import('../src/services/shan-bot-turn.js');
 const { openNextHand } = await import('../src/services/shan-hands.js');
 const { startNextLocalBot } = await import('../src/services/shan-local-rotation.js');
+const { createPublicRoom, joinPublicRoom, listPublicRooms, updatePublicRoom } = await import('../src/services/shan-public-rooms.js');
 const { reconcileLocalDisconnects, resetLocalRecoveryGrace } = await import('../src/services/shan-local-recovery.js');
 const { reconcileLocalBotClock } = await import('../src/services/shan-local-clock.js');
 let server, base, first, second, outsider, admin;
 
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql']) {
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
@@ -181,7 +182,17 @@ test('room membership requires acceptance by the invited account', async () => {
   assert.equal((await request('POST', `/api/shan/invites/${invite.body.id}/respond`, second, { accept: true })).status, 404);
   assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, outsider)).status, 404);
   assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).body.members.length, 2);
+  // Inviting is the room owner's: a guest cannot fill somebody else's table, and a player with no
+  // room of their own has nobody to invite.
+  const third = Number((await db.execute("SELECT id FROM users WHERE username = 'outsider'")).rows[0].id);
+  const guestInvite = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, second, { user_id: third });
+  assert.equal(guestInvite.status, 400);
+  assert.match(guestInvite.body.error, /ဖွင့်ထားသူ/);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { user_id: third })).status, 201);
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, first, {})).status, 200);
+  // The room is the second player's now, so the invitations are theirs to send.
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, second, { user_id: third })).status, 400); // one is already pending
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).body.owner_id, Number(user.rows[0].id));
   const remaining = await request('GET', `/api/shan/rooms/${room.body.id}`, second);
   assert.equal(remaining.body.members.length, 1);
   assert.equal(remaining.body.owner_id, Number(user.rows[0].id));
@@ -683,6 +694,54 @@ test('a banker plays on with a bankroll below the minimum bet and rotates at nou
   assert.deepEqual(await nextBanker(db, room), { is_bot: false, user_id: ids[1] });
   await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [room] });
   await db.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [room] });
+});
+
+// The admin's own rooms. A ရိုးရိုး room fixes what every banker puts up, so the game is the same
+// size whoever sits down — including the house bot; a VIP room leaves it to whoever takes the chair,
+// as a player's own private room always has.
+test('a normal room fixes the banker bankroll and a vip room leaves it to the banker', async () => {
+  const adminId = Number((await db.execute("SELECT id FROM users WHERE role = 'admin'")).rows[0].id);
+  const player = Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id);
+  await db.execute({ sql: 'UPDATE game_point_wallets SET balance = 60000 WHERE user_id = ?', args: [player] });
+
+  const normal = await withTransaction((tx) => createPublicRoom(tx, { adminId, name: 'ရိုးရိုး', roomType: 'normal', bankerBankroll: 5000 }));
+  const vip = await withTransaction((tx) => createPublicRoom(tx, { adminId, name: 'VIP', roomType: 'vip' }));
+  assert.equal(normal.banker_bankroll, 5000);
+  assert.equal(vip.banker_bankroll, null);
+  // Opened to everybody: the lobby offers both, and walking in needs no invitation.
+  const lobby = await listPublicRooms(db);
+  assert.deepEqual([normal.id, vip.id].map((id) => lobby.some((room) => room.id === id)), [true, true]);
+  await withTransaction((tx) => joinPublicRoom(tx, normal.id, player));
+  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [normal.id, player] })).rows[0].n), 1);
+
+  // The room's figure, or nothing: a banker cannot name their own in a normal room.
+  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: normal.id, userId: player, bankroll: 4000 })), /5000/);
+  const turn = await withTransaction((tx) => startHumanBanker(tx, { roomId: normal.id, userId: player, bankroll: 5000 }));
+  assert.equal(turn.initial_bankroll, 5000);
+
+  // The bot banks a normal room on the same figure, not on its own bot setting (30,000 here).
+  await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?`, args: [turn.id] });
+  const botTurn = await withTransaction((tx) => startTestBotBanker(tx, { roomId: normal.id, userId: adminId, seatPassed: true }));
+  assert.equal(botTurn.initial_bankroll, 5000);
+  await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?`, args: [botTurn.id] });
+
+  // A VIP room is the banker's own affair, and so is a player's private room.
+  await withTransaction((tx) => joinPublicRoom(tx, vip.id, player));
+  const own = await withTransaction((tx) => startHumanBanker(tx, { roomId: vip.id, userId: player, bankroll: 12000 }));
+  assert.equal(own.initial_bankroll, 12000);
+  await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?`, args: [own.id] });
+
+  // The type, and the figure with it, is between games only.
+  await db.execute({ sql: `INSERT INTO shan_banker_turns(room_id, banker_is_bot, initial_bankroll, remaining_bankroll, status) VALUES (?, 1, 5000, 5000, 'active')`, args: [normal.id] });
+  await assert.rejects(withTransaction((tx) => updatePublicRoom(tx, normal.id, { bankerBankroll: 9000 })), /ကစားနေသော/);
+  await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE room_id = ?`, args: [normal.id] });
+  const retyped = await withTransaction((tx) => updatePublicRoom(tx, normal.id, { roomType: 'vip' }));
+  assert.equal(retyped.room_type, 'vip');
+  assert.equal(retyped.banker_bankroll, null);
+  for (const id of [normal.id, vip.id]) {
+    await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [id] });
+    await db.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [id] });
+  }
 });
 
 test('local rotation starts the bot once when its turn arrives', async () => {

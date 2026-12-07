@@ -471,8 +471,13 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
 
   Future<void> _startBanker() async {
     Map fees;
+    int? fixedBankroll;
     try {
       fees = await Api.instance.get('/shan/fees') as Map;
+      // A ရိုးရိုး room has the bankroll the admin set, the same for every banker: there is nothing
+      // to type, so it is shown in the rules and taken as it stands (src/services/shan-public-rooms.js).
+      final room = await _room;
+      fixedBankroll = room is Map ? (room['banker_bankroll'] as num?)?.toInt() : null;
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       return;
@@ -485,13 +490,14 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
         'Player အနိုင်ငွေ၏ ${fees['player_win_fee_percent']}% နှင့် ဒိုင်အလှည့်ပြီး အမြတ်၏ ${fees['banker_profit_fee_percent']}% ကောက်မည်။\n\n'
         'လူဒိုင် offline ဖြစ်ကြောင်း သိပြီး ၁၅ စက္ကန့်အတွင်း ပြန်မလာလျှင် '
         'လက်ရှိပွဲကို အလိုအလျောက် ရှင်း၍ ဒိုင်အလှည့် အဆုံးသတ်မည်။ ကျန်မတည်ငွေကို သတ်မှတ်ထားသော အမြတ်ခ နုတ်ပြီး ပြန်ပေးမည်။ '
-        '${localTest ? 'ဤလုပ်ဆောင်ချက်ကို local test mode တွင်သာ စမ်းသပ်နိုင်သည်။' : widget.onlinePublic ? '' : 'ဤလုပ်ဆောင်ချက်ကို ယခု room တွင် မဖွင့်ရသေးပါ။'}',
+        '${localTest ? 'ဤလုပ်ဆောင်ချက်ကို local test mode တွင်သာ စမ်းသပ်နိုင်သည်။' : widget.onlinePublic ? '' : 'ဤလုပ်ဆောင်ချက်ကို ယခု room တွင် မဖွင့်ရသေးပါ။'}'
+        '${fixedBankroll != null ? '\n\nဤကစားခန်းသည် ရိုးရိုးခန်း ဖြစ်သည် — ဒိုင်တည်ငွေ $fixedBankroll point အတိအကျ ထည့်ရမည်။' : ''}',
       )),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလက်ခံပါ')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖတ်ပြီး လက်ခံသည်'))],
     ));
     if (accepted != true || !mounted) return;
-    final amount = await _amount('ဒိုင်မတည်ငွေ', minimum: 50);
+    final amount = fixedBankroll ?? await _amount('ဒိုင်မတည်ငွေ', minimum: 50);
     if (amount != null && mounted) await _perform('${_gameBase()}/rooms/${widget.roomId}/banker', {'bankroll': amount, 'accept_rules': true, 'expected_fees': fees});
   }
 
