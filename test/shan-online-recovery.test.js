@@ -20,7 +20,7 @@ const { addLocalPublicBotBet } = await import('../src/services/shan-local-bot-pl
 let bankerId, turnId, roomId;
 
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql']) {
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql', '../db/migrations/041_shan_room_banker_mode.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
@@ -69,7 +69,9 @@ test('shared presence prevents takeover and disconnected banker bankroll is retu
 test('banker takeover plays a funded bot player and settles without stranding funds', async () => {
   await db.execute('UPDATE shan_house_wallet SET balance = 5000 WHERE id = 1');
   const id = Number((await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('shared-bot-banker', 'unused', 'user', 'banker', 5000) RETURNING id")).rows[0].id);
-  const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [id] })).rows[0].id);
+  // A room of the house's own: the bot sits down opposite in a public room, never in a room a
+  // player opened for themselves (services/shan-room.js).
+  const room = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id, kind) VALUES (?, 'public') RETURNING id", args: [id] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, id] });
   const turn = await withTransaction((tx) => startHumanBanker(tx, { roomId: room, userId: id, bankroll: 5000 }));
   await db.execute({ sql: "UPDATE shan_banker_turns SET rules_accepted_at = datetime('now') WHERE id = ?", args: [turn.id] });

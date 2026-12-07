@@ -5,6 +5,7 @@ import { bankerDoEndsHand, playerActions } from './shan-actions.js';
 import { points } from './shan-cards.js';
 import { playerDraw, playerStand } from './shan-deal.js';
 import { minimumBet } from './shan-settlement.js';
+import { isPublicShanRoom } from './shan-room.js';
 import { moveShanHouseFunds } from './shan-house-wallet.js';
 import { applyGamePoints } from './game-points.js';
 import { turnMinimumBetPercent } from './shan-bet-policy.js';
@@ -22,6 +23,9 @@ async function botId(tx, funded) {
 }
 
 export async function addLocalPublicBotBet(tx, handId, roomSettingKey = 'shan_local_public_room') {
+  // The bot sits down in the house's own rooms only: in a room a player opened the seats are the
+  // players' own, and the one who opened it waits for the friends they asked (shan-room.js).
+  if (!await handIsInPublicRoom(tx, handId)) return;
   const hand = await one(tx, `SELECT t.id AS turn_id, t.room_id, t.initial_bankroll, t.remaining_bankroll, t.banker_is_bot,
     (SELECT COUNT(*) FROM shan_room_members WHERE room_id = t.room_id) AS people
     FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
@@ -48,6 +52,12 @@ export async function addLocalPublicBotBet(tx, handId, roomSettingKey = 'shan_lo
   await tx.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [hand.room_id, userId] });
   await holdBet(tx, { handId, userId, stake, requestId: `local_bot_hand_${handId}_request` });
   await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [hand.room_id, userId] });
+}
+
+// The room a hand is being played in, public or a player's own.
+async function handIsInPublicRoom(tx, handId) {
+  const row = await one(tx, 'SELECT t.room_id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id WHERE h.id = ?', [handId]);
+  return Boolean(row) && await isPublicShanRoom(tx, row.room_id);
 }
 
 export async function playLocalPublicBot(tx, handId, roomSettingKey = 'shan_local_public_room') {

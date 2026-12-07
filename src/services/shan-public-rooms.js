@@ -15,6 +15,11 @@ import { startOnlinePublicBotIfNeeded } from './shan-online-public.js';
 // A player's own room stays private and invitation-only; nothing here touches it.
 
 export const ROOM_TYPES = ['normal', 'vip'];
+// Who banks a public room, the admin's choice when they open it (db/migrations/041):
+//   rotation — အလှည့်ကျ ဒိုင်: the chair goes round the players, the bot taking it only while there
+//              are fewer than three of them;
+//   bot_only — Bot တစ်ဦးတည်း ဒိုင်: the house bot banks every game, however many players are in.
+export const BANKER_MODES = ['rotation', 'bot_only'];
 const nameKey = (roomId) => `shan_room_name:${roomId}`;
 
 async function assertBankrollUsable(tx, bankroll) {
@@ -24,26 +29,30 @@ async function assertBankrollUsable(tx, bankroll) {
   }
 }
 
-export async function createPublicRoom(tx, { adminId, name, roomType, bankerBankroll }) {
+export async function createPublicRoom(tx, { adminId, name, roomType, bankerBankroll, bankerMode = 'rotation' }) {
   if (!ROOM_TYPES.includes(roomType)) throw badRequest('Invalid room type');
+  if (!BANKER_MODES.includes(bankerMode)) throw badRequest('Invalid banker mode');
   if (roomType === 'normal') await assertBankrollUsable(tx, bankerBankroll);
   else if (bankerBankroll != null) throw badRequest('VIP ခန်းတွင် ဒိုင်တည်ငွေ သတ်မှတ်ရန် မလိုပါ');
-  const room = await one(tx, `INSERT INTO shan_rooms(owner_id, kind, room_type, banker_bankroll)
-    VALUES (?, 'public', ?, ?) RETURNING id, owner_id, kind, room_type, banker_bankroll, status, created_at`,
-    [adminId, roomType, roomType === 'normal' ? bankerBankroll : null]);
+  const room = await one(tx, `INSERT INTO shan_rooms(owner_id, kind, room_type, banker_bankroll, banker_mode)
+    VALUES (?, 'public', ?, ?, ?) RETURNING id, owner_id, kind, room_type, banker_bankroll, banker_mode, status, created_at`,
+    [adminId, roomType, roomType === 'normal' ? bankerBankroll : null, bankerMode]);
   if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [nameKey(room.id), name] });
   return { ...room, name: name ?? null, member_count: 0, seats: ROOM_SEATS };
 }
 
 // Renaming, retyping, and changing what the banker puts up — between games only: a turn already
 // being played was opened on the figures as they were, and the players saw those.
-export async function updatePublicRoom(tx, roomId, { name, roomType, bankerBankroll }) {
-  const room = await one(tx, `SELECT id, room_type, banker_bankroll FROM shan_rooms
+export async function updatePublicRoom(tx, roomId, { name, roomType, bankerBankroll, bankerMode }) {
+  const room = await one(tx, `SELECT id, room_type, banker_bankroll, banker_mode FROM shan_rooms
     WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
   const type = roomType ?? room.room_type;
   if (!ROOM_TYPES.includes(type)) throw badRequest('Invalid room type');
+  const mode = bankerMode ?? room.banker_mode;
+  if (!BANKER_MODES.includes(mode)) throw badRequest('Invalid banker mode');
   const changesGame = (roomType && roomType !== room.room_type) ||
+    (bankerMode && bankerMode !== room.banker_mode) ||
     (bankerBankroll != null && Number(bankerBankroll) !== Number(room.banker_bankroll));
   if (changesGame && await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) {
     throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
@@ -51,7 +60,8 @@ export async function updatePublicRoom(tx, roomId, { name, roomType, bankerBankr
   let bankroll = type === 'normal' ? (bankerBankroll ?? room.banker_bankroll) : null;
   if (type === 'normal') await assertBankrollUsable(tx, Number(bankroll));
   else bankroll = null;
-  await tx.execute({ sql: 'UPDATE shan_rooms SET room_type = ?, banker_bankroll = ? WHERE id = ?', args: [type, bankroll, roomId] });
+  await tx.execute({ sql: 'UPDATE shan_rooms SET room_type = ?, banker_bankroll = ?, banker_mode = ? WHERE id = ?',
+    args: [type, bankroll, mode, roomId] });
   if (name !== undefined) {
     if (name) {
       await tx.execute({ sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
@@ -61,7 +71,7 @@ export async function updatePublicRoom(tx, roomId, { name, roomType, bankerBankr
   return publicRoom(tx, roomId);
 }
 
-const roomRows = `SELECT r.id, r.owner_id, r.kind, r.room_type, r.banker_bankroll, r.status, r.created_at,
+const roomRows = `SELECT r.id, r.owner_id, r.kind, r.room_type, r.banker_bankroll, r.banker_mode, r.status, r.created_at,
   (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
   (SELECT COUNT(*) FROM shan_room_members m WHERE m.room_id = r.id) AS member_count,
   (SELECT t.banker_is_bot FROM shan_banker_turns t WHERE t.room_id = r.id AND t.status = 'active') AS banker_is_bot,

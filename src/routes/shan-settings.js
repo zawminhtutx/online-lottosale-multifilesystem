@@ -22,11 +22,10 @@ const schema = z.object({
   draw_points: z.array(z.number().int().min(0).max(7)).max(8).refine((values) => new Set(values).size === values.length, 'Duplicate draw point').optional(),
   player_win_fee_percent: z.number().int().min(0).max(100).optional(),
   banker_profit_fee_percent: z.number().int().min(0).max(100).optional(),
-  banker_mode: z.enum(['rotation', 'bot_only']).optional(),
   minimum_bet_percent: z.number().int().min(1).max(33).optional(),
 }).strict().refine((value) => value.mode !== 'target' || value.player_win_target !== undefined, { message: 'Target is required in target mode' });
 // Initial values are placeholders for local testing; the admin can change them.
-const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, banker_mode: 'rotation', minimum_bet_percent: 10, ...defaultShanFees };
+const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, minimum_bet_percent: 10, ...defaultShanFees };
 
 router.get('/fees', requireRole('user', 'agent', 'master', 'admin'), async (_req, res) => res.json(await currentShanFees(db)));
 
@@ -150,7 +149,6 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
   const previous = await one(db, 'SELECT value FROM settings WHERE key = ?', [key]);
   const settings = { ...parsed, player_win_fee_percent: parsed.player_win_fee_percent ?? currentFees.player_win_fee_percent,
     banker_profit_fee_percent: parsed.banker_profit_fee_percent ?? currentFees.banker_profit_fee_percent,
-    banker_mode: parsed.banker_mode ?? (previous ? JSON.parse(previous.value).banker_mode : null) ?? 'rotation',
     minimum_bet_percent: parsed.minimum_bet_percent ?? (previous ? JSON.parse(previous.value).minimum_bet_percent : null) ?? 10 };
   if (!canCoverMinimumBet(settings.bankroll, settings.bankroll, settings.minimum_bet_percent)) throw badRequest('Bankroll is too small for the configured minimum and maximum multiplier');
   await db.execute({

@@ -37,7 +37,9 @@ before(async () => {
   await enablePointFixture(db);
   // After the point fixture: migration 035 in it rebuilds shan_banker_turns by `SELECT *`,
   // so the turn's top-up column is added once that rebuild is behind us.
-  await db.executeMultiple(readFileSync(new URL('../db/migrations/040_shan_banker_topup.sql', import.meta.url), 'utf8'));
+  for (const late of ['040_shan_banker_topup.sql', '041_shan_room_banker_mode.sql']) {
+    await db.executeMultiple(readFileSync(new URL(`../db/migrations/${late}`, import.meta.url), 'utf8'));
+  }
   const users = [];
   for (const name of ['first', 'second', 'outsider']) {
     const result = await db.execute({ sql: `INSERT INTO users(username, password_hash, role, name) VALUES (?, 'unused', 'user', ?) RETURNING id, role`, args: [name, name] });
@@ -54,10 +56,10 @@ before(async () => {
 test('game state migration creates protected round tables', async () => {
   const result = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('shan_banker_turns', 'shan_hands', 'shan_bets')");
   assert.equal(result.rows.length, 3);
-  // The last migration this suite's fixture applies is the banker top-up column (040), so that is
+  // The last migration this suite's fixture applies is the room's banker mode (041), so that is
   // the version it records; the number moving is how fixture drift shows itself.
   const version = await db.execute("SELECT value FROM settings WHERE key = 'schema_version'");
-  assert.equal(Number(version.rows[0].value), 40);
+  assert.equal(Number(version.rows[0].value), 41);
   const topup = await db.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_banker_turns') WHERE name = 'topped_up'");
   assert.equal(Number(topup.rows[0].n), 1);
 });
@@ -128,7 +130,8 @@ test('only admin can modify bot configuration', async () => {
   assert.equal((await request('PUT', '/api/shan/settings', first, settings)).status, 403);
   assert.equal((await request('PUT', '/api/shan/settings', admin, { ...settings, bankroll: 49 })).status, 400);
   assert.equal((await request('PUT', '/api/shan/settings', admin, settings)).status, 200);
-  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...settings, banker_mode: 'rotation', minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5 });
+  // Who banks is no longer one switch here: it is each public room's own setting (migration 041).
+  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...settings, minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5 });
   assert.equal((await request('PUT', '/api/shan/settings', admin, { ...settings, mode: 'target' })).status, 400);
   assert.equal((await request('PUT', '/api/shan/settings', admin, { ...settings, draw_points: [8] })).status, 400);
   assert.equal((await request('PUT', '/api/shan/settings', admin, { ...settings, draw_points: [1, 1] })).status, 400);
@@ -137,7 +140,7 @@ test('only admin can modify bot configuration', async () => {
   const targetSettings = { ...settings, mode: 'target', player_win_target: 60 };
   assert.equal((await request('PUT', '/api/shan/settings', first, targetSettings)).status, 403);
   assert.equal((await request('PUT', '/api/shan/settings', admin, targetSettings)).status, 200);
-  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...targetSettings, banker_mode: 'rotation', minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5 });
+  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...targetSettings, minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5 });
   assert.equal((await request('PUT', '/api/shan/settings', admin, settings)).status, 200);
 });
 
@@ -180,6 +183,7 @@ test('room membership requires acceptance by the invited account', async () => {
   const room = await request('POST', '/api/shan/rooms', first, { name: 'Test room' });
   assert.equal(room.status, 201);
   const user = await db.execute("SELECT id FROM users WHERE username = 'second'");
+  const owner = await db.execute("SELECT id FROM users WHERE username = 'first'");
   const invite = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { user_id: Number(user.rows[0].id) });
   assert.equal(invite.status, 201);
   assert.deepEqual((await request('GET', '/api/shan/rooms', second)).body, []);
@@ -203,14 +207,28 @@ test('room membership requires acceptance by the invited account', async () => {
   assert.equal(asked.room_name, 'Test room');
   assert.equal(asked.inviter_username, 'first');
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, first, {})).status, 200);
-  // The room is the second player's now, so the invitations are theirs to send.
-  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, second, { user_id: third })).status, 400); // one is already pending
-  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).body.owner_id, Number(user.rows[0].id));
+  // The room stays the first player's while it is open — stepping out for a moment hands nobody
+  // else their room, or the right to ask people to it.
   const remaining = await request('GET', `/api/shan/rooms/${room.body.id}`, second);
   assert.equal(remaining.body.members.length, 1);
-  assert.equal(remaining.body.owner_id, Number(user.rows[0].id));
+  assert.equal(remaining.body.owner_id, Number(owner.rows[0].id));
+  assert.equal(Boolean(remaining.body.joined), true);
+  const guestAgain = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, second, { user_id: third });
+  assert.equal(guestAgain.status, 400);
+  assert.match(guestAgain.body.error, /ဖွင့်ထားသူ/);
+  // And it is still on the owner's list, with their seat empty, to walk back into.
+  const away = (await request('GET', '/api/shan/rooms', first)).body.find((row) => row.id === room.body.id);
+  assert.equal(Boolean(away.joined), false);
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, second, {})).status, 200);
-  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).status, 404);
+  // Empty, and still open: both of them keep it on their list — the one who opened it and the one
+  // who was asked and said yes — until its owner shuts it or its hours run out.
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, second)).status, 200);
+  assert.ok((await request('GET', '/api/shan/rooms', second)).body.some((row) => row.id === room.body.id));
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/join`, first, {})).status, 200);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, first, {})).status, 200);
+  for (const token of [first, second, outsider]) {
+    assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, token)).status, 404);
+  }
 });
 
 // ဖိတ်မည် takes a name typed in as readily as a player tapped off the online list: whoever is asked
@@ -379,10 +397,16 @@ test('human banker bankroll is held and returned once after a completed turn', a
   assert.deepEqual(await withTransaction((tx) => finishHumanBanker(tx, turn.id)), { turnId: turn.id, bankerReturn: 39500, commission: 500 });
   assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [user] })).rows[0].balance), 49500);
   await assert.rejects(withTransaction((tx) => finishHumanBanker(tx, turn.id)), /not found/);
-  assert.deepEqual(await nextBanker(db, room), { is_bot: true, user_id: null });
-  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: room, userId: user, bankroll: 5000 })), /another banker/);
-  const botTurn = await withTransaction((tx) => startTestBotBanker(tx, { roomId: room, userId: user }));
-  assert.equal(botTurn.banker_is_bot, 1);
+  // A room of their own has no bot in it, so the chair comes back round to the only player in it:
+  // theirs to take again, and the bot's to stay out of (services/shan-room.js).
+  assert.deepEqual(await nextBanker(db, room), { is_bot: false, user_id: user });
+  await assert.rejects(withTransaction((tx) => startTestBotBanker(tx, { roomId: room, userId: user })), /another banker/);
+  const again = await withTransaction((tx) => startHumanBanker(tx, { roomId: room, userId: user, bankroll: 5000 }));
+  assert.equal(again.banker_user_id, user);
+  // Put the table away: an open turn of this one's own is nobody else's business.
+  await db.execute({ sql: "UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?", args: [again.id] });
+  await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [room] });
+  await db.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [room] });
 });
 
 test('one player with do settles without the banker drawing, including banker A-9', async () => {
@@ -790,13 +814,23 @@ test('a normal room fixes the banker bankroll and a vip room leaves it to the ba
 
 test('local rotation starts the bot once when its turn arrives', async () => {
   const user = Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id);
-  const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [user] })).rows[0].id);
+  // The house's own room: the bot takes the chair here when the rotation brings it round, and never
+  // in a room a player opened for themselves (services/shan-room.js).
+  const room = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id, kind) VALUES (?, 'public') RETURNING id", args: [user] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, user] });
   await db.execute({ sql: `INSERT INTO shan_banker_turns(room_id, banker_user_id, banker_is_bot, initial_bankroll, remaining_bankroll, hands_played, status) VALUES (?, ?, 0, 5000, 5000, 5, 'finished')`, args: [room, user] });
   const started = await withTransaction((tx) => startNextLocalBot(tx, room));
   assert.ok(started.turnId && started.handId);
   assert.equal((await db.execute({ sql: 'SELECT banker_is_bot FROM shan_banker_turns WHERE id = ?', args: [started.turnId] })).rows[0].banker_is_bot, 1);
   assert.equal(await withTransaction((tx) => startNextLocalBot(tx, room)), null);
+
+  // The same table as a player's own room: the chair stays the players', so the bot is not started.
+  const own = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [user] })).rows[0].id);
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [own, user] });
+  await db.execute({ sql: `INSERT INTO shan_banker_turns(room_id, banker_user_id, banker_is_bot, initial_bankroll, remaining_bankroll, hands_played, status) VALUES (?, ?, 0, 5000, 5000, 5, 'finished')`, args: [own, user] });
+  assert.equal(await withTransaction((tx) => startNextLocalBot(tx, own)), null);
+  await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [own] });
+  await db.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [own] });
 });
 
 test('disconnected banker is replaced after fifteen seconds and remaining bankroll is returned', async () => {
@@ -899,12 +933,11 @@ test('the fifth hand ends the game and the next one starts with the new players'
     Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id),
   ];
   for (const id of [firstId, secondId]) await db.execute({ sql: 'UPDATE users SET balance = 80000 WHERE id = ?', args: [id] });
-  const settings = (await db.execute("SELECT value FROM settings WHERE key = 'shan_bot_settings'")).rows[0]?.value;
-  // The bot banks every game in this room, so the next game needs nobody to accept the seat.
-  await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_bot_settings', ?)",
-    args: [JSON.stringify({ ...JSON.parse(settings), banker_mode: 'bot_only' })] });
   try {
     const room = (await request('POST', '/api/shan/local/public-room/join', first, {})).body.id;
+    // The bot banks every game in this room, so the next game needs nobody to accept the seat.
+    // It is the room's own setting now, not one switch for the system (db/migrations/041).
+    await db.execute({ sql: "UPDATE shan_rooms SET banker_mode = 'bot_only' WHERE id = ?", args: [room] });
     await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [room, secondId] });
     // Earlier tests may have left a game of their own in this room; close it so this one starts clean.
     await db.execute({ sql: "UPDATE shan_bets SET status = 'refunded' WHERE status = 'held' AND hand_id IN (SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id WHERE t.room_id = ? AND t.status = 'active')", args: [room] });
@@ -952,7 +985,8 @@ test('the fifth hand ends the game and the next one starts with the new players'
     // The player who joined during the last hand plays from this game's first hand.
     assert.equal((await request('POST', `/api/shan/local/hands/${next.hand.id}/bets`, second, { stake, request_id: 'new_game_bet_request_01' })).status, 200);
   } finally {
-    await db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_bot_settings', ?)", args: [settings] });
+    // Leave the room banking the way the suite found it: by the rotation.
+    await db.execute("UPDATE shan_rooms SET banker_mode = 'rotation' WHERE banker_mode = 'bot_only'");
   }
 });
 

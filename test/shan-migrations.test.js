@@ -17,7 +17,7 @@ test('all migrations run on a fresh isolated local database', async () => {
     await import('../scripts/migrate.mjs?repeat=1');
     verify = createClient({ url });
     const version = await verify.execute("SELECT value FROM settings WHERE key = 'schema_version'");
-    assert.equal(Number(version.rows[0].value), 40);
+    assert.equal(Number(version.rows[0].value), 41);
     const tables = await verify.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('shan_rooms','shan_hands','shan_bets','shan_house_wallet','shan_house_transactions','shan_presence_sessions','game_point_wallets','game_point_vouchers')");
     assert.equal(tables.rows.length, 8);
     const rented = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_rooms') WHERE name IN ('expires_at','paid_hours','paid_points')");
@@ -30,6 +30,10 @@ test('all migrations run on a fresh isolated local database', async () => {
     // so the profit fee is charged on winnings alone (db/migrations/040).
     const topup = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_banker_turns') WHERE name = 'topped_up'");
     assert.equal(Number(topup.rows[0].n), 1);
+    // Who banks a room is the room's own setting now, not one switch for the whole system
+    // (db/migrations/041).
+    const mode = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('shan_rooms') WHERE name = 'banker_mode'");
+    assert.equal(Number(mode.rows[0].n), 1);
     assert.equal(Number((await verify.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 0);
   } finally {
     verify?.close();

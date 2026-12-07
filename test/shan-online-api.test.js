@@ -22,7 +22,7 @@ const { renewShanPresence } = await import('../src/services/shan-online-presence
 const { openNextHand } = await import('../src/services/shan-hands.js');
 let server, base, first, second, admin, firstId, secondId, adminId;
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql']) {
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/032_shan_house_wallet.sql', '../db/migrations/033_shan_presence.sql', '../db/migrations/034_game_points.sql', '../db/migrations/035_shan_minimum_points.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql', '../db/migrations/041_shan_room_banker_mode.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
@@ -228,73 +228,112 @@ test('a banker tops the bankroll up mid-turn, and is charged no fee on what they
   await db.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [roomId] });
 });
 
-test('a player-created room starts a funded bot and accepts invitations', async () => {
-  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'online_private_funding_01', type: 'deposit', amount: 10000, actorId: adminId, note: 'private room test' }));
+// A room a player opens is theirs to run: no bot takes the chair in it and none sits down opposite.
+// The one who opened it starts the game as banker with a stake of their own choosing, and asks whom
+// they like to the table.
+test("a player's own room has no bot, and its owner banks it with their own stake", async () => {
   const room = await request('POST', '/api/shan/rooms', first, { name: 'Friends room' });
   assert.equal(room.status, 201);
   assert.equal(room.body.name, 'Friends room');
-  assert.equal((await request('GET', '/api/shan/rooms', first)).body.find((r) => r.id === room.body.id).name, 'Friends room');
+  const mine = (await request('GET', '/api/shan/rooms', first)).body.find((row) => row.id === room.body.id);
+  assert.equal(mine.name, 'Friends room');
+  assert.equal(Boolean(mine.joined), true);
+
+  // Nothing is going on in it until its owner starts something: no bot banker, no bot bettor.
   let game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
-  assert.equal(game.turn.banker_is_bot, true);
+  assert.equal(game.turn, null);
+
+  // The owner takes the chair, naming their own stake — 6,000, so the minimum bet is 600.
+  const turn = await request('POST', `/api/shan/rooms/${room.body.id}/banker`, first, { bankroll: 6000, accept_rules: true });
+  assert.equal(turn.status, 201, JSON.stringify(turn.body));
+  game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
+  assert.equal(game.turn.banker_is_bot, false);
+  assert.equal(game.turn.banker_user_id, firstId);
+  assert.equal(game.turn.minimum_bet, 600);
+  assert.equal(game.hand.status, 'betting');
+  assert.deepEqual(game.hand.bets, []); // nobody opposite, and no bot to make up the numbers
+
+  // A friend is asked in, and plays the hand against them.
   const invite = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { user_id: secondId });
   assert.equal(invite.status, 201);
   assert.equal((await request('POST', `/api/shan/invites/${invite.body.id}/respond`, second, { accept: true })).status, 200);
-  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, first, {})).status, 400);
-  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, second, {})).status, 404);
-  assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/bets`, first, { stake: 3000, request_id: 'online_private_bet_first_01' })).status, 200);
-  assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/bets`, second, { stake: 3000, request_id: 'online_private_bet_second_01' })).status, 200);
-  const playedHandId = game.hand.id;
-  const betAt = (await db.execute({ sql: 'SELECT MIN(created_at) AS at FROM shan_bets WHERE hand_id = ?', args: [game.hand.id] })).rows[0].at;
-  const start = Date.parse(`${betAt.replace(' ', 'T')}Z`);
-  await reconcileLocalBotClock(start + 30000, start, null);
-  for (const token of [first, second]) {
-    game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, token)).body;
-    if (game.hand?.status !== 'playing') break;
-    const actions = game.hand.available_actions;
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, first, {})).status, 400); // somebody else is in it
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, second, {})).status, 404); // and it is not theirs to shut
+  assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/bets`, second, { stake: 600, request_id: 'own_room_bet_second_01' })).status, 200);
+  assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/deal`, first, {})).status, 200);
+  for (let step = 0; step < 4; step += 1) {
+    const view = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, second)).body;
+    if (view.hand?.status !== 'playing') break;
+    const actions = view.hand.available_actions;
     const action = actions.includes('stand') ? 'stand' : actions.includes('draw') ? 'draw' : null;
-    if (action) assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/${action}`, token, {})).status, 200);
-    await reconcileLocalBotClock(Date.now() + 4000, Date.now(), null);
+    if (!action) break;
+    assert.equal((await request('POST', `/api/shan/hands/${view.hand.id}/${action}`, second, {})).status, 200);
   }
-  // Two seconds after a hand settles the next one opens, so "the latest hand" is no longer the hand
-  // that was played: it is checked by its own id.
+  const playedHandId = game.hand.id;
+  const finished = await request('POST', `/api/shan/hands/${playedHandId}/finish`, first, {});
+  assert.equal(finished.status, 200, JSON.stringify(finished.body));
   assert.equal((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [playedHandId] })).rows[0].status, 'settled');
-  game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
-  const settledHandId = playedHandId;
-  await db.execute({ sql: 'UPDATE shan_banker_turns SET remaining_bankroll = initial_bankroll WHERE id = ?', args: [game.turn.id] });
-  const nextAt = Date.now() + 36000;
-  await reconcileLocalBotClock(nextAt, nextAt - 36000, null);
-  game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
-  assert.equal(game.hand.status, 'betting');
-  assert.notEqual(game.hand.id, settledHandId);
+
+  // The banker cannot walk out mid-turn, so the turn is played out first (five hands, here counted
+  // in by hand as the other turn tests do).
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, first, {})).status, 400);
+  await db.execute({ sql: 'UPDATE shan_banker_turns SET hands_played = 5 WHERE id = ?', args: [turn.body.id] });
+  assert.equal((await request('POST', `/api/shan/turns/${turn.body.id}/finish`, first, {})).status, 200);
+
+  // Both walk out, and the room is still there: it stands for the hours it was paid for, on the
+  // list of the player who opened it and of the friend who was asked.
+  for (const token of [second, first]) assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, token, {})).status, 200);
+  assert.equal((await db.execute({ sql: 'SELECT status, owner_id FROM shan_rooms WHERE id = ?', args: [room.body.id] })).rows[0].status, 'open');
+  assert.equal(Number((await db.execute({ sql: 'SELECT owner_id FROM shan_rooms WHERE id = ?', args: [room.body.id] })).rows[0].owner_id), firstId);
+  const empty = (await request('GET', '/api/shan/rooms', first)).body.find((row) => row.id === room.body.id);
+  assert.equal(Boolean(empty.joined), false);
+  assert.equal(Number(empty.member_count), 0);
+  assert.ok((await request('GET', '/api/shan/rooms', second)).body.some((row) => row.id === room.body.id));
+
+  // And both can walk back in.
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/join`, second, {})).status, 200);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/join`, first, {})).status, 200);
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, first)).body.members.length, 2);
+  // Somebody who was never asked has no business in it, and cannot see it at all.
+  const strangerRow = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('online-stranger', 'unused', 'user', 'stranger', 0) RETURNING id, role")).rows[0];
+  const stranger = signToken(strangerRow);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/join`, stranger, {})).status, 404);
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}`, stranger)).status, 404);
+  assert.deepEqual((await request('GET', '/api/shan/rooms', stranger)).body, []);
+  for (const token of [second, first]) await request('POST', `/api/shan/rooms/${room.body.id}/leave`, token, {});
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/join`, first, {})).status, 200);
+  assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, first, {})).status, 200);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room.body.id] })).rows[0].status, 'closed');
 });
 
-test('closing an empty private room releases the bot bankroll once', async () => {
-  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'online_empty_funding_001', type: 'deposit', amount: 30000, actorId: adminId, note: 'empty room test' }));
+// Shutting a room of one's own: the owner's to shut, and nobody's money is left in it.
+test('the owner shuts their own empty room, and the house keeps nothing of it', async () => {
   const beforeBalance = Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance);
   const room = await request('POST', '/api/shan/rooms', first, {});
   assert.equal(room.status, 201);
-  const turn = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.turn;
-  assert.equal(turn.banker_is_bot, true);
+  // No bot banker was started for it, so there is no house bankroll to give back.
+  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.turn, null);
+  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_banker_turns WHERE room_id = ?', args: [room.body.id] })).rows[0].n), 0);
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/close`, first, {})).status, 200);
   assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), beforeBalance);
-  const stored = (await db.execute({ sql: 'SELECT status, hands_played FROM shan_banker_turns WHERE id = ?', args: [turn.id] })).rows[0];
-  assert.equal(stored.status, 'finished');
-  assert.equal(Number(stored.hands_played), 0);
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, first, {})).status, 404);
+  assert.ok(!(await request('GET', '/api/shan/rooms', first)).body.some((row) => row.id === room.body.id));
 });
 
 test('solo bet remains visible before bot deals', async () => {
   await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'solo_chip_delay_funding_01', type: 'deposit', amount: 30000, actorId: adminId, note: 'solo deal delay test' }));
-  const room = await request('POST', '/api/shan/rooms', first, {});
-  const game = (await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body;
+  const roomId = await botRoom(first, 'Solo chip');
+  const game = (await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body;
+  assert.equal(game.turn.banker_is_bot, true);
   assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/bets`, first, { stake: 3000, request_id: 'solo_chip_delay_bet_0001' })).status, 200);
   const bet = (await db.execute({ sql: 'SELECT created_at FROM shan_bets WHERE hand_id = ?', args: [game.hand.id] })).rows[0];
   const at = Date.parse(`${bet.created_at.replace(' ', 'T')}Z`);
   // The only seat has staked, so the betting window is over: two seconds to see the chip, then cards.
   await reconcileLocalBotClock(at + 1999, at, null);
-  assert.equal((await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.hand.status, 'betting');
+  assert.equal((await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body.hand.status, 'betting');
   await reconcileLocalBotClock(at + 2000, at, null);
-  assert.notEqual((await request('GET', `/api/shan/rooms/${room.body.id}/game`, first)).body.hand.status, 'betting');
+  assert.notEqual((await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body.hand.status, 'betting');
+  await request('POST', `/api/shan/public-rooms/${roomId}/close`, admin, {});
 });
 
 // The betting window the admin sets (Game Room → လောင်းကြေး ထည့်ရမယ့် အချိန်). A seat that stakes
@@ -306,6 +345,17 @@ const setBetSeconds = async (seconds) => {
   const saved = await request('PUT', '/api/shan/room-settings', admin, { ...current, options: undefined, bet_seconds: seconds });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal(saved.body.bet_seconds, seconds);
+};
+
+// A room of the house's own with a player walking into it. The bot banks public rooms and only
+// public rooms: a room a player opened is theirs to run (services/shan-room.js), so every test
+// about the bot opens one of these.
+const botRoom = async (token, name = 'Bot ခန်း') => {
+  const made = await request('POST', '/api/shan/public-rooms', admin, { name, room_type: 'vip' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const joined = await request('POST', `/api/shan/lobby/${made.body.id}/join`, token, {});
+  assert.equal(joined.status, 200, JSON.stringify(joined.body));
+  return made.body.id;
 };
 
 // The admin's rooms, over the wire: it opens them, the players walk in with no invitation, and the
@@ -369,73 +419,69 @@ test('the admin opens public rooms players walk into, and shuts them again', asy
 test('a lone player who stakes nothing inside the betting window loses the seat', async () => {
   await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'idle_bettor_funding_0001', type: 'deposit', amount: 30000, actorId: adminId, note: 'idle bettor test' }));
   await setBetSeconds(10);
-  const room = (await request('POST', '/api/shan/rooms', first, {})).body;
-  const game = (await request('GET', `/api/shan/rooms/${room.id}/game`, first)).body;
+  const roomId = await botRoom(first, 'Idle seat');
+  const game = (await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body;
   assert.equal(game.hand.status, 'betting');
   const opened = (await db.execute({ sql: 'SELECT created_at FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0];
   const at = Date.parse(`${opened.created_at.replace(' ', 'T')}Z`);
   // The player is given the window, and told when it ends — the countdown at the table.
-  assert.ok((await request('GET', `/api/shan/rooms/${room.id}/game`, first)).body.hand.auto_deal_at >= at + 10000);
+  assert.ok((await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body.hand.auto_deal_at >= at + 10000);
   await reconcileLocalBotClock(at + 9999, at, null);
-  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', args: [room.id] })).rows[0].n), 1);
+  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', args: [roomId] })).rows[0].n), 1);
   assert.equal((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0].status, 'betting');
 
   // The window runs out with nothing staked: the seat is emptied and the game stops with it.
   await reconcileLocalBotClock(at + 10000, at, null);
-  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [room.id, firstId] })).rows[0].n), 0);
+  assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, firstId] })).rows[0].n), 0);
   assert.equal((await db.execute({ sql: 'SELECT status FROM shan_banker_turns WHERE id = ?', args: [game.turn.id] })).rows[0].status, 'finished');
   assert.equal((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0].status, 'settled');
-  // A private room is done once it is empty, and the game is out of reach from outside it.
-  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room.id] })).rows[0].status, 'closed');
-  assert.equal((await request('GET', `/api/shan/rooms/${room.id}/game`, first)).status, 404);
-  // Coming back in is what earns another game.
-  const again = await request('POST', '/api/shan/rooms', first, {});
-  assert.equal(again.status, 201);
-  assert.notEqual(again.body.id, room.id);
-  assert.equal((await request('GET', `/api/shan/rooms/${again.body.id}/game`, first)).body.hand.status, 'betting');
-  assert.equal((await request('POST', `/api/shan/rooms/${again.body.id}/leave`, first, {})).status, 200);
+  // The room is the house's, so it stays open for whoever comes next — and the game is out of
+  // reach until somebody does.
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [roomId] })).rows[0].status, 'open');
+  assert.equal((await request('GET', `/api/shan/rooms/${roomId}/game`, first)).status, 404);
+  // Coming back in is what earns another game — and the chair has gone round to the player, the
+  // bot having had its turn, so the next game is theirs to open with a stake of their own.
+  assert.equal((await request('POST', `/api/shan/lobby/${roomId}/join`, first, {})).status, 200);
+  const back = (await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body;
+  assert.equal(back.turn, null);
+  assert.equal(back.next_banker.user_id, firstId);
+  assert.equal(back.next_banker.is_bot, false);
+  await request('POST', `/api/shan/public-rooms/${roomId}/close`, admin, {});
 });
 
-// Opening a room in order to ask somebody to it is the whole point of a private room, and asking
-// takes longer than the betting window: the owner is waiting on an answer, not idling, so the room
-// and the invitation both have to still be there when it comes.
-test('a room is not emptied while somebody it asked has yet to answer', async () => {
-  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'invite_wait_funding_0001', type: 'deposit', amount: 30000, actorId: adminId, note: 'invite wait test' }));
+// A room a player opened is theirs: nothing empties it and nothing closes it while its hours run,
+// so the friend they asked still has somewhere to walk into when they answer.
+test('a room of their own waits for the player who opened it, and for whoever they asked', async () => {
   await setBetSeconds(10);
   const room = (await request('POST', '/api/shan/rooms', first, { name: 'Waiting room' })).body;
-  const game = (await request('GET', `/api/shan/rooms/${room.id}/game`, first)).body;
-  assert.equal(game.hand.status, 'betting');
-  // The owner asks a friend to the table instead of staking, and the window runs out while they wait.
   const invite = await request('POST', `/api/shan/rooms/${room.id}/invites`, first, { username: 'online-second' });
   assert.equal(invite.status, 201, JSON.stringify(invite.body));
-  const opened = (await db.execute({ sql: 'SELECT created_at FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0];
-  const at = Date.parse(`${opened.created_at.replace(' ', 'T')}Z`);
-  await reconcileLocalBotClock(at + 60000, at, null);
 
-  // The room is still theirs, and the invitation is still waiting for an answer.
+  // Nothing is dealt in it — no bot banker — so there is no betting window to run out of, and the
+  // clock passing over it changes nothing.
+  assert.equal((await request('GET', `/api/shan/rooms/${room.id}/game`, first)).body.turn, null);
+  await reconcileLocalBotClock(Date.now() + 600000, Date.now(), null);
   assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room.id] })).rows[0].status, 'open');
-  assert.equal((await request('GET', `/api/shan/rooms/${room.id}`, first)).status, 200);
   assert.ok((await request('GET', '/api/shan/rooms', first)).body.some((row) => row.id === room.id));
   assert.ok((await request('GET', '/api/shan/invites', second)).body.some((row) => row.id === invite.body.id));
 
-  // The friend answers, takes a seat, and the table plays on.
+  // Even with the owner out of it, the room stands and the invitation with it.
+  assert.equal((await request('POST', `/api/shan/rooms/${room.id}/leave`, first, {})).status, 200);
+  await reconcileLocalBotClock(Date.now() + 600000, Date.now(), null);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room.id] })).rows[0].status, 'open');
+  assert.ok((await request('GET', '/api/shan/rooms', first)).body.some((row) => row.id === room.id));
   assert.equal((await request('POST', `/api/shan/invites/${invite.body.id}/respond`, second, { accept: true })).status, 200);
-  assert.equal((await request('GET', `/api/shan/rooms/${room.id}`, second)).body.members.length, 2);
-
-  // With nobody left to wait for, a lone player who still stakes nothing loses the seat as before.
-  assert.equal((await request('POST', `/api/shan/rooms/${room.id}/leave`, second, {})).status, 200);
-  const later = (await request('GET', `/api/shan/rooms/${room.id}/game`, first)).body;
-  const reopened = (await db.execute({ sql: 'SELECT created_at FROM shan_hands WHERE id = ?', args: [later.hand.id] })).rows[0];
-  const since = Date.parse(`${reopened.created_at.replace(' ', 'T')}Z`);
-  await reconcileLocalBotClock(since + 60000, since, null);
-  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id = ?', args: [room.id] })).rows[0].status, 'closed');
+  assert.equal((await request('GET', `/api/shan/rooms/${room.id}`, second)).body.members.length, 1);
+  for (const token of [second, first]) await request('POST', `/api/shan/rooms/${room.id}/leave`, token, {});
+  await request('POST', `/api/shan/rooms/${room.id}/join`, first, {});
+  assert.equal((await request('POST', `/api/shan/rooms/${room.id}/close`, first, {})).status, 200);
 });
 
 test('at a table of two, the seat that stakes nothing is skipped and kept', async () => {
   await setBetSeconds(10);
-  const room = (await request('POST', '/api/shan/rooms', first, {})).body;
-  await db.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room.id, secondId] });
-  const game = (await request('GET', `/api/shan/rooms/${room.id}/game`, first)).body;
+  const roomId = await botRoom(first, 'Two seats');
+  assert.equal((await request('POST', `/api/shan/lobby/${roomId}/join`, second, {})).status, 200);
+  const game = (await request('GET', `/api/shan/rooms/${roomId}/game`, first)).body;
   assert.equal(game.hand.status, 'betting');
   assert.equal((await request('POST', `/api/shan/hands/${game.hand.id}/bets`, first, { stake: 3000, request_id: 'idle_table_bet_000001' })).status, 200);
   const bet = (await db.execute({ sql: 'SELECT created_at FROM shan_bets WHERE hand_id = ? ORDER BY id LIMIT 1', args: [game.hand.id] })).rows[0];
@@ -446,7 +492,7 @@ test('at a table of two, the seat that stakes nothing is skipped and kept', asyn
     // already settled in the same pass — and the seat that staked nothing sat the hand out and kept
     // its place: only a lone player who stakes nothing is shown the door.
     assert.notEqual((await db.execute({ sql: 'SELECT status FROM shan_hands WHERE id = ?', args: [game.hand.id] })).rows[0].status, 'betting');
-    assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [room.id, secondId] })).rows[0].n), 1);
+    assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, secondId] })).rows[0].n), 1);
   } finally {
     // Leave the table as it was found, whatever the cards did: hand settled, turn closed, window
     // back to its default, so the suite's own game-mode switch is not held open by this table.

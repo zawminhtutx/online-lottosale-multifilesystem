@@ -10,10 +10,17 @@ import { h, mount, pageHeader, table, toast, money, dateTime, field, input, sele
 //          bot included, so one room means one size of game and one minimum bet (a tenth of it).
 //   VIP    whoever sits down names their own, as at a player's table.
 //
+// Each room also says who banks it, which used to be one switch for the whole system:
+//
+//   အလှည့်ကျ ဒိုင်      the chair goes round the players, the bot taking it only while there are
+//                  fewer than three of them;
+//   Bot တစ်ဦးတည်း ဒိုင်  the house bot banks every game here, however many players are in.
+//
 // The list comes first because that is the question being asked most of the time — which tables are
 // open, and who is at them. Opening a room is one button above it.
 
 const typeLabel = (type) => (type === 'normal' ? 'ရိုးရိုး' : 'VIP');
+const bankerModeLabel = (mode) => (mode === 'bot_only' ? 'Bot တစ်ဦးတည်း ဒိုင်' : 'အလှည့်ကျ ဒိုင်');
 const DEFAULT_BANKROLL = 5000;
 
 // What the room's own turn says, if it has one: bot or player, how far through its five hands, and
@@ -24,8 +31,8 @@ export function bankerLine(room) {
   return `${who} · လက် ${room.hands_played ?? 0}/၅ · မတည်ကျန် ${money(room.remaining_bankroll ?? 0)}`;
 }
 
-// The one form behind both buttons: opening a room and changing one ask for the same three things.
-// A VIP room has no figure to ask for, so the field goes away with the type.
+// The one form behind both buttons: opening a room and changing one ask for the same things. A VIP
+// room has no figure to ask for, so that field goes away with the type.
 function roomForm(room) {
   const bankroll = input('banker_bankroll', { type: 'number', min: 50, max: 1000000000,
     value: String(room?.banker_bankroll ?? DEFAULT_BANKROLL) });
@@ -39,13 +46,18 @@ function roomForm(room) {
   };
   type.addEventListener('change', paint);
   paint();
+  const bankerMode = select('banker_mode', [['rotation', 'အလှည့်ကျ ဒိုင် — ကစားသမားများ အလှည့်ကျ'], ['bot_only', 'Bot တစ်ဦးတည်း ဒိုင် — bot သာ ဒိုင်လုပ်မည်']],
+    room?.banker_mode ?? 'rotation');
   const body = h('div', {},
     field('ခန်းအမည်', input('name', { type: 'text', maxlength: 60, placeholder: 'ဥပမာ: ရိုးရိုး ၁', value: room?.name ?? '' })),
     field('အမျိုးအစား', type),
+    field('ဒိုင်စနစ်', bankerMode,
+      'အလှည့်ကျ — ကစားသမား ၃ ဦးအောက်တွင်သာ bot ဒိုင်ဝင်မည်။ Bot တစ်ဦးတည်း — ကစားသမား ၃ ဦးထက် ပိုနေလျှင်လည်း bot သာ ဒိုင်လုပ်မည်။'),
     bankrollField);
   // The server takes no bankroll for a VIP room at all, and a blank name means "no name".
   const payload = (values) => ({
     room_type: values.room_type,
+    banker_mode: values.banker_mode,
     ...(values.room_type === 'normal' ? { banker_bankroll: Number(values.banker_bankroll) } : {}),
     ...(room ? { name: values.name.trim() } : values.name.trim() ? { name: values.name.trim() } : {}),
   });
@@ -114,6 +126,7 @@ export default async function gameRooms(main) {
     { label: 'အမျိုးအစား', render: (room) => typeLabel(room.room_type) },
     { label: 'ဒိုင်တည်ငွေ', align: 'right',
       render: (room) => (room.room_type === 'normal' ? `${money(room.banker_bankroll)} point` : 'ဒိုင်လုပ်သူ စိတ်ကြိုက်') },
+    { label: 'ဒိုင်စနစ်', render: (room) => bankerModeLabel(room.banker_mode) },
     { label: 'ကစားသမား', align: 'right', render: (room) => `${room.member_count}/${room.seats}` },
     { label: 'ဒိုင်', render: bankerLine },
     { label: 'ဖွင့်သည့်အချိန်', render: (room) => dateTime(room.created_at) },

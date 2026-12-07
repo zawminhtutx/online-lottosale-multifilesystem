@@ -18,16 +18,20 @@ import { closePublicRoom, createPublicRoom, joinPublicRoom, listPublicRooms, pub
 export const router = Router();
 const idSchema = z.coerce.number().int().positive();
 
+// banker_mode: who banks this room — အလှည့်ကျ (rotation) or Bot တစ်ဦးတည်း (bot_only). The admin picks
+// it per room when opening one, rather than once for the whole system (db/migrations/041).
 const createSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   room_type: z.enum(['normal', 'vip']),
   banker_bankroll: z.number().int().min(50).max(1000000000).optional(),
+  banker_mode: z.enum(['rotation', 'bot_only']).optional(),
 }).strict();
 
 const patchSchema = z.object({
   name: z.string().trim().max(60).optional(),
   room_type: z.enum(['normal', 'vip']).optional(),
   banker_bankroll: z.number().int().min(50).max(1000000000).optional(),
+  banker_mode: z.enum(['rotation', 'bot_only']).optional(),
 }).strict();
 
 // The game has to be on for a player to walk in; the admin arranges its rooms either way, so that
@@ -44,6 +48,7 @@ router.post('/public-rooms', requireRole('admin'), async (req, res) => {
   const body = createSchema.parse(req.body);
   res.status(201).json(await withTransaction((tx) => createPublicRoom(tx, {
     adminId: req.user.id, name: body.name, roomType: body.room_type, bankerBankroll: body.banker_bankroll,
+    bankerMode: body.banker_mode ?? 'rotation',
   })));
 });
 
@@ -51,7 +56,7 @@ router.patch('/public-rooms/:roomId', requireRole('admin'), async (req, res) => 
   const roomId = idSchema.parse(req.params.roomId);
   const body = patchSchema.parse(req.body);
   res.json(await withTransaction((tx) => updatePublicRoom(tx, roomId, {
-    name: body.name, roomType: body.room_type, bankerBankroll: body.banker_bankroll,
+    name: body.name, roomType: body.room_type, bankerBankroll: body.banker_bankroll, bankerMode: body.banker_mode,
   })));
 });
 

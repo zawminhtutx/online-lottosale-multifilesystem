@@ -20,6 +20,9 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
   String? error, requestId;
   int? requestPoints;
   String? cardRequestId, cardRequestCode;
+  final cashoutPoints = TextEditingController();
+  String? cashoutRequestId;
+  int? cashoutRequested;
   String _localTime(Object? value) {
     final raw = '$value';
     final parsed = DateTime.tryParse('${raw.replaceFirst(' ', 'T')}Z')?.toLocal();
@@ -30,7 +33,12 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { points.dispose(); cardCode.dispose(); super.dispose(); }
+  void dispose() { points.dispose(); cardCode.dispose(); cashoutPoints.dispose(); super.dispose(); }
+
+  // What a point is worth and what the house keeps of it, as the server says (GET /game-wallet).
+  int get _perPoint => (wallet?['currency_per_point'] as num?)?.toInt() ?? 100;
+  int get _cashoutFeePercent => (wallet?['cashout_fee_percent'] as num?)?.toInt() ?? 5;
+  int get _pointBalance => (wallet?['balance'] as num?)?.toInt() ?? 0;
   Future<void> _load() async {
     try { final data = await Api.instance.get('/game-wallet') as Map; if (mounted) setState(() { wallet = data; error = null; }); }
     catch (e) { if (mounted) setState(() => error = '$e'); }
@@ -57,6 +65,65 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  // ပွိုင့် → ငွေ. The same exchange the table offers, out here where a player who is not in a game
+  // can take their winnings back to the 2D/3D wallet (POST /game-wallet/cashout). The fee is the
+  // admin's (ရှမ်းကိုးမီး Settings) and is taken off what they are paid, never off the points.
+  //
+  // request_id is kept across a retry of the same amount, so a tap that times out and is tried
+  // again pays out once; changing the amount earns a new one.
+  Future<void> _cashout() async {
+    final amount = int.tryParse(cashoutPoints.text.trim());
+    if (amount == null || amount <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ပြန်လဲမည့် ပွိုင့်ကို ကိန်းပြည့်ထည့်ပါ')));
+      return;
+    }
+    if (amount > _pointBalance) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ပွိုင့် လက်ကျန် မလုံလောက်ပါ')));
+      return;
+    }
+    final gross = amount * _perPoint;
+    final fee = gross * _cashoutFeePercent ~/ 100;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ပွိုင့် → ငွေ ပြန်လဲမည်'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('ပြန်လဲမည့် ပွိုင့်: $amount'),
+          Text('ပွိုင့် ၁ = $_perPoint ကျပ် — စုစုပေါင်း ${context.read<Session>().money(gross)} ကျပ်'),
+          Text('ပြောင်းရွှေ့ခ $_cashoutFeePercent% = ${context.read<Session>().money(fee)} ကျပ်'),
+          const SizedBox(height: 6),
+          Text('2D/3D wallet သို့ ထည့်မည်: ${context.read<Session>().money(gross - fee)} ကျပ်',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ပြန်လဲမည်')),
+        ],
+      ),
+    );
+    if (agreed != true || !mounted) return;
+    if (cashoutRequested != amount) {
+      final random = Random.secure();
+      cashoutRequestId = 'cashout_${List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join()}';
+      cashoutRequested = amount;
+    }
+    setState(() => busy = true);
+    try {
+      final result = await Api.instance.post('/game-wallet/cashout', {'points': amount, 'request_id': cashoutRequestId}) as Map;
+      cashoutRequestId = null;
+      cashoutRequested = null;
+      if (!mounted) return;
+      cashoutPoints.clear();
+      await context.read<Session>().refresh();
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+          'ပွိုင့် ${result['points']} → ${result['credited']} ကျပ် ထည့်ပြီးပါပြီ (ပြောင်းရွှေ့ခ ${result['fee']} ကျပ်)')));
+      }
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+
   // Reads the card's QR — with the camera, or out of a picture of the card — and redeems it at
   // once, so a buyer never has to type the code unless they want to.
   Future<void> _scan() async {
@@ -99,7 +166,7 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
       if (error != null) Text('Wallet ရယူ၍မရပါ: $error'),
       Text('Game point လက်ကျန်: ${wallet?['balance'] ?? '—'}', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
-      const Text('2D/3D wallet ငွေ ၁၀၀ = ၁ game point။ ပွိုင့်ကို ငွေအဖြစ် ပြန်လဲလိုပါက ကစားခန်းအတွင်း ပြန်လဲနိုင်ပြီး ပြောင်းရွှေ့ခ ဖြတ်တောက်မည်။'),
+      Text('2D/3D wallet ငွေ $_perPoint = ၁ game point။ ပွိုင့်ကို ငွေအဖြစ် ပြန်လဲခြင်းကို အောက်တွင် (သို့) ကစားခန်းအတွင်း လုပ်နိုင်သည်။'),
       TextField(controller: points, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'ဝယ်မည့် point အရေအတွက်')),
       Builder(builder: (_) {
         final amount = int.tryParse(points.text);
@@ -108,6 +175,30 @@ class _GameWalletScreenState extends State<GameWalletScreen> {
       }),
       const SizedBox(height: 12),
       FilledButton(onPressed: busy || wallet == null ? null : _buy, child: const Text('Game point ဝယ်မည်')),
+      const SizedBox(height: 20),
+      const Divider(),
+      Text('ပွိုင့် → ငွေ ပြန်လဲမည်', style: Theme.of(context).textTheme.titleMedium),
+      Text('ပွိုင့်ကို 2D/3D wallet ငွေအဖြစ် ပြန်လဲနိုင်သည် — ပွိုင့် ၁ = $_perPoint ကျပ်၊ ပြောင်းရွှေ့ခ $_cashoutFeePercent% ဖြတ်မည်။'),
+      TextField(controller: cashoutPoints, keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly], onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(labelText: 'ပြန်လဲမည့် point အရေအတွက်')),
+      Builder(builder: (_) {
+        final amount = int.tryParse(cashoutPoints.text);
+        if (amount == null || amount <= 0) return const SizedBox.shrink();
+        final gross = amount * _perPoint;
+        final fee = gross * _cashoutFeePercent ~/ 100;
+        final money = context.read<Session>().money;
+        return Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+          amount > _pointBalance
+            ? 'ပွိုင့် လက်ကျန် $_pointBalance သာ ရှိပါသည်'
+            : '${money(gross)} ကျပ် − ပြောင်းရွှေ့ခ ${money(fee)} = လက်ခံရမည် ${money(gross - fee)} ကျပ်',
+          style: TextStyle(fontWeight: FontWeight.bold, color: amount > _pointBalance ? Colors.red : null)));
+      }),
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: busy || wallet == null ? null : _cashout,
+        child: const Text('ငွေအဖြစ် ပြန်လဲမည်'),
+      ),
       const SizedBox(height: 20),
       const Divider(),
       Text('ဂိမ်းပွိုင့် ကဒ်ဖြင့် ဖြည့်မည်', style: Theme.of(context).textTheme.titleMedium),

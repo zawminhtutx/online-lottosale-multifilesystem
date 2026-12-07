@@ -52,15 +52,12 @@ export async function reconcileDisconnectedSeats(now = Date.now()) {
       }
       await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
       await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [key] });
+      // The seat goes; the room does not. It stands for the hours it was paid for, and stays its
+      // owner's: whoever opened it, and the friends they asked, keep it on their Room list and may
+      // walk back in when they are back (POST /api/shan/rooms/:id/join). Only the room's own clock
+      // or its owner shutting it ends it (services/shan-room-time.js).
       const next = await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? ORDER BY joined_at, user_id LIMIT 1', [roomId]);
-      const publicRoom = await one(tx, `SELECT key FROM settings WHERE key IN ('shan_local_public_room', 'shan_online_public_room') AND value = ? LIMIT 1`, [String(roomId)]);
-      if (!next && !publicRoom) {
-        if (turn?.banker_is_bot) await finishTestBotBanker(tx, turn.id, { emptyRoom: true });
-        await tx.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [roomId] });
-        await tx.execute({ sql: `UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'`, args: [roomId] });
-      } else if (next && room.owner_id === userId) {
-        await tx.execute({ sql: 'UPDATE shan_rooms SET owner_id = ? WHERE id = ?', args: [next.user_id, roomId] });
-      }
+      if (!next && turn?.banker_is_bot) await finishTestBotBanker(tx, turn.id, { emptyRoom: true });
       return true;
     });
     if (removed) {

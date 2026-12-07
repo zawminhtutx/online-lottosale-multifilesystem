@@ -4,7 +4,7 @@ import { startFundedBotBanker } from './shan-banker.js';
 import { openNextHand } from './shan-hands.js';
 import { dealHand } from './shan-deal.js';
 import { advanceBotIfReady } from './shan-bot-turn.js';
-import { requireRoomSeat, roomBankerBankroll } from './shan-room.js';
+import { isPublicShanRoom, requireRoomSeat, roomBankerBankroll, roomBanksByBotOnly } from './shan-room.js';
 
 export async function onlineShanEnabled(tx) {
   const enabled = await one(tx, "SELECT value FROM settings WHERE key = 'shan_online_game_enabled'");
@@ -25,6 +25,9 @@ export async function isOnlinePublicRoom(tx, roomId) {
 // this game instead and the rotation carries on past them (shan-local-clock.js). A table of three or
 // more usually banks itself, but not when nobody will take the chair — that would hold the room.
 export async function startOnlinePublicBotIfNeeded(tx, roomId, { first = false, seatPassed = false } = {}) {
+  // The house bot banks the house's own rooms. A room a player opened is theirs: the one who opened
+  // it takes the chair with their own stake, and nobody waits for a bot (services/shan-room.js).
+  if (!await isPublicShanRoom(tx, roomId)) return null;
   if (await one(tx, "SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'", [roomId])) return null;
   const next = await nextBanker(tx, roomId);
   if (next && !next.is_bot && !seatPassed) return null;
@@ -35,7 +38,9 @@ export async function startOnlinePublicBotIfNeeded(tx, roomId, { first = false, 
   const members = await one(tx, 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', [roomId]);
   const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
   if (Number(members.n) === 0) return null;
-  if (!seatPassed && Number(members.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) return null;
+  // Three players or more is a table of its own, so the bot stands aside — unless this room is the
+  // admin's Bot တစ်ဦးတည်း ဒိုင် room, where the bot banks every game (db/migrations/041).
+  if (!seatPassed && Number(members.n) >= 3 && !await roomBanksByBotOnly(tx, roomId)) return null;
   const bankroll = (await roomBankerBankroll(tx, roomId)) ?? (settings ? JSON.parse(settings.value).bankroll : 50);
   const wallet = await one(tx, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
   if (!wallet || wallet.balance < bankroll) return null;

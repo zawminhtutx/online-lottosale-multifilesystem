@@ -4,7 +4,7 @@ import { all, db, one, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
 import { badRequest, notFound } from '../errors.js';
 import { config } from '../config.js';
-import { joinOnlinePublicRoom, onlineShanEnabled, startOnlinePublicBotIfNeeded } from '../services/shan-online-public.js';
+import { joinOnlinePublicRoom, onlineShanEnabled } from '../services/shan-online-public.js';
 import { finishTestBotBanker } from '../services/shan-banker.js';
 import { gamePointBalances } from '../services/game-points.js';
 import { chargeRoomTime, roomHourPrice, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
@@ -13,6 +13,20 @@ import { requireRoomSeat } from '../services/shan-room.js';
 export const router = Router();
 router.use(requireRole('user', 'agent', 'master'));
 const idSchema = z.coerce.number().int().positive();
+
+// The house's own rooms, named either way a room can be public: the admin opened it (kind), or it
+// is the one the game opens by itself when the first player walks in (the setting names it). The
+// same test as services/shan-room.js isPublicShanRoom, in SQL, for the queries that need it inline.
+const PUBLIC_ROOM_SQL = `(r.kind = 'public' OR EXISTS (SELECT 1 FROM settings s
+  WHERE s.key IN ('shan_local_public_room', 'shan_online_public_room') AND s.value = CAST(r.id AS TEXT)))`;
+
+// Whose room is it on a player's Room list? Theirs if they are sitting in it; theirs too, while it
+// is a room of their own rather than the house's, if they opened it or were asked to it and said
+// yes. A room stands for the hours it was paid for, so the player who opened it and the friends
+// they asked keep it on their list through an empty moment and can walk back in.
+const MY_ROOM_SQL = `EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id = r.id AND m.user_id = ?)
+  OR (NOT ${PUBLIC_ROOM_SQL} AND (r.owner_id = ?
+    OR EXISTS (SELECT 1 FROM shan_invites i WHERE i.room_id = r.id AND i.invitee_id = ? AND i.status = 'accepted')))`;
 
 router.get('/features', async (_req, res) => res.json({
   online_public_room: await onlineShanEnabled(db),
@@ -48,7 +62,8 @@ router.post('/rooms', async (req, res) => {
     row.expires_at = rent.expiresAt;
     row.paid_hours = rent.hours;
     row.paid_points = rent.points;
-    if (await onlineShanEnabled(tx)) await startOnlinePublicBotIfNeeded(tx, row.id, { first: true });
+    // No bot is called for: the room is this player's, and they take the chair themselves with a
+    // stake of their own choosing (POST /rooms/:id/banker, services/shan-banker.js).
     return row;
   });
   res.status(201).json(room);
@@ -57,8 +72,10 @@ router.post('/rooms', async (req, res) => {
 router.get('/rooms', async (req, res) => {
   const rooms = await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at, r.expires_at, r.kind, r.room_type, r.banker_bankroll,
     (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
-    (SELECT COUNT(*) FROM shan_room_members WHERE room_id = r.id) AS member_count FROM shan_rooms r
-    JOIN shan_room_members m ON m.room_id = r.id WHERE m.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`, [req.user.id]);
+    (SELECT COUNT(*) FROM shan_room_members WHERE room_id = r.id) AS member_count,
+    EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id = r.id AND m.user_id = ?) AS joined
+    FROM shan_rooms r WHERE r.status = 'open' AND (${MY_ROOM_SQL}) ORDER BY r.id DESC`,
+    [req.user.id, req.user.id, req.user.id, req.user.id]);
   // The list shows each room's clock, like the table does: the hours were paid for up front and the
   // room closes itself when they run out, so a player can see which of their rooms is nearly up
   // without opening it. A free room (hour price 0) has no clock and carries null.
@@ -76,9 +93,10 @@ router.get('/rooms/:roomId', async (req, res) => {
   // what the banker puts up, so the table can say so before anybody takes the chair.
   const room = await one(db, `SELECT r.id, r.owner_id, r.created_at, r.expires_at, r.paid_hours, r.paid_points,
     r.kind, r.room_type, r.banker_bankroll,
-    (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name FROM shan_rooms r
-    JOIN shan_room_members m ON m.room_id = r.id
-    WHERE r.id = ? AND r.status = 'open' AND m.user_id = ?`, [roomId, req.user.id]);
+    (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
+    EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id = r.id AND m.user_id = ?) AS joined
+    FROM shan_rooms r WHERE r.id = ? AND r.status = 'open' AND (${MY_ROOM_SQL})`,
+    [req.user.id, roomId, req.user.id, req.user.id, req.user.id]);
   if (!room) throw notFound('Room not found');
   room.members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM shan_room_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
@@ -114,6 +132,33 @@ router.post('/rooms/:roomId/close', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Walking (back) into a room of one's own: the player who opened it, or somebody who was asked and
+// said yes. A room stands for the hours it was paid for even while nobody is sitting in it, so this
+// is how its owner and their guests take a seat again — already seated, it changes nothing.
+router.post('/rooms/:roomId/join', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const result = await withTransaction(async (tx) => {
+    const room = await one(tx, `SELECT r.id FROM shan_rooms r WHERE r.id = ? AND r.status = 'open'
+      AND NOT ${PUBLIC_ROOM_SQL}
+      AND (r.owner_id = ? OR EXISTS (SELECT 1 FROM shan_invites i WHERE i.room_id = r.id AND i.invitee_id = ? AND i.status = 'accepted')
+        OR EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id = r.id AND m.user_id = ?))`,
+      [roomId, req.user.id, req.user.id, req.user.id]);
+    if (!room) throw notFound('Room not found');
+    // A hand being played is watched out, as it is for anybody joining mid-game.
+    const current = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
+      WHERE t.room_id = ? AND t.status = 'active' AND
+        (h.status = 'playing' OR (h.status = 'betting' AND EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')))
+      ORDER BY h.id DESC LIMIT 1`, [roomId]);
+    await requireRoomSeat(tx, roomId, req.user.id);
+    await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)',
+      args: [roomId, req.user.id, current?.id ?? null] });
+    await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [`shan_absent_seat:${roomId}:${req.user.id}`] });
+    const seat = await one(tx, 'SELECT wait_for_hand_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [roomId, req.user.id]);
+    return { id: roomId, wait_for_next_hand: Boolean(seat?.wait_for_hand_id), wait_for_hand_id: seat?.wait_for_hand_id ?? null };
+  });
+  res.json(result);
+});
+
 router.post('/rooms/:roomId/leave', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   await withTransaction(async (tx) => {
@@ -133,13 +178,12 @@ router.post('/rooms/:roomId/leave', async (req, res) => {
     }
     await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, req.user.id] });
     const next = await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? ORDER BY joined_at, user_id LIMIT 1', [roomId]);
-    if (!next && !publicRoom) {
-      if (active?.banker_is_bot) await finishTestBotBanker(tx, active.id, { emptyRoom: true });
-      await tx.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [roomId] });
-      await tx.execute({ sql: `UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'`, args: [roomId] });
-    } else if (next && room.owner_id === req.user.id) {
-      await tx.execute({ sql: 'UPDATE shan_rooms SET owner_id = ? WHERE id = ?', args: [next.user_id, roomId] });
-    }
+    // An empty room is not a closed room. It stands for the hours it was paid for: its owner and the
+    // friends they asked keep it on their Room list and may walk back in (POST /rooms/:id/join).
+    // Only its own clock running out (services/shan-room-time.js) or its owner shutting it
+    // (POST /rooms/:id/close) ends it — and the room stays the owner's either way, so stepping out
+    // for a moment does not hand it, or the right to invite, to somebody else.
+    if (!next && !publicRoom && active?.banker_is_bot) await finishTestBotBanker(tx, active.id, { emptyRoom: true });
   });
   res.json({ ok: true });
 });

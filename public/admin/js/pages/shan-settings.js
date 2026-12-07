@@ -14,7 +14,6 @@ export default async function shanSettings(main) {
   const minimum = number(settings.minimum_bet_percent, 1, 33);
   const playerFee = number(settings.player_win_fee_percent, 0, 100);
   const bankerFee = number(settings.banker_profit_fee_percent, 0, 100);
-  const bankerMode = choose(settings.banker_mode, [['rotation', 'အလှည့်ကျ ဒိုင်'], ['bot_only', 'Bot တစ်ဦးတည်း ဒိုင်']]);
   const mode = choose(settings.mode, [['auto', 'Auto'], ['manual', 'Manual'], ['target', 'ရည်မှန်းနိုင်နှုန်း (စမ်းသပ်)']]);
   const target = number(settings.player_win_target ?? 50, 40, 60);
   const catchEnabled = h('input', { type: 'checkbox', checked: settings.catch_enabled });
@@ -26,7 +25,7 @@ export default async function shanSettings(main) {
   mode.addEventListener('change', updateMode); updateMode();
   const form = h('form', { class: 'shan-card', onsubmit: async (event) => {
     event.preventDefault();
-    const payload = { bankroll: Number(bankroll.value), minimum_bet_percent: Number(minimum.value), player_win_fee_percent: Number(playerFee.value), banker_profit_fee_percent: Number(bankerFee.value), banker_mode: bankerMode.value, mode: mode.value, stand_at: settings.stand_at, catch_enabled: catchEnabled.checked };
+    const payload = { bankroll: Number(bankroll.value), minimum_bet_percent: Number(minimum.value), player_win_fee_percent: Number(playerFee.value), banker_profit_fee_percent: Number(bankerFee.value), mode: mode.value, stand_at: settings.stand_at, catch_enabled: catchEnabled.checked };
     if (mode.value === 'manual') payload.draw_points = draws.flatMap((input, i) => input.checked ? [i] : []);
     if (mode.value === 'target') payload.player_win_target = Number(target.value);
     const button = form.querySelector('button[type="submit"]'); button.disabled = true;
@@ -36,7 +35,7 @@ export default async function shanSettings(main) {
   } }, h('h2', {}, 'Game settings'),
     h('p', {}, 'အကောက်နှုန်း၊ ဒိုင်စနစ်နှင့် အနည်းဆုံးလောင်းကြေး ပြောင်းလဲမှုများသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),
     h('p', { class: 'muted' }, 'ဂိမ်းဖွင့်/ပိတ်၊ Room ဖွင့်ခ နှင့် House wallet ကို Game Room စာမျက်နှာတွင် ထားရှိသည်။'),
-    field('Player အနိုင်ငွေ အကောက် (%)', playerFee), field('ဒိုင်အမြတ် အကောက် (%)', bankerFee), field('ဒိုင်စနစ်', bankerMode), field('Bot ဒိုင် မတည်ငွေ (point)', bankroll), field('အနည်းဆုံးလောင်းကြေး (%)', minimum), field('Bot mode', mode), manualRow, targetRow, field('ဖမ်းခြင်း ဖွင့်မည်', catchEnabled), h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
+    field('Player အနိုင်ငွေ အကောက် (%)', playerFee), field('ဒိုင်အမြတ် အကောက် (%)', bankerFee), field('Bot ဒိုင် မတည်ငွေ (point)', bankroll), field('အနည်းဆုံးလောင်းကြေး (%)', minimum), field('Bot mode', mode), manualRow, targetRow, field('ဖမ်းခြင်း ဖွင့်မည်', catchEnabled), h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
   const cardSellers = h('section', { class: 'shan-card' },
     h('h2', {}, 'ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်'),
     h('p', {}, 'Admin သည် အမြဲ ထုတ်ရောင်းနိုင်သည်။ Master တစ်ဦးစီကို ဤနေရာမှ ခွင့်ပြု / ပိတ်နိုင်သည်။'),

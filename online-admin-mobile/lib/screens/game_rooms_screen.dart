@@ -17,6 +17,10 @@ import '../widgets/common.dart';
 
 String roomTypeLabel(Object? type) => type == 'normal' ? 'ရိုးရိုး' : 'VIP';
 
+// Who banks the room, the admin's choice when they open it: the chair going round the players, or
+// the house bot banking every game here (db/migrations/041).
+String bankerModeLabel(Object? mode) => mode == 'bot_only' ? 'Bot တစ်ဦးတည်း ဒိုင်' : 'အလှည့်ကျ ဒိုင်';
+
 // What the room's own turn says, if it has one: bot or player, how far through its five hands, and
 // what it has left to pay winners with. The rotation turns on that last figure reaching nought.
 String bankerLine(Map room) {
@@ -56,12 +60,13 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
     }
   }
 
-  // The one form behind both buttons: opening a room and changing one ask for the same three things.
-  // A VIP room has no figure to ask for, so the field goes away with the type.
+  // The one form behind both buttons: opening a room and changing one ask for the same things.
+  // A VIP room has no figure to ask for, so that field goes away with the type.
   Future<Map<String, Object?>?> _ask(Map? room) async {
     final name = TextEditingController(text: '${room?['name'] ?? ''}');
     final bankroll = TextEditingController(text: '${asInt(room?['banker_bankroll']) < 50 ? 5000 : asInt(room?['banker_bankroll'])}');
     var type = '${room?['room_type'] ?? 'normal'}';
+    var bankerMode = '${room?['banker_mode'] ?? 'rotation'}';
     return showDialog<Map<String, Object?>>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => AlertDialog(
@@ -78,6 +83,18 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
             ],
             onChanged: (value) { if (value != null) { setLocal(() => type = value); } },
           ),
+          DropdownButtonFormField<String>(
+            initialValue: bankerMode,
+            decoration: const InputDecoration(labelText: 'ဒိုင်စနစ်'),
+            items: const [
+              DropdownMenuItem(value: 'rotation', child: Text('အလှည့်ကျ ဒိုင် — ကစားသမားများ အလှည့်ကျ')),
+              DropdownMenuItem(value: 'bot_only', child: Text('Bot တစ်ဦးတည်း ဒိုင် — bot သာ ဒိုင်လုပ်မည်')),
+            ],
+            onChanged: (value) { if (value != null) { setLocal(() => bankerMode = value); } },
+          ),
+          const Padding(padding: EdgeInsets.only(top: 8), child: Text(
+            'အလှည့်ကျ — ကစားသမား ၃ ဦးအောက်တွင်သာ bot ဒိုင်ဝင်မည်။ Bot တစ်ဦးတည်း — ကစားသမား ၃ ဦးထက် ပိုနေလျှင်လည်း bot သာ ဒိုင်လုပ်မည်။',
+            style: TextStyle(fontSize: 12))),
           if (type == 'normal') ...[
             TextField(controller: bankroll, keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'ဒိုင်တည်ငွေ (point)')),
@@ -94,6 +111,7 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
               if (type == 'normal' && (figure == null || figure < 50)) return;
               Navigator.pop(ctx, <String, Object?>{
                 'room_type': type,
+                'banker_mode': bankerMode,
                 if (type == 'normal') 'banker_bankroll': figure,
                 // Opening a room with no name leaves it unnamed; editing one can clear the name.
                 if (room != null || name.text.trim().isNotEmpty) 'name': name.text.trim(),
@@ -160,7 +178,7 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
                 Text(room['room_type'] == 'normal'
                   ? 'ဒိုင်တည်ငွေ ${asInt(room['banker_bankroll'])} point — ဒိုင်လုပ်သူတိုင်း ဤတည်ငွေအတိအကျ'
                   : 'ဒိုင်တည်ငွေ — ဒိုင်လုပ်သူ စိတ်ကြိုက်'),
-                Text('ကစားသမား ${asInt(room['member_count'])}/${asInt(room['seats'])} · ${bankerLine(room)}',
+                Text('${bankerModeLabel(room['banker_mode'])} · ကစားသမား ${asInt(room['member_count'])}/${asInt(room['seats'])} · ${bankerLine(room)}',
                   style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
                 Text('ဖွင့်သည့်အချိန် ${dateTime(room['created_at'])}',
                   style: TextStyle(color: Colors.grey[600], fontSize: 12)),

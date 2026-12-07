@@ -300,6 +300,10 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                 // The room is somebody's: only they invite into it (src/routes/shan-rooms.js), and
                 // the row says which of the two this is rather than hiding a missing button.
                 final mine = r['owner_id'] == context.read<Session>().user?['id'];
+                // A room stands for the hours it was paid for even while nobody is sitting in it,
+                // so a row can be one the player is not at the moment seated at (`joined`): walking
+                // in takes the seat back (POST /shan/rooms/:id/join).
+                final seated = r['joined'] == true || r['joined'] == 1;
                 final endsAt = _roomEndsAtMs[r['id'] as int];
                 final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
                 final ending = left != null && left <= 5 * 60 * 1000;
@@ -307,11 +311,23 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                   title: Text('${r['name'] ?? 'Room #${r['id']}'}'),
                   subtitle: Text(
                     '${left == null ? 'အချိန် ကန့်သတ်မရှိ' : left <= 0 ? 'ချိန်ပြည့် — ကစားနေသောလက် ပြီးလျှင် ပိတ်မည်' : 'ကျန်ချိန် ${shanClock(left)}'}'
-                    ' · ${mine ? 'သင် ဖွင့်ထားသည် — ဖိတ်ကြားနိုင်သည်' : 'ဖိတ်ကြားခံရ၍ ဝင်ထားသည်'}',
+                    ' · ${mine ? 'သင် ဖွင့်ထားသည် — ဖိတ်ကြားနိုင်သည်' : 'ဖိတ်ကြားခံရ၍ ဝင်ထားသည်'}'
+                    '${seated ? '' : ' · ထဲတွင် မရှိပါ — ဝင်ရန် နှိပ်ပါ'}',
                     style: TextStyle(color: ending ? Theme.of(context).colorScheme.error : null),
                   ),
                   onTap: () async {
-                    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: r['id'] as int, onlinePublic: onlinePublic)));
+                    final navigator = Navigator.of(context);
+                    final messenger = ScaffoldMessenger.of(context);
+                    if (!seated) {
+                      try {
+                        await Api.instance.post('/shan/rooms/${r['id']}/join', {});
+                      } catch (error) {
+                        messenger.showSnackBar(SnackBar(content: Text('$error')));
+                        if (mounted) _reload();
+                        return;
+                      }
+                    }
+                    await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: r['id'] as int, onlinePublic: onlinePublic)));
                     if (mounted) _reload();
                   },
                   trailing: Wrap(spacing: 4, children: [

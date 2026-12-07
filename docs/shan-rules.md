@@ -78,9 +78,10 @@ A banker's turn ends on one of two things, whichever comes first:
 
 The next game starts on the clock's next pass (it runs every second), with whoever is in the room at
 that moment: a player who joined while the last hand was running sat that hand out and plays from
-the new game's first hand. In **Bot တစ်ဦးတည်း ဒိုင်** mode the bot banks every game, so the next one
-starts straight away; in **အလှည့်ကျ ဒိုင်** mode the seat passes round, and a human banker's game starts
-when that player takes the seat.
+the new game's first hand. In a room the admin set to **Bot တစ်ဦးတည်း ဒိုင်** the bot banks every game,
+so the next one starts straight away; in an **အလှည့်ကျ ဒိုင်** room the seat passes round, and a human
+banker's game starts when that player takes the seat. A room a player opened is always the players'
+own rotation, with no bot in it at all.
 
 ## Turning the game on and off
 
@@ -100,7 +101,21 @@ says so and cannot close it.
 **A player's own room is private.** They open it, the hours are charged to them, and the only way in
 is an invitation — which **only the player whose room it is** may send (`POST /api/shan/rooms/:id/invites`).
 A guest at somebody else's table cannot invite anyone, and a player with no room of their own has no
-one to invite; when an owner leaves, the room becomes the next player's and the invitations with it.
+one to invite. The room stays its owner's for as long as it is open: stepping out for a moment hands
+nobody else their room, or the right to ask people to it.
+
+**No bot plays in it**, as banker or as the seat opposite: the house bot banks the house's own rooms
+only. The player who opened it **takes the chair themselves**, with a stake of their own choosing
+(the **ဒိုင်လုပ်မည်** button and its keypad — at least 50 points), and the chair then goes round the
+players in the room, however few of them there are.
+
+**An empty room is not a closed room.** It stands for the hours it was paid for, whether anybody is
+sitting in it or not, so the player who opened it and the friends they asked keep it on their Room
+list through an empty moment: the row says *ထဲတွင် မရှိပါ — ဝင်ရန် နှိပ်ပါ* when their seat is not
+taken, and walking in takes it back (`POST /api/shan/rooms/:id/join`, for the owner and for anybody
+who was asked and said yes). Only the room's own clock running out, or its owner shutting it
+(**Room ဖျက်မည်**), ends it — and when it does end, everyone still at the table is taken out of it
+within the second rather than left on a screen that can no longer be read.
 The owner invites from the room list or from the table itself (the **ကစားသမား ဖိတ်မည်** button, which
 nobody else is shown). One sheet offers two ways to name the player: **type their username** and
 send it, or **tap one of the players online now** — the sheet lists them, leaving out whoever is
@@ -123,8 +138,15 @@ Room** screen carries the same, and `GET /api/shan/lobby` is what the players ar
 | **ရိုးရိုး** (normal) | The admin's figure, exactly — for every banker, the house bot included. One room, one size of game, and the minimum bet is a tenth of it. |
 | **VIP** | Whoever takes the chair names their own bankroll, as in a player's own room — and may add to it while their turn runs. |
 
-A room's type, and the figure a normal room fixes, are changed **between games only**: a turn being
-played was opened on the figures the players were shown. Shutting a public room is refused while a
+…and says who banks it, which used to be one switch for the whole system:
+
+| Banker mode | Who takes the chair |
+| --- | --- |
+| **အလှည့်ကျ ဒိုင်** (`rotation`) | The players in the room, by turn. The house bot takes it only while there are fewer than three of them. |
+| **Bot တစ်ဦးတည်း ဒိုင်** (`bot_only`) | The house bot banks every game in this room, however many players are in. |
+
+A room's type, the figure a normal room fixes, and who banks it are changed **between games only**:
+a turn being played was opened on the figures the players were shown. Shutting a public room is refused while a
 hand is being played or a stake is held; otherwise everyone in it is shown out, a bot turn is closed
 so the house gets its bankroll back, and the room leaves the lobby.
 
@@ -227,13 +249,11 @@ The table shows when it ends, and the clock acts on it:
 - A seat that has staked nothing by then **sits the hand out**: the deal only seats held bets, so the
   hand plays on with whoever staked. That seat keeps its place and can bet on the next hand.
 - A lone player who stakes nothing has no hand to be dealt at all, so the **game stops there**: the
-  bot's turn is closed, its empty hand settled away, and the seat emptied. A private room is closed
-  with it; a public room stays open, the admin's rooms included. Coming back into the room is what
-  earns another game.
-- **Unless somebody it asked has yet to answer.** A room with an invitation still pending is left
-  exactly as it is: opening a room in order to ask a friend to it is the whole point of a private
-  room, and asking takes longer than the betting window, so the owner is waiting on an answer rather
-  than idling. Once there is nobody left to wait for, the rule above applies as usual.
+  bot's turn is closed, its empty hand settled away, and the seat emptied. The room stays open for
+  whoever comes next, and coming back into it is what earns another game. This is a rule about the
+  **bot's** table, so it is the house's rooms it applies to — a player's own room has no bot in it
+  and nothing to stop, and a room with an invitation still pending is in any case left exactly as it
+  is: the owner is waiting on an answer rather than idling.
 
 Both bankers deal on the same rule: the bot deals the hand, and a human banker who has not dealt by
 then has it dealt for them (they keep the seat — only sitting on their hands once the cards are out

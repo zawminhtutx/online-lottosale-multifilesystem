@@ -6,7 +6,7 @@ import { nextBanker } from './shan-rotation.js';
 import { snapshotShanFees, shanTurnFees } from './shan-fees.js';
 import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
 import { currentMinimumBetPercent, snapshotMinimumBetPercent } from './shan-bet-policy.js';
-import { roomBankerBankroll } from './shan-room.js';
+import { roomBankerBankroll, roomBanksByBotOnly } from './shan-room.js';
 
 // What the banker staked over the whole turn: the figure they sat down with plus every top-up
 // (db/migrations/040). Older databases have no such column, and nothing in them was topped up.
@@ -20,8 +20,9 @@ export async function startTestBotBanker(tx, { roomId, userId, seatPassed = fals
   const room = await one(tx, `SELECT id FROM shan_rooms WHERE id = ? AND owner_id = ? AND status = 'open'`, [roomId, userId]);
   if (!room) throw notFound('Room not found');
   const count = await one(tx, 'SELECT COUNT(*) AS n FROM shan_room_members WHERE room_id = ?', [roomId]);
-  const settings = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
-  if (!seatPassed && Number(count.n) >= 3 && (!settings || JSON.parse(settings.value).banker_mode !== 'bot_only')) throw badRequest('Bot is unavailable with three or more players');
+  // Three players or more is a table of its own — unless the room is the admin's Bot တစ်ဦးတည်း ဒိုင်
+  // room, where the bot banks every game (db/migrations/041, services/shan-room.js).
+  if (!seatPassed && Number(count.n) >= 3 && !await roomBanksByBotOnly(tx, roomId)) throw badRequest('Bot is unavailable with three or more players');
   if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) throw badRequest('Banker turn already active');
   const next = await nextBanker(tx, roomId);
   if (next && !next.is_bot && !seatPassed) throw badRequest('It is another banker\'s turn');

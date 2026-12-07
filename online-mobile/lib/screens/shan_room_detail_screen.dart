@@ -75,6 +75,13 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
+      // The room's own clock has run down: ask at once rather than on the five-second tick, so that
+      // a room closing itself takes its players out of the table within the second.
+      final ends = _roomEndsAtMs;
+      if (ends != null && !_roomClosed && DateTime.now().millisecondsSinceEpoch >= ends) {
+        _poll();
+        return;
+      }
       // Only the table, once a second: see _poll(). It skips while busy, off screen or backgrounded.
       if (_tableLive) _poll(full: false);
     });
@@ -127,12 +134,19 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     return room;
   }
 
-  // The room closes itself when its hours are up; the server then stops serving it to its players.
+  // The room closes itself when its hours are up, and its owner may shut it; either way the server
+  // stops serving it to the players in it, and nobody is left sitting on a dead table.
+  //
+  // Everything opened over the table goes with it — a dialog or a sheet on top used to take the pop
+  // meant for the table and leave the player on a screen that could no longer be read.
   void _leaveClosedRoom() {
     if (_roomClosed || !mounted) return;
     _roomClosed = true;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ဖွင့်ချိန် ပြည့်သွားပါပြီ — Room ပိတ်လိုက်ပါပြီ')));
-    Navigator.of(context).maybePop();
+    final navigator = Navigator.of(context);
+    final table = ModalRoute.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ပိတ်လိုက်ပါပြီ')));
+    navigator.popUntil((route) => route == table || route.isFirst);
+    if (navigator.canPop()) navigator.pop();
   }
 
 

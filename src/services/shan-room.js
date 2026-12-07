@@ -39,6 +39,27 @@ export async function roomBankerBankroll(tx, roomId) {
   return Number.isSafeInteger(bankroll) && bankroll >= 50 ? bankroll : null;
 }
 
+// Is this room the house's, rather than a player's own? Public either way a room can be: the admin
+// opened it (kind, db/migrations/039) or it is the one the game opens by itself when the first
+// player walks in, which the setting names.
+//
+// It decides where the house bot plays. A room a player opened is theirs to run: no bot takes the
+// chair in it as banker and none sits down opposite, and it is never closed for standing empty —
+// the player paid for the hours and may be waiting for the friend they asked.
+export async function isPublicShanRoom(tx, roomId) {
+  return Boolean(await one(tx, `SELECT 1 AS public FROM shan_rooms r WHERE r.id = ? AND (r.kind = 'public'
+    OR EXISTS (SELECT 1 FROM settings s WHERE s.key IN ('shan_local_public_room', 'shan_online_public_room')
+      AND s.value = CAST(r.id AS TEXT)))`, [roomId]));
+}
+
+// Does the house bot bank every game in this room? The admin's choice for the room, made when they
+// opened it (db/migrations/041). A room a player opened has no bot in it at all, so the answer
+// there is always no, whatever the column says.
+export async function roomBanksByBotOnly(tx, roomId) {
+  const room = await one(tx, "SELECT banker_mode, kind FROM shan_rooms WHERE id = ?", [roomId]);
+  return Boolean(room) && room.banker_mode === 'bot_only' && await isPublicShanRoom(tx, roomId);
+}
+
 // A table seats six. They can be six players, or five with the house bot taking a seat beside them
 // — the bot player is a member like any other, so counting the member rows covers both. A bot
 // *banker* deals and holds no seat, so it never costs anyone a place.

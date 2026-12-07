@@ -83,6 +83,15 @@ does not have to leave the table and lose their seat to load a card.
 - Redeeming moves no Ks: the card was already paid for in cash. The wallet entry is of type
   `voucher` and names the card.
 
+## Points back to money
+
+A player exchanges points back into their 2D/3D wallet from the player app's **Game point wallet**
+screen — *ပွိုင့် → ငွေ ပြန်လဲမည်*, beside buying points and loading a card — and from inside a game
+room, which is where it used to be only. Both post `POST /api/game-wallet/cashout`. A point is worth
+what it was bought for, and the admin's cash-out fee (ရှမ်းကိုးမီး Settings) is taken off what the
+player is paid, never off the points: the screen says the gross, the fee and what will arrive before
+they confirm, and says it again in what comes back.
+
 ## The money report
 
 Admin dashboard → **ဂိမ်းပွိုင့် ငွေစာရင်း** (`#/wallet-report`), or the admin app's tile of the same

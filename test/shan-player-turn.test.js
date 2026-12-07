@@ -17,10 +17,11 @@ const { holdBet } = await import('../src/services/shan-bets.js');
 const { finishHand, playerDraw, playerStand } = await import('../src/services/shan-deal.js');
 const { reconcileLocalBotClock } = await import('../src/services/shan-local-clock.js');
 const { nextBanker } = await import('../src/services/shan-rotation.js');
+const { startOnlinePublicBotIfNeeded } = await import('../src/services/shan-online-public.js');
 let banker, first, second, room, hand;
 
 before(async () => {
-  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql', '../db/migrations/040_shan_banker_topup.sql', '../db/migrations/041_shan_room_banker_mode.sql']) await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   await applyLateUserColumns(db);
   const ids = [];
   for (const name of ['turn-banker', 'turn-first', 'turn-second']) ids.push(Number((await one(db, "INSERT INTO users(username,password_hash,role,name,balance,unlimited) VALUES (?,'x','user',?,10000,1) RETURNING id", [name, name])).id));
@@ -63,14 +64,38 @@ test('expired player with mandatory draw advances to the next player', async () 
   assert.equal(final.actionTurnUserId, null);
 });
 
-test('admin bot-only setting selects bot even with more than two members', async () => {
-  await db.execute({ sql: "INSERT INTO settings(key,value) VALUES ('shan_bot_settings',?)", args: [JSON.stringify({ bankroll: 30000, mode: 'auto', stand_at: 5, catch_enabled: true, banker_mode: 'bot_only' })] });
-  assert.equal((await nextBanker(db, room)).is_bot, true);
-  const otherRoom = Number((await one(db, 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', [banker])).id);
-  for (const id of [banker, first, second]) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [otherRoom, id] });
-  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: otherRoom, userId: banker, bankroll: 5000 })), /turn/i);
-  const bot = await withTransaction((tx) => startTestBotBanker(tx, { roomId: otherRoom, userId: banker }));
+// Who banks is the room's own setting, chosen when the admin opens a public room (migration 041).
+// Bot တစ်ဦးတည်း ဒိုင် means the bot banks every game there, however many players are in — and it says
+// nothing about a room a player opened, which has no bot in it at all.
+test('a bot-only public room keeps the bot banking with more than two players', async () => {
+  // This suite's database predates the house ledger, so the bot's bankroll is the virtual one its
+  // own setting names — and migration 031 wants at least 5,000 of it.
+  await db.execute({ sql: "INSERT INTO settings(key,value) VALUES ('shan_bot_settings',?)", args: [JSON.stringify({ bankroll: 30000, mode: 'auto', stand_at: 5, catch_enabled: true })] });
+  const botOnly = Number((await one(db, "INSERT INTO shan_rooms(owner_id, kind, banker_mode) VALUES (?, 'public', 'bot_only') RETURNING id", [banker])).id);
+  for (const id of [banker, first, second]) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [botOnly, id] });
+  assert.equal((await nextBanker(db, botOnly)).is_bot, true);
+  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: botOnly, userId: banker, bankroll: 5000 })), /turn/i);
+  const bot = await withTransaction((tx) => startTestBotBanker(tx, { roomId: botOnly, userId: banker }));
   assert.equal(bot.banker_is_bot, 1);
+
+  // The same table run အလှည့်ကျ: the chair is the players' own, and three of them leave the bot out.
+  const rotating = Number((await one(db, "INSERT INTO shan_rooms(owner_id, kind, banker_mode) VALUES (?, 'public', 'rotation') RETURNING id", [banker])).id);
+  for (const id of [banker, first, second]) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [rotating, id] });
+  assert.equal(await nextBanker(db, rotating), null); // nobody has banked it yet: whoever sits down first
+  await assert.rejects(withTransaction((tx) => startTestBotBanker(tx, { roomId: rotating, userId: banker })), /three or more/i);
+
+  // A room a player opened takes no bot at all, two players in or not.
+  const own = Number((await one(db, 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', [banker])).id);
+  for (const id of [banker, first]) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [own, id] });
+  assert.equal(await nextBanker(db, own), null);
+  assert.equal(await startOnlinePublicBotIfNeeded(db, own, { first: true }), null);
+
+  // Shut the three of them again: an open public room with players in it and no banker is what the
+  // clock goes looking for, and this suite's database has no house wallet to fund one from.
+  for (const id of [botOnly, rotating, own]) {
+    await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [id] });
+    await db.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [id] });
+  }
 });
 
 // ဒိုင်က ၈ / ၉ (၁၈ / ၁၉ ပါ) ဆိုရင် မဒိုသော ထိုးသား ဖဲဆွဲစရာ မလိုဘဲ ရှုံးသည်: the banker's ဒို ends the hand
