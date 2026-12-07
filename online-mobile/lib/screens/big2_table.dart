@@ -175,8 +175,14 @@ class Big2Table extends StatelessWidget {
         Text(shanPlayerName(members, player['user_id'], userId: userId),
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-        Text(passed ? 'ဖြတ်ထားသည်' : 'ဖဲ ${player['cards_left']} ချပ်',
-          style: TextStyle(color: passed ? const Color(0xffffc9a3) : const Color(0xffbfe6c9), fontSize: 9)),
+        Text(player['bot_played'] == true
+            ? 'Bot ကစားပေးနေ'
+            : passed ? 'ဖြတ်ထားသည်' : 'ဖဲ ${player['cards_left']} ချပ်',
+          style: TextStyle(
+            color: player['bot_played'] == true
+                ? const Color(0xffffdc91)
+                : passed ? const Color(0xffffc9a3) : const Color(0xffbfe6c9),
+            fontSize: 9)),
       ]),
     );
   }

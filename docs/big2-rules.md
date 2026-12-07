@@ -121,6 +121,23 @@ as anybody must. It is a plain player, not a clever one — the bots are there t
 playable, and a player who sits down should be able to beat them. Their moves are taken whenever the
 table is read, so a game between one player and three bots runs itself.
 
+## A seat whose player has gone
+
+A game is played out whatever happens to the people at the table. When a player **walks out of a
+game** (ထွက်မည် is allowed mid-game now) or their phone **stops answering** — a line dropped, an app
+closed, a window let run out — **a bot stands in for their seat** and plays the hand as its own. The
+table is not left waiting on somebody who is not there.
+
+The game stays **theirs**: their stake was taken when the cards came out and their win or loss is
+settled to them at the end, bot or no bot. The house is not on that side of it — standing in is not
+the house playing, only the hand being finished.
+
+**Looking at the table hands it back.** Reading the game again is proof enough that the player is
+there, so their own view stops the stand-in and the next move is theirs, with a fresh window to make
+it in. A player whose app is closed never reads it, which is exactly why the bot plays on for them;
+one who is reading but not moving is stood in for again when the window runs out. The table says
+which seats are being played for (*Bot ကစားပေးနေ*), and tells the player themselves when theirs was.
+
 ## The tables
 
 A table is opened by a player or by the admin, and anybody may walk into one with a free seat —

@@ -10,7 +10,8 @@ import {
   updateBig2Room,
 } from '../services/big2-rooms.js';
 import {
-  advanceBig2Bots, advanceBig2IfIdle, big2GameResult, passBig2, playBig2Cards, publicGame, startBig2Game,
+  advanceBig2Bots, advanceBig2IfIdle, big2GameResult, passBig2, playBig2Cards, publicGame, resumeBig2Seat,
+  startBig2Game,
 } from '../services/big2-game.js';
 
 // Big 2 over the wire. The players' half needs the game switched on; the admin's half arranges it
@@ -129,8 +130,12 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const room = await big2Room(db, roomId);
   if (!room || room.status !== 'open') throw notFound('Room not found');
   if (room.playing) {
-    // The table moves itself on when it is read: a seat that let its window run out is acted for,
-    // and the house's bots take their turns (services/big2-game.js).
+    // Reading the table is proof the player is back: a bot standing in for their seat stops here,
+    // and the next move is theirs again. A player whose app is closed never reads it, which is why
+    // the bot plays on for them (services/big2-game.js).
+    await withTransaction((tx) => resumeBig2Seat(tx, room.game_id, req.user.id)).catch(() => null);
+    // Then the table moves itself on: a seat that has let its window run out is stood in for, and
+    // every bot — the house's own and the ones standing in — takes its turn.
     await withTransaction((tx) => advanceBig2IfIdle(tx, room.game_id)).catch(() => null);
     await withTransaction((tx) => advanceBig2Bots(tx, room.game_id)).catch(() => null);
   }

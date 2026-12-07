@@ -253,6 +253,11 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
               ]),
               if (!myTurn) const Padding(padding: EdgeInsets.only(top: 4),
                 child: Text('အခြားသူ၏ အလှည့်', style: TextStyle(color: Colors.white54, fontSize: 11))),
+              // The seat was stood in for while this phone was away; reading the table has handed
+              // it back, so the next move is the player's again (services/big2-game.js).
+              if (game['my_seat_bot_played'] == true) const Padding(padding: EdgeInsets.only(top: 4),
+                child: Text('သင့်ကိုယ်စား Bot ကစားပေးနေသည် — သင့်အလှည့်တွင် ဖဲချပါ',
+                  style: TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold))),
             ],
           ],
         ))),

@@ -3,6 +3,7 @@ import { badRequest, forbidden, notFound } from '../errors.js';
 import { MAX_PLAYERS, MIN_PLAYERS } from './big2-cards.js';
 import { assertRoomStakes, big2Settings } from './big2-settings.js';
 import { big2BotIds, fillBig2BotSeats } from './big2-bot.js';
+import { standInForBig2Seat } from './big2-game.js';
 
 // Big 2 tables. Two kinds, as the other game's rooms have:
 //
@@ -129,13 +130,16 @@ export async function leaveBig2Room(tx, roomId, userId) {
   const seat = await one(tx, `SELECT m.user_id FROM big2_room_members m JOIN big2_rooms r ON r.id = m.room_id
     WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, userId]);
   if (!seat) throw notFound('Room not found');
-  // A player in a game that is still being played cannot walk away from what they owe.
+  // Walking out of a game that is still being played is allowed: a bot stands in for the seat and
+  // plays the hand out, so the table is not stuck and the other players are not left waiting. The
+  // game is still this player's — their stake was taken when the cards came out and their win or
+  // loss is settled to them at the end (services/big2-game.js).
   const playing = await one(tx, `SELECT g.id FROM big2_games g JOIN big2_game_seats s ON s.game_id = g.id
     WHERE g.room_id = ? AND g.status = 'playing' AND s.user_id = ?`, [roomId, userId]);
-  if (playing) throw badRequest('ကစားနေသော ပွဲ ပြီးမှ ထွက်နိုင်ပါမည်');
+  if (playing) await standInForBig2Seat(tx, Number(playing.id), userId);
   await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
   await fillBig2BotSeats(tx, roomId);
-  return { ok: true };
+  return { ok: true, stood_in: Boolean(playing) };
 }
 
 export async function closeBig2Room(tx, roomId, { userId = null, admin = false } = {}) {

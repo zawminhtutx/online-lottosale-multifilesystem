@@ -22,7 +22,11 @@ import { creditShanHouseFee } from './shan-house-wallet.js';
 //   turnUserId    whose move it is, and turnDeadlineMs when it stops being theirs;
 //   turnMs        the window the game was dealt with, so the admin changing it never shortens a
 //                 move already under way;
-//   plays         what has been played, newest last, for the table to show.
+//   plays         what has been played, newest last, for the table to show;
+//   botFor        the seats a bot is standing in for: a player who walked out of a game, or whose
+//                 window ran out because their phone is no longer answering. The bot plays their
+//                 hand until they are back, and the game is still theirs — their own stake, their
+//                 own win or loss (resumeBig2Seat below).
 
 const LAST_PLAYS = 8;
 
@@ -65,9 +69,12 @@ export function publicGame(state, game, userId) {
       user_id: id,
       cards_left: state.hands[id].length,
       passed: (state.passed ?? []).includes(id),
+      // A bot is standing in for this seat: its player left the game or stopped answering.
+      bot_played: (state.botFor ?? []).includes(id),
     })),
     my_cards: mine ? ascending(mine) : [],
     my_turn: state.turnUserId === userId,
+    my_seat_bot_played: (state.botFor ?? []).includes(userId),
     // The card this player's play has to contain, when one does: the ၃ ဒေါင့် opens the game. The
     // table offers its ဖဲရွေး buttons around it (online-mobile/lib/screens/big2_plays.dart).
     must_include: state.turnUserId === userId ? mustOpenWith(state) : null,
@@ -116,6 +123,7 @@ export async function startBig2Game(tx, { roomId, userId }) {
     table: null,
     passed: [],
     plays: [],
+    botFor: [],
     turnMs: settings.turn_seconds * 1000,
     // Whoever holds ၃ ဒေါင့် opens the game; where it was not dealt, the lowest card in play does.
     turnUserId: players[openingSeat(hands)],
@@ -156,7 +164,7 @@ const mustOpenWith = (state) => {
 
 // Plays cards. Refuses anything that is not a play of the game, does not beat what is on the table,
 // or is not in the player's hand — the client is never trusted for any of it.
-export async function playBig2Cards(tx, { gameId, userId, cards, now = Date.now() }) {
+export async function playBig2Cards(tx, { gameId, userId, cards, now = Date.now(), asBot = false }) {
   const { game, state } = await loadPlaying(tx, gameId);
   if (!state.hands[userId]) throw forbidden('ဤပွဲတွင် မပါဝင်ပါ');
   if (state.turnUserId !== userId) throw badRequest('သင့်အလှည့် မဟုတ်ပါ');
@@ -173,6 +181,8 @@ export async function playBig2Cards(tx, { gameId, userId, cards, now = Date.now(
   state.passed = [];
   state.plays = [...(state.plays ?? []), { user_id: userId, cards: play.cards, kind: play.kind }].slice(-LAST_PLAYS);
   state.openingPlay = false;
+  // Playing is proof enough that the player is back: whatever was standing in for them stops.
+  if (!asBot) state.botFor = (state.botFor ?? []).filter((id) => id !== userId);
 
   if (state.hands[userId].length === 0) {
     await saveState(tx, gameId, state);
@@ -185,12 +195,13 @@ export async function playBig2Cards(tx, { gameId, userId, cards, now = Date.now(
 }
 
 // Passes. Nobody may pass to a clear table: whoever is on turn with nothing to beat has to play.
-export async function passBig2(tx, { gameId, userId, now = Date.now() }) {
+export async function passBig2(tx, { gameId, userId, now = Date.now(), asBot = false }) {
   const { state } = await loadPlaying(tx, gameId);
   if (!state.hands[userId]) throw forbidden('ဤပွဲတွင် မပါဝင်ပါ');
   if (state.turnUserId !== userId) throw badRequest('သင့်အလှည့် မဟုတ်ပါ');
   if (!state.table) throw badRequest('စားပွဲပေါ် ဖဲမရှိသဖြင့် ချရပါမည် — pass လုပ်လို့ မရပါ');
   state.passed = [...new Set([...state.passed, userId])];
+  if (!asBot) state.botFor = (state.botFor ?? []).filter((id) => id !== userId);
   advanceTurn(state, now);
   await saveState(tx, gameId, state);
   return { passed: true };
@@ -203,14 +214,42 @@ export async function passBig2(tx, { gameId, userId, now = Date.now() }) {
 export async function advanceBig2IfIdle(tx, gameId, now = Date.now()) {
   const { state } = await loadPlaying(tx, gameId);
   if (!Number.isSafeInteger(state.turnDeadlineMs) || now < state.turnDeadlineMs) return { acted: false };
-  const userId = state.turnUserId;
+  const userId = Number(state.turnUserId);
   if (!userId || !state.hands[userId]?.length) return { acted: false };
-  if (state.table) return { ...await passBig2(tx, { gameId, userId, now }), acted: true, action: 'pass' };
-  const lowest = ascending(state.hands[userId])[0];
-  const opening = mustOpenWith(state);
-  const cards = [opening ?? lowest];
-  const played = await playBig2Cards(tx, { gameId, userId, cards, now });
-  return { ...played, acted: true, action: 'play' };
+  if ((state.botFor ?? []).includes(userId)) return { acted: false }; // already stood in for
+  // A seat that has let its window run out is a player who is not there: a phone put away, a line
+  // dropped, an app closed. A bot stands in for them from here, and plays their hand as its own
+  // until they are back (advanceBig2Bots takes the move itself, and resumeBig2Seat hands it back).
+  state.botFor = [...new Set([...(state.botFor ?? []), userId])];
+  await saveState(tx, gameId, state);
+  return { acted: true, action: 'bot_stands_in', userId };
+}
+
+// Puts a bot in a seat: the player walked out of the game, or let their window run out. Marking it
+// is all there is to do — the bot takes the moves from advanceBig2Bots, as it does its own.
+export async function standInForBig2Seat(tx, gameId, userId) {
+  const game = await one(tx, `SELECT id, private_state FROM big2_games WHERE id = ? AND status = 'playing'`, [gameId]);
+  if (!game) return { stood_in: false };
+  const state = JSON.parse(game.private_state);
+  if (!state.hands[Number(userId)]) return { stood_in: false };
+  state.botFor = [...new Set([...(state.botFor ?? []), Number(userId)])];
+  await saveState(tx, gameId, state);
+  return { stood_in: true };
+}
+
+// The player is back: whatever was standing in for their seat stops, and the next move is theirs.
+// Their own view of the table calls this, so simply looking at the game again is enough — a player
+// whose app is closed never does, which is why the bot plays on for them (routes/big2.js).
+export async function resumeBig2Seat(tx, gameId, userId) {
+  const game = await one(tx, `SELECT id, private_state FROM big2_games WHERE id = ? AND status = 'playing'`, [gameId]);
+  if (!game) return { resumed: false };
+  const state = JSON.parse(game.private_state);
+  if (!(state.botFor ?? []).includes(Number(userId))) return { resumed: false };
+  state.botFor = state.botFor.filter((id) => id !== Number(userId));
+  // The window starts again where it is their move, so they are not taken over the same second.
+  if (Number(state.turnUserId) === Number(userId)) state.turnDeadlineMs = Date.now() + state.turnMs;
+  await saveState(tx, gameId, state);
+  return { resumed: true };
 }
 
 // The house's bots take their moves here. Every player's own view of the table calls this, as it
@@ -225,10 +264,11 @@ export async function advanceBig2Bots(tx, gameId, now = Date.now()) {
     if (!game) break; // the last card was played and the game settled
     const state = JSON.parse(game.private_state);
     const turn = Number(state.turnUserId);
-    if (!turn || !bots.includes(turn) || !state.hands[turn]?.length) break;
+    const stoodIn = (state.botFor ?? []).includes(turn);
+    if (!turn || !(bots.includes(turn) || stoodIn) || !state.hands[turn]?.length) break;
     const cards = chooseBig2Play(state.hands[turn], state.table?.cards ?? null, { mustInclude: mustOpenWith(state) });
-    if (cards) await playBig2Cards(tx, { gameId, userId: turn, cards, now });
-    else await passBig2(tx, { gameId, userId: turn, now });
+    if (cards) await playBig2Cards(tx, { gameId, userId: turn, cards, now, asBot: true });
+    else await passBig2(tx, { gameId, userId: turn, now, asBot: true });
     moves += 1;
   }
   return { moves };
