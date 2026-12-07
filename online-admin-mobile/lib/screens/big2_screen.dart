@@ -15,6 +15,9 @@ import '../widgets/common.dart';
 //   ပွဲဝင်ကြေး     entry money every player puts in, which the winner takes — either or both;
 //   ပတ်လှည့်ရှင်း  whether every player settles with every other, or only the winner collects.
 //
+// The house's cut is of the pot the winner collects and of nothing else, so a table played for a
+// rate a card alone earns it nothing (services/big2-settlement.js).
+//
 // The figures are the default a player is offered when they open a table of their own and the
 // ceiling they cannot pass; the house's own tables are set exactly, row by row. Admin only — the
 // server refuses every other role.
@@ -93,7 +96,8 @@ class _Big2ScreenState extends State<Big2Screen> {
             subtitle: const Text('ကစားသမားအားလုံး အချင်းချင်း ရှင်းမည် — ပိတ်ထားပါက နိုင်သူသာ ရှင်းယူမည်'),
           ),
           TextField(controller: feePercent, keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'အကောက် (%)', helperText: 'အနိုင်ငွေမှသာ ကောက်မည်', suffixText: '%')),
+            decoration: const InputDecoration(labelText: 'အကောက် (%)',
+              helperText: 'ပွဲဝင်ကြေး ပြေမှသာ ကောက်မည်', suffixText: '%')),
           TextField(controller: turnSeconds, keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'အလှည့် အချိန် (စက္ကန့်)', helperText: '၅ မှ ၁၈၀')),
         ])),

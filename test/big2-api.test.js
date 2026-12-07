@@ -173,7 +173,10 @@ test('a game is played out, and the players settle with each other less the hous
     turnDeadlineMs: Date.now() + 600000,
     openingPlay: true,
   };
-  await db.execute({ sql: 'UPDATE big2_games SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), ids.game] });
+  // Entry money of 200 each is written onto the game as well, so the one figure the house takes a
+  // cut of is in play: the winner's pot, and nothing of what is won off the cards.
+  await db.execute({ sql: 'UPDATE big2_games SET private_state = ?, base_stake = 200 WHERE id = ?',
+    args: [JSON.stringify(state), ids.game] });
 
   // The opening play has to include the ၃ ဒေါင့်.
   const refused = await request('POST', `/api/big2/games/${ids.game}/play`, tokens['big2-one'], { cards: [{ rank: '2', suit: 'spades' }] });
@@ -195,15 +198,17 @@ test('a game is played out, and the players settle with each other less the hous
   assert.equal(row(one).won, true);
   assert.equal(row(one).cardsLeft, 0);
   assert.equal(row(two).cardsLeft, 1);
-  // One card left at 100 a card: the loser pays 100, and the house takes 5% of the win.
-  assert.deepEqual([row(one).delta, row(two).delta], [100, -100]);
-  assert.deepEqual([row(one).fee, row(two).fee], [5, 0]);
+  // The pot is 200 and one card is left at 100 a card, so the winner takes 300 and the loser pays
+  // it. The house's 5% is of the 200 pot alone — 10, and not a point of the 100 off the cards.
+  assert.deepEqual([row(one).delta, row(two).delta], [300, -300]);
+  assert.deepEqual([row(one).pot, row(two).pot], [200, 0]);
+  assert.deepEqual([row(one).fee, row(two).fee], [10, 0]);
   assert.equal(settled.reduce((sum, seat) => sum + seat.delta, 0), 0);
 
   // The holds came back with the game's result in them, and the house has the fee.
-  assert.equal(await points('big2-one'), ids.beforeGame.one + 100 - 5);
-  assert.equal(await points('big2-two'), ids.beforeGame.two - 100);
-  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 5);
+  assert.equal(await points('big2-one'), ids.beforeGame.one + 300 - 10);
+  assert.equal(await points('big2-two'), ids.beforeGame.two - 300);
+  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 10);
   const result = await request('GET', `/api/big2/games/${ids.game}/result`, tokens['big2-one']);
   assert.equal(result.body.status, 'settled');
   assert.equal(Number(result.body.winner_user_id), one);

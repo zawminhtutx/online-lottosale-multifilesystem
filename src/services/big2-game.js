@@ -227,8 +227,10 @@ export async function settleBig2Game(tx, { gameId, winnerId }) {
   const settled = [];
   for (const result of results) {
     const reserved = Number(seats.find((row) => Number(row.user_id) === result.userId).reserved);
-    const fee = houseFee(result.delta, feePercent);
-    // Back comes what was held, plus or minus the game, less the house's cut of a win.
+    // The cut is a share of the pot the winner collected, and of nothing else: what the players win
+    // off each other's cards is between them (services/big2-settlement.js).
+    const fee = houseFee(result.pot, feePercent);
+    // Back comes what was held, plus or minus the game, less the house's cut of the pot.
     const back = reserved + result.delta - fee;
     if (back > 0) {
       await applyGamePoints(tx, result.userId, back, result.delta > 0 ? 'win' : 'refund',

@@ -14,6 +14,10 @@ import { confirmDialog, dateTime, field, h, input, money, mount, openModal, page
 //   ပတ်လှည့်ရှင်း  whether every player settles with every other — so a player left holding two cards
 //                 still collects from one holding ten — or only the winner collects.
 //
+// The house's cut is of the **pot** the winner collects and of nothing else: what the players win
+// off each other's cards is between them, so a table played for a rate a card alone earns the house
+// nothing (services/big2-settlement.js).
+//
 // The figures here are the default a player is offered when they open a table of their own and the
 // ceiling they cannot go above; the house's own tables are set exactly, row by row.
 
@@ -98,7 +102,7 @@ export default async function big2(main) {
     field('ပွဲဝင်ကြေး အများဆုံး', baseStakeMax),
     field('ငွေရှင်းစနစ်', settleAll,
       'ပတ်လှည့်ရှင်း — ကစားသမားအားလုံး အချင်းချင်း ကဒ်ကျန်ကွာဟမှုအလိုက် ရှင်းမည်။ နိုင်သူသာ — ရှုံးသူတိုင်း မိမိကဒ်အတွက် နိုင်သူကို ပေးမည်'),
-    field('အကောက် (%)', feePercent, 'ကစားသမား၏ အနိုင်ငွေမှသာ ကောက်မည် — အရှုံးမှ မကောက်ပါ'),
+    field('အကောက် (%)', feePercent, 'နိုင်သူ ရသော ပွဲဝင်ကြေး ပြေမှသာ ကောက်မည် — ကဒ်နှုန်းမှ ရသောငွေမှ မကောက်ပါ'),
     field('အလှည့် အချိန် (စက္ကန့်)', turnSeconds, 'ဤအချိန်အတွင်း မချပါက စားပွဲက အလိုအလျောက် ဖြတ်ပေးမည်'),
     h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
 

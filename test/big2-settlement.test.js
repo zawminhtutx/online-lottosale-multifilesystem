@@ -69,11 +69,26 @@ test('what is held out of a wallet is the worst the game can cost', () => {
   assert.ok(-worst.delta <= maximumLoss({ players: 4, perCard: 100, baseStake: 500, settleAll: true }));
 });
 
-test('the house takes its cut from winnings alone', () => {
+test('the house takes its cut of the pot alone', () => {
   assert.equal(houseFee(1000, 5), 50);
   assert.equal(houseFee(999, 5), 49); // rounded down, as every other fee here is
   assert.equal(houseFee(-1000, 5), 0);
   assert.equal(houseFee(0, 5), 0);
   assert.equal(houseFee(1000, 0), 0);
   assert.throws(() => houseFee(1000, 101), /Invalid fee percent/);
+
+  // Every row says how much of its result came out of the pot, and that is the only part the house
+  // touches: a table played for a rate a card and no entry money owes it nothing.
+  const seats = [{ userId: 1, cardsLeft: 0 }, { userId: 2, cardsLeft: 3 }, { userId: 3, cardsLeft: 5 }];
+  const cardsOnly = settleGame({ seats, perCard: 100 });
+  assert.deepEqual(cardsOnly.map((row) => row.pot), [0, 0, 0]);
+  assert.equal(houseFee(cardsOnly[0].pot, 5), 0);
+  assert.ok(cardsOnly[0].delta > 0); // won, and keeps the whole of it
+
+  // With entry money of 500 from each of three players, the winner's pot is 1,000 and the house
+  // takes 50 of it — not a point of the 800 won off the cards.
+  const withPot = settleGame({ seats, baseStake: 500, perCard: 100 });
+  assert.deepEqual(withPot.map((row) => row.pot), [1000, 0, 0]);
+  assert.equal(withPot[0].delta, 1000 + 300 + 500);
+  assert.equal(houseFee(withPot[0].pot, 5), 50);
 });

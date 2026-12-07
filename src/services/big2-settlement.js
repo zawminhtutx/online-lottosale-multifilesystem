@@ -34,8 +34,9 @@ export function handPenalty(cardsLeft, perCard) {
 //
 // The answer is one row per seat with `delta`, the points to add to that player's wallet: the
 // winner's is positive, and the deltas always sum to nought — this game moves money between the
-// players and creates none. The house fee is taken afterwards, from the winnings alone
-// (services/big2-game.js), so that it can be read and audited separately.
+// players and creates none. `pot` is the entry money the winner collected, which is the one figure
+// the house takes its cut of (services/big2-game.js), so that cut can be read and audited on its
+// own: what the players win off each other's cards is theirs.
 export function settleGame({ seats, perCard = 0, baseStake = 0, settleAll = false }) {
   if (!Array.isArray(seats) || seats.length < 2 || seats.length > 4) throw new RangeError('Big 2 seats two to four players');
   if (!Number.isSafeInteger(baseStake) || baseStake < 0) throw new RangeError('Invalid base stake');
@@ -48,8 +49,9 @@ export function settleGame({ seats, perCard = 0, baseStake = 0, settleAll = fals
 
   const delta = new Map(seats.map((seat) => [seat.userId, 0]));
   // The pot: everybody's entry money goes to whoever played their last card.
+  const pot = baseStake > 0 ? baseStake * (seats.length - 1) : 0;
   if (baseStake > 0) {
-    for (const seat of seats) delta.set(seat.userId, seat.userId === winner ? baseStake * (seats.length - 1) : -baseStake);
+    for (const seat of seats) delta.set(seat.userId, seat.userId === winner ? pot : -baseStake);
   }
   if (perCard > 0) {
     if (settleAll) {
@@ -78,6 +80,8 @@ export function settleGame({ seats, perCard = 0, baseStake = 0, settleAll = fals
     multiplier: penaltyMultiplier(cards.get(seat.userId)),
     penalty: penalty.get(seat.userId),
     delta: delta.get(seat.userId),
+    // What of that came out of the pot: the winner's alone, and the only part the house touches.
+    pot: seat.userId === winner ? pot : 0,
     won: seat.userId === winner,
   }));
 }
@@ -91,10 +95,12 @@ export function maximumLoss({ players, perCard = 0, baseStake = 0, settleAll = f
   return baseStake + worstHand * (settleAll ? players - 1 : 1);
 }
 
-// The house's cut, taken from what a player won and never from what they put in or lost.
-export function houseFee(delta, feePercent) {
-  if (!Number.isSafeInteger(delta)) throw new RangeError('Invalid settlement amount');
+// The house's cut: a share of the **pot** the winner collects, and of nothing else. What the
+// players win off each other's cards is between them, and a table played for a rate a card with no
+// entry money at all costs the house nothing and earns it nothing.
+export function houseFee(pot, feePercent) {
+  if (!Number.isSafeInteger(pot)) throw new RangeError('Invalid settlement amount');
   if (!Number.isInteger(feePercent) || feePercent < 0 || feePercent > 100) throw new RangeError('Invalid fee percent');
-  if (delta <= 0) return 0;
-  return Number((BigInt(delta) * BigInt(feePercent)) / 100n);
+  if (pot <= 0) return 0;
+  return Number((BigInt(pot) * BigInt(feePercent)) / 100n);
 }

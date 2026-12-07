@@ -80,9 +80,12 @@ Then, with the winner's hand empty:
   left holding two cards collects from one holding ten even though neither won.
 
 Entry money always goes to the winner. The settlement sums to nought before the fee: this game moves
-points between the players and creates none. **The house takes its cut of winnings alone**
-(`fee_percent`), never of what a player put in or lost, and only when there is a ledger to record it
-in.
+points between the players and creates none.
+
+**The house takes its cut of the pot alone** (`fee_percent`, 5% by default): a share of the entry
+money the winner collects, and of nothing else. What the players win off each other's cards is
+between them, so a table played for a rate a card with no entry money costs the house nothing and
+earns it nothing. The cut is taken only where there is a ledger to record it in.
 
 **In the money report.** Big 2 moves the same game point wallet as ရှမ်းကိုးမီး and writes the same
 kinds of row — `bet` for the hold, `win` or `refund` for what comes back — so a player's Big 2 play
@@ -119,7 +122,7 @@ Dashboard → **Game Room → ဘစ်ဂျူး (Big 2)** (`GET`/`PUT /api/b
 | ကဒ်တစ်ချပ် (`per_card`) | The rate a player's own table is offered, and `per_card_max` the most they may set. |
 | ပွဲဝင်ကြေး (`base_stake`) | The entry money a table is offered, and `base_stake_max` its ceiling. |
 | ငွေရှင်းစနစ် (`settle_all`) | ပတ်လှည့်ရှင်း or နိုင်သူသာ, as the default a table is opened with. |
-| အကောက် (`fee_percent`) | The house's cut of a player's winnings. |
+| အကောက် (`fee_percent`) | The house's cut of the pot the winner collects. 5% by default. |
 | အလှည့် အချိန် (`turn_seconds`) | How long a player has to play or pass. |
 
 ## The API
