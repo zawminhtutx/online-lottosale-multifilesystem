@@ -9,7 +9,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 /// A game point card's QR holds the card's code and nothing else, so whatever is read here goes
 /// straight into the field that redeems it.
 class QrScanScreen extends StatefulWidget {
-  const QrScanScreen({super.key, this.title = 'QR scan ဖတ်မည်', this.hint = 'ကဒ်ပေါ်ပါ QR ကို ကင်မရာအလယ်တွင် ထားပါ'});
+  const QrScanScreen({super.key, this.title = 'QR scan ဖတ်မည်', this.hint = 'ကဒ်ပေါ်ပါ QR ကို ဘောင်အတွင်း ထားပါ'});
   final String title;
   final String hint;
 
@@ -85,45 +85,108 @@ class _QrScanScreenState extends State<QrScanScreen> {
         ),
       ],
     ),
-    body: Stack(children: [
-      Positioned.fill(child: MobileScanner(
-        controller: controller,
-        onDetect: (capture) {
-          for (final barcode in capture.barcodes) {
-            final value = barcode.rawValue ?? barcode.displayValue;
-            if (value != null && value.trim().isNotEmpty) {
-              _found(value);
-              return;
+    body: LayoutBuilder(builder: (context, box) {
+      final window = frameRect(box.biggest);
+      return Stack(children: [
+        Positioned.fill(child: MobileScanner(
+          controller: controller,
+          // The reader looks inside the frame only: a card held in the window is read, and a QR
+          // somewhere else in the picture — a poster behind the table, say — is left alone.
+          scanWindow: window,
+          onDetect: (capture) {
+            for (final barcode in capture.barcodes) {
+              final value = barcode.rawValue ?? barcode.displayValue;
+              if (value != null && value.trim().isNotEmpty) {
+                _found(value);
+                return;
+              }
             }
-          }
-        },
-        // A phone without a camera, or one where the permission was refused, can still read a
-        // picture, so the screen stays usable instead of showing only an error.
-        errorBuilder: (context, error) => Center(child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.no_photography_outlined, size: 48, color: Colors.white70),
-            const SizedBox(height: 12),
-            Text('ကင်မရာ အသုံးပြုလို့ မရပါ — ${error.errorCode.name}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-            const SizedBox(height: 8),
-            const Text('ကင်မရာ ခွင့်ပြုချက် ပေးပါ (သို့) အောက်မှ "ပုံမှ ဖတ်မည်" ကို နှိပ်ပါ',
-              textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
-          ]),
+          },
+          // A phone without a camera, or one where the permission was refused, can still read a
+          // picture, so the screen stays usable instead of showing only an error.
+          errorBuilder: (context, error) => Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.no_photography_outlined, size: 48, color: Colors.white70),
+              const SizedBox(height: 12),
+              Text('ကင်မရာ အသုံးပြုလို့ မရပါ — ${error.errorCode.name}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+              const SizedBox(height: 8),
+              const Text('ကင်မရာ ခွင့်ပြုချက် ပေးပါ (သို့) အောက်မှ "ပုံမှ ဖတ်မည်" ကို နှိပ်ပါ',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+            ]),
+          )),
         )),
-      )),
-      Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(child: Container(
-        color: Colors.black54,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(widget.hint, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: reading ? null : _fromPicture,
-            icon: const Icon(Icons.image_outlined),
-            label: Text(reading ? 'ဖတ်နေသည်...' : 'ပုံမှ ဖတ်မည်'),
-          ),
-        ]),
-      ))),
-    ]),
+        // Drawn over the picture, and never in the way of it: the frame catches no taps.
+        Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: ScanFramePainter(window)))),
+        Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(child: Container(
+          color: Colors.black54,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(widget.hint, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: reading ? null : _fromPicture,
+              icon: const Icon(Icons.image_outlined),
+              label: Text(reading ? 'ဖတ်နေသည်...' : 'ပုံမှ ဖတ်မည်'),
+            ),
+          ]),
+        ))),
+      ]);
+    }),
   );
+}
+
+/// Where the frame goes: a square in the middle of the picture, clear of the hint and the "ပုံမှ
+/// ဖတ်မည်" button along the bottom. Big enough that a card held at arm's length fills it, and never
+/// wider than the screen on a small phone or taller than the room left for it.
+Rect frameRect(Size size, {double bottomBar = 116}) {
+  final room = Size(size.width, (size.height - bottomBar).clamp(0.0, size.height));
+  final side = (room.shortestSide * 0.74).clamp(0.0, room.shortestSide);
+  return Rect.fromLTWH((size.width - side) / 2, (room.height - side) / 2, side, side);
+}
+
+/// The frame itself: the picture outside it dimmed, so the eye goes where the reader is looking, and
+/// a bracket at each corner rather than a closed box, which would read as a border on the screen.
+class ScanFramePainter extends CustomPainter {
+  const ScanFramePainter(this.window);
+  final Rect window;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (window.isEmpty) return;
+    final hole = RRect.fromRectAndRadius(window, const Radius.circular(18));
+    canvas.save();
+    canvas.clipPath(Path()
+      ..addRect(Offset.zero & size)
+      ..addRRect(hole)
+      ..fillType = PathFillType.evenOdd);
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0x8A000000));
+    canvas.restore();
+    canvas.drawRRect(hole, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = Colors.white24);
+    final bracket = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = Colors.white;
+    final arm = window.width * 0.17;
+    for (final corner in [
+      (window.left, window.top, 1.0, 1.0),
+      (window.right, window.top, -1.0, 1.0),
+      (window.left, window.bottom, 1.0, -1.0),
+      (window.right, window.bottom, -1.0, -1.0),
+    ]) {
+      final (x, y, dx, dy) = corner;
+      canvas.drawPath(Path()
+        ..moveTo(x, y + dy * arm)
+        ..lineTo(x, y)
+        ..lineTo(x + dx * arm, y), bracket);
+    }
+  }
+
+  @override
+  bool shouldRepaint(ScanFramePainter old) => old.window != window;
 }

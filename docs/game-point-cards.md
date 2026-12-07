@@ -7,6 +7,10 @@ The buyer loads the points in the user app: **QR ဖတ်မည်** reads the 
 out of a picture already on the phone (a screenshot of the card, or a photo the seller sent in a
 chat), and the code can still be typed off the card by hand.
 
+The camera view is framed: a square window with the picture around it dimmed and a bracket at each
+corner. The reader looks **inside the frame only**, so a card held in the window is read and a QR
+elsewhere in the shot — a poster behind the table, another card on it — is left alone.
+
 The QR also goes out as an image: the dashboard shares or saves the PNG, and the admin app hands it
 to the phone's share sheet (Viber, Messenger, mail). The admin app reads a QR too — scanning a card
 a customer brings looks it up, so its state (unsold, used, cancelled) can be checked without typing
