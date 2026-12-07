@@ -11,6 +11,17 @@ import 'shan_table.dart';
 import 'shan_catch_animation.dart';
 import 'qr_scan_screen.dart';
 
+/// A room's time left, as the table and the room list both show it: h:mm:ss while there is an hour
+/// to go, mm:ss after that.
+String shanClock(int ms) {
+  final total = ms ~/ 1000;
+  final hours = total ~/ 3600;
+  final minutes = (total % 3600) ~/ 60;
+  final seconds = total % 60;
+  String two(int value) => value.toString().padLeft(2, '0');
+  return hours > 0 ? '$hours:${two(minutes)}:${two(seconds)}' : '${two(minutes)}:${two(seconds)}';
+}
+
 class ShanRoomDetailScreen extends StatefulWidget {
   const ShanRoomDetailScreen({super.key, required this.roomId, this.onlinePublic = false});
   final int roomId;
@@ -123,14 +134,6 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     Navigator.of(context).maybePop();
   }
 
-  String _clock(int ms) {
-    final total = ms ~/ 1000;
-    final hours = total ~/ 3600;
-    final minutes = (total % 3600) ~/ 60;
-    final seconds = total % 60;
-    String two(int value) => value.toString().padLeft(2, '0');
-    return hours > 0 ? '$hours:${two(minutes)}:${two(seconds)}' : '${two(minutes)}:${two(seconds)}';
-  }
 
   // Points back to money, at 100 Ks a point less the fee the admin set. The fee is on the screen
   // before the player confirms, and again in what comes back.
@@ -597,6 +600,65 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     return button;
   }
 
+  // Asking somebody to the table, from the table. The room is the owner's, so only they may invite
+  // (src/routes/shan-rooms.js refuses anyone else), and a public room needs no invitation at all —
+  // the button is theirs alone and is not shown otherwise. The list is whoever is online and not
+  // already sitting here.
+  bool _canInvite(Map room) =>
+      room['kind'] != 'public' && room['owner_id'] == context.read<Session>().user?['id'];
+
+  Future<void> _invite(Map room) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    List<dynamic> online;
+    try {
+      online = await Api.instance.get('/shan/online') as List;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    final seated = ((room['members'] as List?) ?? const []).map((member) => member['id']).toSet();
+    final guests = online.where((player) => !seated.contains(player['id'])).toList();
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: guests.isEmpty
+            ? const Padding(padding: EdgeInsets.all(24),
+                child: Text('ဖိတ်ကြားနိုင်သော online ကစားသမား မရှိသေးပါ'))
+            : ListView(shrinkWrap: true, children: [
+                const ListTile(dense: true,
+                  title: Text('ဖိတ်ကြားမည့် ကစားသမား', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('ဖိတ်ထားသူ၏ Room စာရင်းတွင် ဤကစားခန်း ပေါ်လာမည်')),
+                ...guests.map((player) => ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.person)),
+                  title: Text('${player['name_mm'] ?? player['name'] ?? player['username']}'),
+                  subtitle: Text('@${player['username']}'),
+                  trailing: TextButton(
+                    child: const Text('ဖိတ်မည်'),
+                    onPressed: () { Navigator.pop(ctx); _sendInvite(player as Map); },
+                  ),
+                )),
+              ]),
+      ),
+    );
+  }
+
+  Future<void> _sendInvite(Map player) async {
+    final who = '${player['name_mm'] ?? player['name'] ?? player['username']}';
+    setState(() => _busy = true);
+    try {
+      await Api.instance.post('/shan/rooms/${widget.roomId}/invites', {'user_id': player['id']});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$who ကို ဖိတ်ပြီးပါပြီ')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xff101f24),
@@ -656,7 +718,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.timer_outlined, size: 13, color: ending ? const Color(0xffffb4a9) : const Color(0xffffdc91)),
                   const SizedBox(width: 4),
-                  Text(left <= 0 ? 'ချိန်ပြည့်' : _clock(left),
+                  Text(left <= 0 ? 'ချိန်ပြည့်' : shanClock(left),
                     style: TextStyle(color: ending ? const Color(0xffffb4a9) : const Color(0xffffdc91), fontSize: 12, fontWeight: FontWeight.bold)),
                 ]),
               ));
@@ -666,6 +728,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
             if (result != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(result['outcome'] == 'win' ? 'နိုင်သည်  +${result['payout']} (အကောက် ${result['fee']})' : 'ရှုံးသည်  -${(result['stake'] as int) * (result['multiplier'] as int)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
             const Spacer(),
             IconButton(onPressed: () => setState(() { _soundEnabled = !_soundEnabled; }), icon: Icon(_soundEnabled ? Icons.volume_up : Icons.volume_off, color: Colors.white), tooltip: _soundEnabled ? 'အသံပိတ်မည်' : 'အသံဖွင့်မည်'),
+            if (_canInvite(room)) IconButton(onPressed: _busy ? null : () => _invite(room), icon: const Icon(Icons.person_add_alt, color: Colors.white), tooltip: 'ကစားသမား ဖိတ်မည်'),
             IconButton(onPressed: _activeCatch == null ? () => _showRules(game) : null, icon: const Icon(Icons.info_outline, color: Colors.white), tooltip: 'ကစားပွဲ စည်းကမ်းများ'),
             IconButton(onPressed: () => setState(() { _revision++; _room = _load(); _game = _loadGame(); }), icon: const Icon(Icons.refresh, color: Colors.white), tooltip: 'ပြန်စစ်မည်'),
             Builder(builder: (ctx) => IconButton(onPressed: () => Scaffold.of(ctx).openEndDrawer(), icon: const Icon(Icons.menu, color: Colors.white), tooltip: 'အသေးစိတ်')),
@@ -782,6 +845,12 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
             const Divider(height: 1),
           ]);
         }),
+        if (_canInvite(room)) ListTile(
+          leading: const Icon(Icons.person_add_alt),
+          title: const Text('ကစားသမား ဖိတ်မည်'),
+          subtitle: const Text('Online ရှိသူများထဲမှ ဖိတ်ပါ — ဤကစားခန်းသည် သင် ဖွင့်ထားသဖြင့် သင်သာ ဖိတ်နိုင်သည်'),
+          onTap: _busy ? null : () { Navigator.pop(context); _invite(room); },
+        ),
         ExpansionTile(title: Text('Room ကစားသူများ (${members.length})'), children: [
           ...members.map((member) => ListTile(
             dense: true,

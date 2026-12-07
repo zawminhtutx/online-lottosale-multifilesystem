@@ -88,11 +88,18 @@ says so and cannot close it.
 is an invitation — which **only the player whose room it is** may send (`POST /api/shan/rooms/:id/invites`).
 A guest at somebody else's table cannot invite anyone, and a player with no room of their own has no
 one to invite; when an owner leaves, the room becomes the next player's and the invitations with it.
+The owner invites from the room list or from the table itself (the **ကစားသမား ဖိတ်မည်** button, which
+nobody else is shown), choosing from whoever is online and not already seated. The player who was
+asked sees that room in their own Room list, named, with who asked them and the two answers on it.
+
+Its clock runs from the moment it opens: the room list and the table both count down to when the
+hours run out, red in the last five minutes (`time_left_ms` on `GET /api/shan/rooms` and on the room
+itself). A free room — hour price 0 — carries `null` and says *အချိန် ကန့်သတ်မရှိ* instead.
 
 **A room the admin opens is public**: anybody walks in, with no invitation and no rent
-(Admin dashboard → **ဂိမ်းခန်း** → *အများသုံး ကစားခန်းများ*, or the admin app's
-**Game Room** screen, which carries the same card; `GET /api/shan/lobby` is what the players are
-offered). A public room carries a type:
+(Admin dashboard → **Game Room** → *ကစားခန်းများ*, a page of its own holding the
+list, a **ခန်းအသစ်** button above it and **ပြင်** / **ဖျက်** on each row; the admin app's **Game
+Room** screen carries the same, and `GET /api/shan/lobby` is what the players are offered). A public room carries a type:
 
 | Type | What the banker puts up |
 | --- | --- |

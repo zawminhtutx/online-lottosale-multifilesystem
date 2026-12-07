@@ -6,7 +6,9 @@ import { busy, field, formValues, h, input, mount } from './ui.js';
 // role: the account role this dashboard is for, or a list of them (the admin dashboard also
 // serves masters). title: a string, or title(user) for a per-role name once signed in.
 // routes: [[RegExp, page(main, ctx)]]
-// nav: [{ href, icon, label, active(path, query), visible?(user) }]
+// nav: [{ href, icon, label, active(path, query), visible?(user), children?: [item] }]
+//   children are pages that belong under one heading (Game Room → its rooms): the group opens
+//   while it, or one of its own pages, is the page being read, and is a plain link otherwise.
 export function startApp({ role, title, routes, nav }) {
   const app = document.getElementById('app');
   const roles = [role].flat();
@@ -35,15 +37,30 @@ export function startApp({ role, title, routes, nav }) {
       h('div', { class: 'shell' },
         h('aside', { class: 'sidebar' },
           brand(user),
-          h('nav', { class: 'nav' },
-            nav.filter((item) => !item.visible || item.visible(user)).map((item) =>
-              h('a', { href: item.href, class: item.active(path, query) ? 'active' : null },
-                h('span', { class: 'nav-icon' }, item.icon), t(item.label)))),
+          h('nav', { class: 'nav' }, navItems(user, path, query)),
           h('div', { class: 'sidebar-foot' },
             h('div', { class: 'who muted' }, t('Signed in as {name}', { name: user.username })),
             h('button', { class: 'btn btn-sm', onclick: logout }, t('Sign out')))),
         main));
     return main;
+  }
+
+  const navLink = (item, path, query, cls) =>
+    h('a', {
+      href: item.href,
+      class: [cls, item.active(path, query) ? 'active' : null].filter(Boolean).join(' ') || null,
+    }, item.icon && h('span', { class: 'nav-icon' }, item.icon), t(item.label));
+
+  function navItems(user, path, query) {
+    const shown = (items) => (items ?? []).filter((item) => !item.visible || item.visible(user));
+    return shown(nav).map((item) => {
+      const children = shown(item.children);
+      if (!children.length) return navLink(item, path, query);
+      const open = item.active(path, query) || children.some((kid) => kid.active(path, query));
+      return h('div', { class: 'nav-group' },
+        navLink(item, path, query),
+        open && h('div', { class: 'nav-sub' }, children.map((kid) => navLink(kid, path, query, 'nav-child'))));
+    });
   }
 
   function loginPage() {

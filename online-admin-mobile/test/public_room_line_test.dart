@@ -3,7 +3,7 @@
 // its five hands the turn is, and what it has left to pay winners with. Those three come straight
 // off the active turn (src/services/shan-public-rooms.js), and libsql hands booleans back as 0/1.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:online_lotto_admin/screens/game_room_screen.dart';
+import 'package:online_lotto_admin/screens/game_rooms_screen.dart';
 
 void main() {
   test('a room with nobody in the chair says so', () {
@@ -24,5 +24,12 @@ void main() {
     expect(bankerLine({'banker_is_bot': false, 'hands_played': 1, 'remaining_bankroll': 0}), contains('လူဒိုင်'));
     // A banker down to nothing is still shown — that is the figure the rotation turns on.
     expect(bankerLine({'banker_is_bot': true, 'hands_played': 2, 'remaining_bankroll': 0}), contains('0 point'));
+  });
+
+  test('a room says which kind of game it is', () {
+    expect(roomTypeLabel('normal'), 'ရိုးရိုး');
+    expect(roomTypeLabel('vip'), 'VIP');
+    // Anything else is a room whose kind the server has not named: never read as the fixed-figure one.
+    expect(roomTypeLabel(null), 'VIP');
   });
 }

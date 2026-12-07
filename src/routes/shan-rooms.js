@@ -55,10 +55,19 @@ router.post('/rooms', async (req, res) => {
 });
 
 router.get('/rooms', async (req, res) => {
-  res.json(await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at, r.kind, r.room_type, r.banker_bankroll,
+  const rooms = await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at, r.expires_at, r.kind, r.room_type, r.banker_bankroll,
     (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
     (SELECT COUNT(*) FROM shan_room_members WHERE room_id = r.id) AS member_count FROM shan_rooms r
-    JOIN shan_room_members m ON m.room_id = r.id WHERE m.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`, [req.user.id]));
+    JOIN shan_room_members m ON m.room_id = r.id WHERE m.user_id = ? AND r.status = 'open' ORDER BY r.id DESC`, [req.user.id]);
+  // The list shows each room's clock, like the table does: the hours were paid for up front and the
+  // room closes itself when they run out, so a player can see which of their rooms is nearly up
+  // without opening it. A free room (hour price 0) has no clock and carries null.
+  const now = Date.now();
+  for (const room of rooms) {
+    room.server_now_ms = now;
+    room.time_left_ms = roomTimeLeftMs(room.expires_at, now);
+  }
+  res.json(rooms);
 });
 
 router.get('/rooms/:roomId', async (req, res) => {

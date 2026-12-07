@@ -170,7 +170,7 @@ async function request(method, path, token, body) {
 }
 
 test('room membership requires acceptance by the invited account', async () => {
-  const room = await request('POST', '/api/shan/rooms', first, {});
+  const room = await request('POST', '/api/shan/rooms', first, { name: 'Test room' });
   assert.equal(room.status, 201);
   const user = await db.execute("SELECT id FROM users WHERE username = 'second'");
   const invite = await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { user_id: Number(user.rows[0].id) });
@@ -189,6 +189,12 @@ test('room membership requires acceptance by the invited account', async () => {
   assert.equal(guestInvite.status, 400);
   assert.match(guestInvite.body.error, /ဖွင့်ထားသူ/);
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, first, { user_id: third })).status, 201);
+  // The player who was asked sees the room itself, named, with who asked them: that row in their
+  // Room list is the whole of the invitation, so both have to be on it.
+  const asked = (await request('GET', '/api/shan/invites', outsider)).body
+    .find((row) => row.room_id === room.body.id);
+  assert.equal(asked.room_name, 'Test room');
+  assert.equal(asked.inviter_username, 'first');
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/leave`, first, {})).status, 200);
   // The room is the second player's now, so the invitations are theirs to send.
   assert.equal((await request('POST', `/api/shan/rooms/${room.body.id}/invites`, second, { user_id: third })).status, 400); // one is already pending
@@ -927,6 +933,8 @@ test('a rented room is paid for by the hour and closes itself when the time is u
   assert.equal(free.status, 201);
   assert.equal(free.body.expires_at, null);
   assert.equal((await request('GET', `/api/shan/rooms/${free.body.id}`, first)).body.time_left_ms, null);
+  assert.equal((await request('GET', '/api/shan/rooms', first)).body
+    .find((row) => row.id === free.body.id).time_left_ms, null);
   await request('POST', `/api/shan/rooms/${free.body.id}/leave`, first, {});
 
   await priceSetting(1000);
@@ -948,6 +956,13 @@ test('a rented room is paid for by the hour and closes itself when the time is u
   const view = await request('GET', `/api/shan/rooms/${rented.body.id}`, first);
   assert.ok(view.body.time_left_ms > 0 && view.body.time_left_ms <= 2 * 60 * 60 * 1000);
   assert.ok(view.body.server_now_ms > 0);
+
+  // The room list carries the same clock, so a player sees which of their rooms is nearly up
+  // without opening it; a free room has none and says so with null.
+  const listed = (await request('GET', '/api/shan/rooms', first)).body.find((row) => row.id === rented.body.id);
+  assert.ok(listed.time_left_ms > 0 && listed.time_left_ms <= 2 * 60 * 60 * 1000);
+  assert.ok(listed.server_now_ms > 0);
+  assert.ok(listed.expires_at);
 
   // Time runs out while a hand is in play: the room stays open until that hand is settled.
   const room = rented.body.id;

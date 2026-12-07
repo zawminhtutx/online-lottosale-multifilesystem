@@ -286,6 +286,22 @@ test('the admin opens public rooms players walk into, and shuts them again', asy
   // That figure is the banker's for whoever sits down, so a player cannot name their own here.
   assert.equal((await request('POST', `/api/shan/rooms/${normal.body.id}/banker`, first, { bankroll: 9000, accept_rules: true })).status, 400);
 
+  // Editing a room, as the dashboard's ကစားခန်းများ page does it: a name, a type, a figure. Nobody is at
+  // the VIP room, so all three go through; a blank name clears it.
+  const edited = await request('PATCH', `/api/shan/public-rooms/${vip.body.id}`, admin,
+    { name: 'VIP ၁', room_type: 'normal', banker_bankroll: 8000 });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.name, 'VIP ၁');
+  assert.equal(edited.body.room_type, 'normal');
+  assert.equal(edited.body.banker_bankroll, 8000);
+  const backToVip = await request('PATCH', `/api/shan/public-rooms/${vip.body.id}`, admin, { room_type: 'vip' });
+  assert.equal(backToVip.body.banker_bankroll, null, 'a VIP room keeps no figure fixed by the house');
+  assert.equal((await request('PATCH', `/api/shan/public-rooms/${vip.body.id}`, admin, { name: '' })).body.name, null);
+  // Editing is the admin's alone, and a room mid-game keeps the figures the players sat down on.
+  assert.equal((await request('PATCH', `/api/shan/public-rooms/${vip.body.id}`, first, { room_type: 'normal', banker_bankroll: 5000 })).status, 403);
+  assert.equal((await request('PATCH', `/api/shan/public-rooms/${normal.body.id}`, admin, { banker_bankroll: 7000 })).status, 400);
+  assert.equal((await request('GET', '/api/shan/public-rooms', admin)).body.find((room) => room.id === normal.body.id).banker_bankroll, 5000);
+
   // Shutting it is the admin's alone, and it leaves the lobby with the player shown out.
   assert.equal((await request('POST', `/api/shan/public-rooms/${normal.body.id}/close`, first, {})).status, 403);
   assert.equal((await request('POST', `/api/shan/public-rooms/${normal.body.id}/close`, admin, {})).status, 200);

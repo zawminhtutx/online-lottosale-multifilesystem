@@ -18,6 +18,12 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   bool loading = true;
   String? error;
   Timer? _timer;
+  // Each of the player's own rooms counts down: the hours were paid for up front and the room shuts
+  // itself when they run out. Held as "when it ends" by the phone's clock, worked out from the
+  // server's time left, so a phone set to the wrong time still counts down the right number of
+  // seconds. A free room (hour price 0) has no clock and is not in here. [_tick] redraws it.
+  final Map<int, int> _roomEndsAtMs = {};
+  Timer? _tick;
   bool _acting = false;
   bool onlinePublic = false;
   // What opening a room costs: points an hour and the hours on offer (empty while rooms are free).
@@ -35,11 +41,15 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         _reload();
       }
     });
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _roomEndsAtMs.isNotEmpty) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _tick?.cancel();
     super.dispose();
   }
 
@@ -65,6 +75,13 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         Api.instance.get('/shan/lobby').catchError((_) => <dynamic>[]),
       ]);
       if (!mounted || revision != _revision) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      _roomEndsAtMs
+        ..clear()
+        ..addEntries((result[0] as List).map((room) {
+          final left = (room['time_left_ms'] as num?)?.toInt();
+          return left == null ? null : MapEntry(room['id'] as int, now + left);
+        }).whereType<MapEntry<int, int>>());
       setState(() {
         rooms = result[0] as List;
         invites = result[1] as List;
@@ -282,57 +299,57 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                 }),
                 const Divider(),
               ],
-              const ListTile(title: Text('ဖိတ်ကြားချက်များ')),
-              if (invites.isEmpty)
-                const ListTile(title: Text('ဖိတ်ကြားချက် မရှိသေးပါ')),
+              const ListTile(title: Text('ကျွန်ုပ်၏ Room များ')),
+              // A room somebody has asked this player into stands in the same list as their own:
+              // the point of an invitation is a room to walk into, so it is shown as one, with the
+              // two answers on it. There is nothing to say when nobody has invited them.
               ...invites.map(
                 (i) => ListTile(
-                  title: Text(
-                    '${i['inviter_username']} က ${i['room_name'] ?? 'Room #${i['room_id']}'} သို့ ဖိတ်သည်',
-                  ),
-                  subtitle: Row(
-                    children: [
-                      TextButton(
-                        onPressed: () => _action(
-                          () => Api.instance.post(
-                            '/shan/invites/${i['id']}/respond',
-                            {'accept': true},
-                          ),
-                        ),
-                        child: const Text('လက်ခံမည်'),
+                  leading: const CircleAvatar(child: Icon(Icons.mail_outline)),
+                  title: Text('${i['room_name'] ?? 'Room #${i['room_id']}'}'),
+                  subtitle: Text('${i['inviter_username']} က ဖိတ်ထားသည်'),
+                  trailing: Wrap(spacing: 4, children: [
+                    TextButton(
+                      onPressed: () => _action(
+                        () => Api.instance.post('/shan/invites/${i['id']}/respond', {'accept': true}),
                       ),
-                      TextButton(
-                        onPressed: () => _action(
-                          () => Api.instance.post(
-                            '/shan/invites/${i['id']}/respond',
-                            {'accept': false},
-                          ),
-                        ),
-                        child: const Text('ငြင်းမည်'),
+                      child: const Text('ဝင်မည်'),
+                    ),
+                    TextButton(
+                      onPressed: () => _action(
+                        () => Api.instance.post('/shan/invites/${i['id']}/respond', {'accept': false}),
                       ),
-                    ],
-                  ),
+                      child: const Text('ငြင်းမည်'),
+                    ),
+                  ]),
                 ),
               ),
-              const Divider(),
-              const ListTile(title: Text('ကျွန်ုပ်၏ Room များ')),
-              if (rooms.isEmpty) const ListTile(title: Text('Room မရှိသေးပါ')),
-              ...rooms.map(
-                (r) => ListTile(
+              if (rooms.isEmpty && invites.isEmpty) const ListTile(title: Text('Room မရှိသေးပါ')),
+              ...rooms.map((r) {
+                // The room is somebody's: only they invite into it (src/routes/shan-rooms.js), and
+                // the row says which of the two this is rather than hiding a missing button.
+                final mine = r['owner_id'] == context.read<Session>().user?['id'];
+                final endsAt = _roomEndsAtMs[r['id'] as int];
+                final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
+                final ending = left != null && left <= 5 * 60 * 1000;
+                return ListTile(
                   title: Text('${r['name'] ?? 'Room #${r['id']}'}'),
+                  subtitle: Text(
+                    '${left == null ? 'အချိန် ကန့်သတ်မရှိ' : left <= 0 ? 'ချိန်ပြည့် — ကစားနေသောလက် ပြီးလျှင် ပိတ်မည်' : 'ကျန်ချိန် ${shanClock(left)}'}'
+                    ' · ${mine ? 'သင် ဖွင့်ထားသည် — ဖိတ်ကြားနိုင်သည်' : 'ဖိတ်ကြားခံရ၍ ဝင်ထားသည်'}',
+                    style: TextStyle(color: ending ? Theme.of(context).colorScheme.error : null),
+                  ),
                   onTap: () async {
                     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: r['id'] as int, onlinePublic: onlinePublic)));
                     if (mounted) _reload();
                   },
                   trailing: Wrap(spacing: 4, children: [
-                    // The room is somebody's: only they invite into it (src/routes/shan-rooms.js).
-                    if (r['owner_id'] == context.read<Session>().user?['id'])
-                      TextButton(onPressed: () => _invite(r), child: const Text('ဖိတ်မည်')),
-                    if (r['owner_id'] == context.read<Session>().user?['id'] && r['member_count'] == 1)
+                    if (mine) TextButton(onPressed: () => _invite(r), child: const Text('ဖိတ်မည်')),
+                    if (mine && r['member_count'] == 1)
                       IconButton(onPressed: () => _closeRoom(r as Map), icon: const Icon(Icons.delete_outline), tooltip: 'Room ဖျက်မည်'),
                   ]),
-                ),
-              ),
+                );
+              }),
             ],
           ),
   );

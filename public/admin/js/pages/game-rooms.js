@@ -1,0 +1,130 @@
+import { api } from '/common/js/api.js';
+import { h, mount, pageHeader, table, toast, money, dateTime, field, input, select, openModal, confirmDialog }
+  from '/common/js/ui.js';
+
+// The house's own rooms. Anybody walks into one, with no invitation and no rent: that is what makes
+// them the house's rather than a player's, whose room is private and invitation-only and is never
+// arranged from here (docs/shan-rules.md, "Two kinds of room").
+//
+//   ရိုးရိုး  the admin's bankroll figure, exactly, for every banker who takes the chair — the house
+//          bot included, so one room means one size of game and one minimum bet (a tenth of it).
+//   VIP    whoever sits down names their own, as at a player's table.
+//
+// The list comes first because that is the question being asked most of the time — which tables are
+// open, and who is at them. Opening a room is one button above it.
+
+const typeLabel = (type) => (type === 'normal' ? 'ရိုးရိုး' : 'VIP');
+const DEFAULT_BANKROLL = 5000;
+
+// What the room's own turn says, if it has one: bot or player, how far through its five hands, and
+// what it has left to pay winners with. The rotation turns on that last figure reaching nought.
+export function bankerLine(room) {
+  if (room.banker_is_bot === null || room.banker_is_bot === undefined) return 'ဒိုင် မရှိသေး';
+  const who = room.banker_is_bot ? 'Bot ဒိုင်' : 'လူဒိုင်';
+  return `${who} · လက် ${room.hands_played ?? 0}/၅ · မတည်ကျန် ${money(room.remaining_bankroll ?? 0)}`;
+}
+
+// The one form behind both buttons: opening a room and changing one ask for the same three things.
+// A VIP room has no figure to ask for, so the field goes away with the type.
+function roomForm(room) {
+  const bankroll = input('banker_bankroll', { type: 'number', min: 50, max: 1000000000,
+    value: String(room?.banker_bankroll ?? DEFAULT_BANKROLL) });
+  const bankrollField = field('ဒိုင်တည်ငွေ (point)', bankroll,
+    'ဒိုင်လုပ်သူတိုင်း — bot အပါအဝင် — ဤတည်ငွေအတိအကျ ထည့်ရမည်။ အနည်းဆုံးလောင်းကြေးသည် ဤတည်ငွေ၏ ၁၀% ဖြစ်သည်။');
+  const type = select('room_type', [['normal', 'ရိုးရိုး — ဒိုင်တည်ငွေ သတ်မှတ်'], ['vip', 'VIP — ဒိုင်လုပ်သူ စိတ်ကြိုက်']],
+    room?.room_type ?? 'normal');
+  const paint = () => {
+    bankrollField.hidden = type.value !== 'normal';
+    bankroll.required = type.value === 'normal';
+  };
+  type.addEventListener('change', paint);
+  paint();
+  const body = h('div', {},
+    field('ခန်းအမည်', input('name', { type: 'text', maxlength: 60, placeholder: 'ဥပမာ: ရိုးရိုး ၁', value: room?.name ?? '' })),
+    field('အမျိုးအစား', type),
+    bankrollField);
+  // The server takes no bankroll for a VIP room at all, and a blank name means "no name".
+  const payload = (values) => ({
+    room_type: values.room_type,
+    ...(values.room_type === 'normal' ? { banker_bankroll: Number(values.banker_bankroll) } : {}),
+    ...(room ? { name: values.name.trim() } : values.name.trim() ? { name: values.name.trim() } : {}),
+  });
+  return { body, payload };
+}
+
+export default async function gameRooms(main) {
+  mount(main, pageHeader('ကစားခန်းများ'), h('p', {}, 'Loading…'));
+  let rooms;
+  try { rooms = await api.get('/shan/public-rooms'); }
+  catch (e) {
+    mount(main, pageHeader('ကစားခန်းများ'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`),
+      h('button', { class: 'btn', onclick: () => gameRooms(main) }, 'ပြန်စမ်းမည်'));
+    return;
+  }
+
+  const reload = () => gameRooms(main);
+
+  const openNew = () => {
+    const { body, payload } = roomForm(null);
+    openModal({
+      title: 'ကစားခန်း အသစ်',
+      body,
+      submitLabel: 'ဖွင့်မည်',
+      onSubmit: async (values) => {
+        await api.post('/shan/public-rooms', payload(values));
+        toast('အများသုံး ကစားခန်း ဖွင့်ပြီးပါပြီ', 'good');
+        await reload();
+      },
+    });
+  };
+
+  // Retyping a room, repricing it or renaming it: refused by the server while a turn is being
+  // played, because the players sat down on the figures they were shown.
+  const edit = (room) => {
+    const { body, payload } = roomForm(room);
+    openModal({
+      title: `ကစားခန်း #${room.id} ပြင်မည်`,
+      body,
+      submitLabel: 'သိမ်းမည်',
+      onSubmit: async (values) => {
+        await api.patch(`/shan/public-rooms/${room.id}`, payload(values));
+        toast('ကစားခန်း သိမ်းပြီးပါပြီ', 'good');
+        await reload();
+      },
+    });
+  };
+
+  // Shutting a room takes it out of the lobby for good. It waits for a hand in play, so no stake is
+  // lost, and a bot's turn is closed so the house gets its bankroll back.
+  const remove = async (room) => {
+    const ok = await confirmDialog(
+      `#${room.id} ${room.name ?? ''} ကို ဖျက်မလား? ထဲမှာရှိသူများ ထွက်ရမည်ဖြစ်ပြီး ကစားခန်းသည် ပြန်မပေါ်တော့ပါ။`,
+      { title: 'ကစားခန်း ဖျက်မည်', confirmLabel: 'ဖျက်မည်' });
+    if (!ok) return;
+    try {
+      await api.post(`/shan/public-rooms/${room.id}/close`, {});
+      toast('ကစားခန်း ဖျက်ပြီးပါပြီ', 'good');
+      await reload();
+    } catch (e) { toast(`ဖျက်မရပါ: ${e.message}`, 'bad'); }
+  };
+
+  const list = table([
+    { label: '#', render: (room) => `#${room.id}` },
+    { label: 'ခန်းအမည်', render: (room) => room.name ?? '—' },
+    { label: 'အမျိုးအစား', render: (room) => typeLabel(room.room_type) },
+    { label: 'ဒိုင်တည်ငွေ', align: 'right',
+      render: (room) => (room.room_type === 'normal' ? `${money(room.banker_bankroll)} point` : 'ဒိုင်လုပ်သူ စိတ်ကြိုက်') },
+    { label: 'ကစားသမား', align: 'right', render: (room) => `${room.member_count}/${room.seats}` },
+    { label: 'ဒိုင်', render: bankerLine },
+    { label: 'ဖွင့်သည့်အချိန်', render: (room) => dateTime(room.created_at) },
+    { label: '', render: (room) => h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(room) }, 'ပြင်မည်'),
+        h('button', { type: 'button', class: 'btn btn-sm btn-danger', onclick: () => remove(room) }, 'ဖျက်မည်')) },
+  ], rooms, { empty: 'အများသုံး ကစားခန်း မရှိသေးပါ — "ခန်းအသစ်" ကို နှိပ်ပါ။' });
+
+  mount(main,
+    pageHeader('ကစားခန်းများ',
+      'ကစားသမားတိုင်း ဖိတ်စာ မလိုဘဲ ဝင်ကစားနိုင်သော အများသုံး ကစားခန်းများ။ ကစားသမား ကိုယ်တိုင် ဆောက်သော ခန်းမှာ private ဖြစ်ပြီး ဖိတ်ထားသူများသာ ဝင်နိုင်သည် — ဤစာမျက်နှာတွင် မပါပါ။',
+      h('button', { type: 'button', class: 'btn btn-primary', onclick: openNew }, '+ ခန်းအသစ်')),
+    list);
+}
