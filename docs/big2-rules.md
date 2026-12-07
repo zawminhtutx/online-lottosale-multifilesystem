@@ -149,6 +149,31 @@ Dashboard → **Game Room → ဘစ်ဂျူး (Big 2)** (`GET`/`PUT /api/b
 | အကောက် (`fee_percent`) | The house's cut of the pot the winner collects. 5% by default. |
 | အလှည့် အချိန် (`turn_seconds`) | How long a player has to play or pass. |
 
+## At the table
+
+The player app's table is the ရှမ်းကိုးမီး one's twin — the same felt, the same gold, so the two games
+look like two tables of one house (`online-mobile/lib/screens/big2_table.dart`). It turns the phone
+on its side, because thirteen cards want the long edge of it.
+
+On the felt: what the table is played for and the clock on whoever has the move; the play that has
+to be beaten, with who put it there; the other seats round the edge, each with its name, the backs
+of its cards and a word on whether it has passed, the seat on the move ringed in gold. The player's
+own thirteen cards lie along the bottom — **tap to lift a card, tap again to put it back** — with
+**ဖြတ်မည်** and **ချမည်** beside them, and **ပွဲစမည်** between games.
+
+Over those, on the player's turn, are the **ဖဲရွေး** buttons: **၁ ချပ် · ၂ ချပ် · ၃ ချပ် · ၅ ချပ်**.
+Each lifts the hand's *cheapest* play of its own size that answers what is on the table, keeping the
+big cards back, and **a size the hand cannot make a play of is not offered at all** — no pair in
+hand, no ၂ ချပ် button; a single on the table, no ၅ ချပ် button, since only a single answers a
+single. The buttons only save the player the picking: every play is still checked by the server when
+it is sent (`online-mobile/lib/screens/big2_plays.dart`, and `must_include` on the game view carries
+the ၃ ဒေါင့် that an opening play has to hold). Between games the middle of the
+table says what the last one did, seat by seat.
+
+The figures that do not belong on the felt are behind the **ⓘ** drawer: what a card and the entry
+money cost, how the table settles, every seat's points, the last game in full, and the way out of
+the table or out of a room of one's own.
+
 ## The API
 
 Players (every route needs the game switched on):

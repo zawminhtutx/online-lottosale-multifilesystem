@@ -68,6 +68,9 @@ export function publicGame(state, game, userId) {
     })),
     my_cards: mine ? ascending(mine) : [],
     my_turn: state.turnUserId === userId,
+    // The card this player's play has to contain, when one does: the ၃ ဒေါင့် opens the game. The
+    // table offers its ဖဲရွေး buttons around it (online-mobile/lib/screens/big2_plays.dart).
+    must_include: state.turnUserId === userId ? mustOpenWith(state) : null,
   };
 }
 

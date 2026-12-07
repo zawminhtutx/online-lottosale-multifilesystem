@@ -1,31 +1,25 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/session.dart';
+import 'big2_plays.dart';
+import 'big2_table.dart';
+import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // ဘစ်ဂျူး (Big 2) at the table. There is no banker here: two to four players put the worst the game
-// can cost into the table, play their cards out, and whoever empties their hand first collects from
-// the rest (docs/big2-rules.md).
+// can cost into it, play their cards out, and whoever empties their hand first collects from the
+// rest (docs/big2-rules.md).
 //
-// Everything the screen knows comes from GET /big2/rooms/:id/table, which shows this player their
-// own thirteen cards and nothing but the count of everybody else's.
-
-const _suitSymbol = {'spades': '♠', 'hearts': '♥', 'diamonds': '♦', 'clubs': '♣'};
-// Lowest first, as the game ranks them: ၃ … A ၂, and ဒေါင့် ညှင်း ဟက် စပိတ် inside a rank.
-const _rankOrder = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
-const _suitOrder = ['diamonds', 'clubs', 'hearts', 'spades'];
-int cardValue(Map card) => _rankOrder.indexOf('${card['rank']}') * 4 + _suitOrder.indexOf('${card['suit']}');
-
-String playerName(List members, Object? userId, {Object? me}) {
-  if (userId == null) return '—';
-  if (userId == me) return 'သင်';
-  final found = members.cast<Map>().where((member) => member['id'] == userId).firstOrNull;
-  if (found == null) return 'ကစားသမား';
-  return '${found['name_mm'] ?? found['name'] ?? found['username']}';
-}
+// The felt itself is drawn by Big2Table, in the same green and gold as the ရှမ်းကိုးမီး table, so the
+// two games look like two tables of one house. This screen reads the table, plays, passes and keeps
+// the drawer of figures — the same split as the other game (shan_table.dart with its own screen).
+//
+// Everything it knows comes from GET /big2/rooms/:id/table, which shows this player their own
+// thirteen cards and nothing but the count of everybody else's.
 
 class Big2TableScreen extends StatefulWidget {
   const Big2TableScreen({super.key, required this.roomId});
@@ -39,7 +33,8 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   Map? table;
   String? error;
   bool busy = false;
-  // The cards the player has picked up out of their hand, by value so the set survives a reload.
+  bool _closed = false;
+  // The cards the player has lifted out of their hand, by value so the set survives a reload.
   final Set<int> picked = {};
   Timer? _poll;
   Timer? _tick;
@@ -47,8 +42,10 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   @override
   void initState() {
     super.initState();
+    // Thirteen cards in a hand want the long side of the phone, as the other game's table does.
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     _load();
-    // A play can come from any seat, so the table is read every second and a half.
+    // A play can come from any seat, and the house's bots answer as soon as the table is read.
     _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load(quiet: true));
     _tick = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
   }
@@ -57,6 +54,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   void dispose() {
     _poll?.cancel();
     _tick?.cancel();
+    SystemChrome.setPreferredOrientations([]);
     super.dispose();
   }
 
@@ -68,35 +66,46 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
       setState(() {
         table = data;
         error = null;
-        // A card that is no longer in hand cannot stay picked up.
-        final mine = ((data['game'] as Map?)?['my_cards'] as List? ?? const []).map((card) => cardValue(card as Map)).toSet();
+        // A card no longer in hand cannot stay lifted.
+        final mine = ((data['game'] as Map?)?['my_cards'] as List? ?? const [])
+            .map((card) => big2CardValue(card as Map)).toSet();
         picked.removeWhere((value) => !mine.contains(value));
       });
     } catch (e) {
       if (!mounted) return;
-      // The table is gone — shut, or the player is no longer at it: leave rather than sit on it.
+      // The table is gone — shut, or this player is no longer at it: leave rather than sit on it.
       if (e is ApiException && e.status == 404) {
-        if (ModalRoute.of(context)?.isCurrent == true) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
-          Navigator.of(context).pop();
-        }
+        _leaveClosedTable();
         return;
       }
       setState(() => error = '$e');
     }
   }
 
+  // Everything opened over the table goes with it, so a dialog on top cannot take the pop meant for
+  // the table and leave the player on a screen that can no longer be read.
+  void _leaveClosedTable() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
+    navigator.popUntil((entry) => entry == route || entry.isFirst);
+    if (navigator.canPop()) navigator.pop();
+  }
+
   Future<void> _act(Future<dynamic> Function() action, {String? done}) async {
     if (busy) return;
+    final session = context.read<Session>();
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => busy = true);
     try {
       await action();
-      if (!mounted) return;
       picked.clear();
-      await context.read<Session>().refresh();
-      if (done != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+      await session.refresh();
+      if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => busy = false);
       await _load();
@@ -105,201 +114,220 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
 
   List<Map> get _pickedCards {
     final mine = ((table?['game'] as Map?)?['my_cards'] as List? ?? const []).cast<Map>();
-    return mine.where((card) => picked.contains(cardValue(card))).toList();
+    return mine.where((card) => picked.contains(big2CardValue(card))).toList();
+  }
+
+  // The hand's cheapest play of `size` cards that answers what is on the table, or null when it has
+  // none — which is how the ဖဲရွေး buttons know which of them to offer. The server checks every play
+  // again when it is sent, so this only ever saves the player the picking (big2_plays.dart).
+  List<Map>? _pick(int size) {
+    final game = table?['game'] as Map?;
+    if (game == null || game['my_turn'] != true) return null;
+    final mine = (game['my_cards'] as List? ?? const []).cast<Map>();
+    final onTable = (game['table'] as Map?)?['cards'] as List?;
+    return pickBig2Play(mine, onTable?.cast<Map>(), size,
+      mustInclude: game['must_include'] as Map?);
+  }
+
+  // The window the player has to move, counted from the gap the server reported rather than from
+  // the phone's own clock, which may be anywhere.
+  int? get _seconds {
+    final game = table?['game'] as Map?;
+    final deadline = (game?['turn_deadline_ms'] as num?)?.toInt();
+    final serverNow = (game?['server_now_ms'] as num?)?.toInt();
+    if (deadline == null || serverNow == null) return null;
+    return ((deadline - serverNow) / 1000).ceil().clamp(0, 999);
   }
 
   @override
   Widget build(BuildContext context) {
-    final room = table?['room'] as Map?;
-    final game = table?['game'] as Map?;
-    final members = (table?['members'] as List? ?? const []);
+    if (table == null) {
+      return Scaffold(
+        backgroundColor: const Color(0xff101f24),
+        body: Center(child: error == null
+            ? const CircularProgressIndicator()
+            : Text('ရယူ၍မရပါ: $error', style: const TextStyle(color: Colors.white70))),
+      );
+    }
+    final room = table!['room'] as Map;
+    final game = table!['game'] as Map?;
+    final members = (table!['members'] as List? ?? const []);
     final me = context.watch<Session>().user?['id'];
     final mine = (game?['my_cards'] as List? ?? const []).cast<Map>();
-    final onTable = (game?['table'] as Map?);
-    final iAmOwner = room != null && room['owner_id'] == me;
+    final onTable = game?['table'] as Map?;
     final myTurn = game?['my_turn'] == true;
-    final left = _turnSecondsLeft(game);
+    final iAmOwner = room['owner_id'] == me;
+    final atTable = ((room['people_count'] as num?)?.toInt() ?? 0) + ((room['bot_count'] as num?)?.toInt() ?? 0);
+    // A player's own table is dealt by whoever opened it; at the house's table anybody seated may,
+    // since the bots hold the other seats and there is nobody to wait for.
+    final canStart = game == null && atTable >= 2 && (iAmOwner || room['kind'] == 'public');
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('${room?['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}'),
-        actions: [IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh))],
-      ),
-      body: table == null
-          ? Center(child: error == null ? const CircularProgressIndicator() : Text('ရယူ၍မရပါ: $error'))
-          : ListView(padding: const EdgeInsets.all(12), children: [
-              if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: Colors.red))),
-              _stakes(room!),
-              const SizedBox(height: 8),
-              _seats(members, game, me),
-              const Divider(height: 24),
-              if (game == null) ..._between(room, members, me, iAmOwner) else ..._playing(game, members, me, onTable, myTurn, left),
-              const Divider(height: 24),
-              Text('ကိုယ်ပိုင် ပွိုင့်: ${context.watch<Session>().money((table?['my_points'] as num?)?.toInt() ?? 0)}'),
-              if (mine.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text('သင့်ဖဲ ${mine.length} ချပ် — ချမည့်ဖဲကို ရွေးပါ', style: Theme.of(context).textTheme.labelLarge),
-                const SizedBox(height: 6),
-                _hand(mine),
-              ],
-            ]),
-      bottomNavigationBar: game == null || mine.isEmpty ? null : SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          child: Row(children: [
-            Expanded(child: OutlinedButton(
-              onPressed: busy || !myTurn || onTable == null ? null : () => _act(
-                () => Api.instance.post('/big2/games/${game['id']}/pass', {}), done: 'ဖြတ်လိုက်ပါပြီ'),
-              child: const Text('ဖြတ်မည် (pass)'),
-            )),
-            const SizedBox(width: 8),
-            Expanded(child: FilledButton(
-              onPressed: busy || !myTurn || _pickedCards.isEmpty ? null : () => _act(
-                () => Api.instance.post('/big2/games/${game['id']}/play', {'cards': _pickedCards})),
-              child: Text(_pickedCards.isEmpty ? 'ဖဲရွေးပါ' : 'ချမည် (${_pickedCards.length})'),
-            )),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  int? _turnSecondsLeft(Map? game) {
-    final deadline = (game?['turn_deadline_ms'] as num?)?.toInt();
-    final serverNow = (game?['server_now_ms'] as num?)?.toInt();
-    if (deadline == null || serverNow == null) return null;
-    // The phone's own clock may be anywhere; count down from the gap the server reported.
-    return ((deadline - serverNow) / 1000).ceil().clamp(0, 999);
-  }
-
-  Widget _stakes(Map room) => Card(
-    child: ListTile(
-      dense: true,
-      title: Text('ကဒ်တစ်ချပ် ${room['per_card']} point'
-          '${(room['base_stake'] as num?)?.toInt() == 0 ? '' : ' · ပွဲဝင်ကြေး ${room['base_stake']}'}'),
-      subtitle: Text(room['settle_all'] == true
-          ? 'ပတ်လှည့်ရှင်း — ကစားသမားအားလုံး အချင်းချင်း ရှင်းမည်'
-          : 'နိုင်သူသာ ရှင်းယူမည် — ရှုံးသူတိုင်း မိမိဖဲအတွက် ပေးရမည်'),
-      trailing: Text('${asInt(room['people_count'])}/${room['seats']}'
-          '${asInt(room['bot_count']) > 0 ? ' +${asInt(room['bot_count'])} bot' : ''}'),
-    ),
-  );
-
-  Widget _seats(List members, Map? game, Object? me) {
-    final players = (game?['players'] as List? ?? const []).cast<Map>();
-    if (players.isEmpty) {
-      return Wrap(spacing: 6, children: [
-        for (final member in members.cast<Map>())
-          Chip(label: Text('${member['name_mm'] ?? member['name'] ?? member['username']}')),
-      ]);
-    }
-    final turn = game?['turn_user_id'];
-    return Column(children: [
-      for (final player in players)
-        ListTile(
-          dense: true,
-          leading: CircleAvatar(
-            backgroundColor: player['user_id'] == turn ? Theme.of(context).colorScheme.primary : Colors.grey,
-            child: Text('${player['cards_left']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-          title: Text(playerName(members, player['user_id'], me: me)),
-          subtitle: Text(player['passed'] == true ? 'ဖြတ်ထားသည်' : player['user_id'] == turn ? 'အလှည့်ရောက်နေသည်' : 'ဖဲ ${player['cards_left']} ချပ်'),
-        ),
-    ]);
-  }
-
-  List<Widget> _between(Map room, List members, Object? me, bool owner) {
-    final enough = (room['member_count'] as num).toInt() >= 2;
-    final last = table?['last_result'] as Map?;
-    return [
-      if (last != null) ...[
-        Text('ပြီးခဲ့သော ပွဲ', style: Theme.of(context).textTheme.titleMedium),
-        for (final seat in (last['seats'] as List? ?? const []).cast<Map>())
-          ListTile(
-            dense: true,
-            title: Text('${seat['name_mm'] ?? seat['name'] ?? seat['username']}'
-                '${asInt(seat['cards_left']) == 0 ? ' — နိုင်' : ''}'),
-            subtitle: Text('ကဒ်ကျန် ${seat['cards_left']} · အရှုံးအနိုင် ${seat['delta']}'
-                '${asInt(seat['fee']) == 0 ? '' : ' (အကောက် ${seat['fee']})'}'),
-          ),
-        const SizedBox(height: 8),
-      ],
-      if (!enough) const Text('ကစားသမား အနည်းဆုံး ၂ ဦး ရောက်မှ ပွဲစနိုင်ပါမည်'),
-      // At the house's own table the bots hold the other seats, so anybody sitting at it may start
-      // a game — there is nobody to wait for (docs/big2-rules.md).
-      if (room['kind'] == 'public')
-        FilledButton.icon(
-          onPressed: busy || !enough ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('ပွဲစမည်'),
-        )
-      else if (owner)
-        FilledButton.icon(
-          onPressed: busy || !enough ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('ပွဲစမည်'),
-        )
-      else
-        const Text('ကစားခန်း ဖွင့်ထားသူ ပွဲစသည်အထိ စောင့်ပါ'),
-    ];
-  }
-
-  List<Widget> _playing(Map game, List members, Object? me, Map? onTable, bool myTurn, int? left) => [
-    Row(children: [
-      Expanded(child: Text(
-        onTable == null
-            ? 'စားပွဲပေါ် ဖဲမရှိ — အလှည့်ရောက်သူ ဘာမဆို ချနိုင်သည်'
-            : '${playerName(members, onTable['user_id'], me: me)} ချထားသည်',
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      )),
-      if (left != null) Text(myTurn ? 'သင့်အလှည့် ${left}s' : '${left}s',
-          style: TextStyle(color: myTurn && left <= 5 ? Colors.red : null, fontWeight: FontWeight.bold)),
-    ]),
-    const SizedBox(height: 8),
-    if (onTable != null) _cards((onTable['cards'] as List).cast<Map>(), height: 74)
-    else const SizedBox(height: 74, child: Center(child: Text('—'))),
-  ];
-
-  Widget _hand(List<Map> mine) => Wrap(
-    spacing: 4,
-    runSpacing: 6,
-    children: [
-      for (final card in mine)
-        GestureDetector(
-          onTap: () => setState(() {
-            final value = cardValue(card);
+      backgroundColor: const Color(0xff101f24),
+      endDrawer: _drawer(room, members, me),
+      body: Stack(children: [
+        Positioned.fill(child: Big2Table(
+          room: room,
+          game: game,
+          members: members,
+          userId: me,
+          selected: picked,
+          onToggle: (card) => setState(() {
+            final value = big2CardValue(card);
             if (!picked.remove(value)) picked.add(value);
           }),
-          child: _card(card, height: 86, lifted: picked.contains(cardValue(card))),
-        ),
-    ],
-  );
+          lastResult: table!['last_result'] as Map?,
+          seconds: _seconds,
+        )),
 
-  Widget _cards(List<Map> cards, {double height = 80}) =>
-      Wrap(spacing: 4, children: [for (final card in cards) _card(card, height: height)]);
+        // The way out, the table's name, and the drawer of figures.
+        Positioned(top: 0, left: 0, right: 0, child: SafeArea(
+          child: Row(children: [
+            IconButton(onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back, color: Colors.white)),
+            Expanded(child: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+            if (error != null) const Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 18),
+            IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh, color: Colors.white)),
+            Builder(builder: (context) => IconButton(
+              onPressed: () => Scaffold.of(context).openEndDrawer(),
+              icon: const Icon(Icons.info_outline, color: Colors.white))),
+          ]),
+        )),
 
-  Widget _card(Map card, {double height = 80, bool lifted = false}) {
-    final suit = _suitSymbol['${card['suit']}'] ?? '';
-    final red = suit == '♥' || suit == '♦';
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      transform: Matrix4.translationValues(0, lifted ? -10 : 0, 0),
-      width: height * 0.68,
-      height: height,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: lifted ? Theme.of(context).colorScheme.primary : Colors.black26, width: lifted ? 2.5 : 1),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2, offset: Offset(1, 1))],
-      ),
-      child: Stack(children: [
-        Positioned(left: 3, top: 2, child: Text('${card['rank']}\n$suit',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: red ? const Color(0xffbd313e) : const Color(0xff1c2633),
-            fontSize: height * 0.17, height: 0.95, fontWeight: FontWeight.bold))),
-        Center(child: Text(suit, style: TextStyle(
-          color: red ? const Color(0xffbd313e) : const Color(0xff1c2633), fontSize: height * 0.36))),
+        // What there is to do, over the felt.
+        Positioned(right: 10, bottom: 8, child: SafeArea(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (canStart)
+              FilledButton.icon(
+                onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('ပွဲစမည်'),
+              ),
+            if (game == null && !canStart)
+              Text(room['kind'] == 'public' ? 'ကစားသမား စောင့်ဆိုင်းနေသည်' : 'ကစားခန်း ဖွင့်ထားသူ ပွဲစသည်အထိ စောင့်ပါ',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            if (game != null && mine.isNotEmpty) ...[
+              // ဖဲရွေး: the hand's cheapest play of each size that answers the table. A size the
+              // hand cannot make a play of is not offered at all (big2_plays.dart).
+              if (myTurn) Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (final size in big2PlaySizes)
+                    if (_pick(size) != null) Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: OutlinedButton(
+                        onPressed: busy ? null : () => setState(() {
+                          picked
+                            ..clear()
+                            ..addAll(_pick(size)!.map(big2CardValue));
+                        }),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xffbfe6c9),
+                          side: const BorderSide(color: Color(0x66bfe6c9)),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text('$size ချပ်'),
+                      ),
+                    ),
+                ]),
+              ),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                OutlinedButton(
+                  onPressed: busy || !myTurn || onTable == null ? null : () => _act(
+                    () => Api.instance.post('/big2/games/${game['id']}/pass', {}), done: 'ဖြတ်လိုက်ပါပြီ'),
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xffffdc91)),
+                  child: const Text('ဖြတ်မည်'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: busy || !myTurn || _pickedCards.isEmpty ? null : () => _act(
+                    () => Api.instance.post('/big2/games/${game['id']}/play', {'cards': _pickedCards})),
+                  child: Text(_pickedCards.isEmpty ? 'ဖဲရွေးပါ' : 'ချမည် (${_pickedCards.length})'),
+                ),
+              ]),
+              if (!myTurn) const Padding(padding: EdgeInsets.only(top: 4),
+                child: Text('အခြားသူ၏ အလှည့်', style: TextStyle(color: Colors.white54, fontSize: 11))),
+            ],
+          ],
+        ))),
       ]),
     );
   }
+
+  // The figures that do not belong on the felt: what the table is played for, who is at it, this
+  // player's own points, what the last game did, and the way out of the table.
+  Widget _drawer(Map room, List members, Object? me) => Drawer(
+    width: 330,
+    child: SafeArea(child: ListView(children: [
+      ListTile(
+        title: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
+          style: const TextStyle(fontWeight: FontWeight.w800)),
+        subtitle: Text('${room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ'}'
+            ' · ကစားသမား ${room['people_count']}/${room['seats']}'
+            '${((room['bot_count'] as num?)?.toInt() ?? 0) > 0 ? ' · Bot ${room['bot_count']}' : ''}'),
+      ),
+      const Divider(height: 1),
+      ListTile(dense: true, title: Text('ကဒ်တစ်ချပ်: ${shanPointLabel((room['per_card'] as num?) ?? 0)} point'),
+        subtitle: const Text('ရှုံးသူ၏ လက်ထဲ ကျန်ခဲ့သော ကဒ်တစ်ချပ်စီအတွက်။ ၈ ချပ်အထက် ၂ ဆ၊ ၁၀ ချပ်အထက် ၃ ဆ၊ ၁၃ ချပ် ၄ ဆ')),
+      if (((room['base_stake'] as num?)?.toInt() ?? 0) > 0)
+        ListTile(dense: true, title: Text('ပွဲဝင်ကြေး: ${shanPointLabel(room['base_stake'] as num)} point'),
+          subtitle: const Text('ကစားသမားတိုင်း ထည့်ရမည် — နိုင်သူ အကုန်ယူမည် (အကောက် ဖြတ်ပြီး)')),
+      ListTile(dense: true,
+        title: Text(room['settle_all'] == true ? 'ပတ်လှည့်ရှင်း' : 'နိုင်သူသာ ရှင်း'),
+        subtitle: Text(room['settle_all'] == true
+            ? 'ကစားသမားအားလုံး အချင်းချင်း ကဒ်ကျန်ကွာဟမှုအလိုက် ရှင်းမည်'
+            : 'ရှုံးသူတိုင်း မိမိကဒ်အတွက် နိုင်သူကို ပေးမည်')),
+      const Divider(height: 1),
+      ListTile(dense: true,
+        title: Text('ကိုယ်ပိုင် ပွိုင့်: ${shanPointLabel((table?['my_points'] as num?) ?? 0)}',
+          style: const TextStyle(fontWeight: FontWeight.bold))),
+      for (final member in members.cast<Map>())
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.person_outline),
+          title: Text(shanPlayerName(members, member['id'], userId: me)),
+          trailing: Text('${shanPointLabel((member['points'] as num?) ?? 0)} point'),
+        ),
+      const Divider(height: 1),
+      if ((table?['last_result'] as Map?) != null) ...[
+        const ListTile(dense: true, title: Text('ပြီးခဲ့သော ပွဲ', style: TextStyle(fontWeight: FontWeight.bold))),
+        for (final seat in ((table!['last_result'] as Map)['seats'] as List? ?? const []).cast<Map>())
+          ListTile(
+            dense: true,
+            title: Text('${seat['name_mm'] ?? seat['name'] ?? seat['username']}'
+                '${((seat['cards_left'] as num?)?.toInt() ?? 1) == 0 ? ' — နိုင်' : ''}'),
+            subtitle: Text('ကဒ်ကျန် ${seat['cards_left']} · အရှုံးအနိုင် ${seat['delta']}'
+                '${((seat['fee'] as num?)?.toInt() ?? 0) == 0 ? '' : ' (အကောက် ${seat['fee']})'}'),
+          ),
+        const Divider(height: 1),
+      ],
+      ListTile(
+        leading: const Icon(Icons.logout),
+        title: const Text('စားပွဲမှ ထွက်မည်'),
+        onTap: busy ? null : () async {
+          final navigator = Navigator.of(context);
+          navigator.pop();
+          await _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/leave', {}));
+          if (mounted) navigator.maybePop();
+        },
+      ),
+      if (room['owner_id'] == me && room['kind'] != 'public')
+        ListTile(
+          leading: const Icon(Icons.delete_outline, color: Colors.red),
+          title: const Text('စားပွဲ ဖျက်မည်', style: TextStyle(color: Colors.red)),
+          onTap: busy ? null : () async {
+            final navigator = Navigator.of(context);
+            navigator.pop();
+            await _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/close', {}));
+            if (mounted) navigator.maybePop();
+          },
+        ),
+    ])),
+  );
 }
