@@ -1,12 +1,14 @@
 // Slip delete requests from users (online web 🗑). Approving cancels the slip and refunds its net
 // amount; rejecting leaves the slip valid (it is settled and paid like any other). New requests
 // appear live (WebSocket "slip-cancel-requests").
-import { api } from '/common/js/api.js';
+import { api, session } from '/common/js/api.js';
 import { t } from '/common/js/i18n.js';
 import { onLive } from '/common/js/live.js';
 import { badge, busy, confirmDialog, dateTime, field, h, input, money, mount, openModal, pageHeader, table, tabs, toast } from '/common/js/ui.js';
 
 const STATUS_TONE = { pending: 'warn', approved: 'good', rejected: 'bad' };
+// The အပါတ်စဥ် pages are the book's: a master reaches them from here, an agent reads the name only.
+const isBook = () => session.get()?.user?.role === 'master';
 const TABS = [['pending', 'Pending'], ['all', 'All']];
 
 // Approve (after a confirm): the slip is cancelled and refunded. Shared with the dashboard card.
@@ -54,7 +56,8 @@ export default async function slipCancelRequests(main, { query, rerender }) {
         { label: t('Date'), render: (r) => dateTime(r.created_at) },
         { label: t('User'), render: (r) => [h('a', { href: `#/users/${r.user_id}` }, r.username), h('div', { class: 'muted' }, r.user_name)] },
         { label: t('Slip'), render: (r) => h('strong', {}, r.slip_no) },
-        { label: t('Term'), render: (r) => [h('a', { href: `#/terms/${r.term_id}` }, r.term_description), ' ', badge(r.term_status)] },
+        // The Terms pages are the master's; an agent reads the term's name here without a link.
+        { label: t('Term'), render: (r) => [isBook() ? h('a', { href: `#/terms/${r.term_id}` }, r.term_description) : r.term_description, ' ', badge(r.term_status)] },
         { label: t('Amount'), align: 'right', render: (r) => money(r.net_amount) },
         { label: t('Slip status'), render: (r) => badge(r.ticket_status) },
         { label: t('Status'), render: (r) => [

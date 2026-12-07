@@ -32,7 +32,7 @@ export default async function dashboard(main, { rerender }) {
       admin && h('a', { class: 'btn btn-primary', href: '#/users?role=master' }, t('Masters')),
       !admin && h('a', { class: 'btn', href: role === 'agent' ? '#/users?role=user' : '#/users?role=agent' },
         role === 'agent' ? t('Users') : t('Manage agents')),
-      !admin && h('a', { class: 'btn btn-primary', href: '#/terms' }, book ? t('Manage terms') : t('Terms'))),
+      book && h('a', { class: 'btn btn-primary', href: '#/terms' }, t('Manage terms'))),
     h('div', { class: own ? 'stats stats-compact' : 'stats' },
       admin && masters.count > 0 && stat(t('Masters'), masters.count, t('{n} active', { n: masters.active })),
       admin && masters.count > 0 && stat(t('Master balances'), money(masters.balance), t('Ks held by masters')),
@@ -58,18 +58,20 @@ export default async function dashboard(main, { rerender }) {
         ],
         deleteRequests.slice(0, 8),
         { empty: t('No pending requests') })),
+    // An agent reads the terms it sells into — close time, unit price, status — but the Terms pages
+    // are the master's, so for an agent the rows carry no link to them.
     !admin && h('div', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', {}, t('Recent terms')), h('a', { href: '#/terms' }, t('View all →'))),
+      h('div', { class: 'card-head' }, h('h2', {}, t('Recent terms')), book && h('a', { href: '#/terms' }, t('View all →'))),
       table(
         [
           { label: 'ဖိုင်', render: (x) => folderName.get(x.folder_id) ?? '—' },
-          { label: t('Term'), render: (x) => h('a', { href: `#/terms/${x.id}` }, x.description) },
+          { label: t('Term'), render: (x) => (book ? h('a', { href: `#/terms/${x.id}` }, x.description) : x.description) },
           { label: t('Unit price'), align: 'right', render: (x) => money(x.unit_price) },
           { label: t('Closes'), render: (x) => dateTime(x.close_at) },
           { label: t('Status'), render: (x) => badge(x.status) },
         ],
         terms.slice(0, 8),
-        { empty: t('No terms yet — create one on the Terms page'), onRowClick: (x) => (location.hash = `#/terms/${x.id}`) }
+        { empty: t('No terms yet — create one on the Terms page'), onRowClick: book ? (x) => (location.hash = `#/terms/${x.id}`) : undefined }
       )),
     // Admin: full list of masters
     admin && h('div', { class: 'card' },

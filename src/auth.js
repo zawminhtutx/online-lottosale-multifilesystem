@@ -104,6 +104,15 @@ export function userScope(actor, column) {
   return { sql: `(${column} = ? OR ${column} IN (${DOWNLINE_OF}))`, args: [actor.id, actor.id] };
 }
 
+// Only what sits *below* the actor, never the actor's own row: the ဂိမ်းပွိုင့် ငွေစာရင်း is a report on
+// the players a master or an agent runs — a master its agents and their users, an agent its own
+// users — so putting the reader's own account in the list only ever read as a stray row.
+export function downlineScope(actor, column) {
+  if (actor.role === 'admin') return { sql: '1 = 1', args: [] };
+  if (actor.role === 'user') return { sql: '1 = 0', args: [] };
+  return { sql: `${column} IN (${DOWNLINE_OF})`, args: [actor.id] };
+}
+
 // Only the admin sees every account. A master's cross-tree read permission is limited to the Live Ledger.
 export const seesAll = (actor) => actor.role === 'admin';
 

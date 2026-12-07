@@ -39,11 +39,14 @@ void main() {
     expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('Game Room')));
   });
 
-  test('an agent has no agents, no purchases and no prize rates of its own', () {
+  test('an agent has no agents, no purchases, no terms and no prize rates of its own', () {
     expect(dashboardTileLabels(signedInAs('agent')), [
-      'အရောင်း', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', walletRequests, 'ငွေ Transfer',
+      'အရောင်း', 'စလစ်များ', 'စာရင်းများ', walletRequests, 'ငွေ Transfer',
       walletReport, 'Users', 'ကော်မရှင်', 'အလျော်အဆတွဲ',
     ]);
+    // အပါတ်စဥ် belongs to the master that opens it; an agent only sells into it.
+    expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('အပါတ်စဥ်')));
+    expect(dashboardTileLabels(signedInAs('master')), contains('အပါတ်စဥ်'));
   });
 
   test('every role gets a dashboard, and no tile twice', () {

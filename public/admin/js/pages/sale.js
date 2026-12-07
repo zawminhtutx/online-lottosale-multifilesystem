@@ -954,7 +954,7 @@ export default async function sale(main, { params }) {
           h('div', { style: 'display:flex;gap:8px;margin-left:auto;align-items:center' },
             book && breakBtn,
             book && buyBtn,
-            h('a', { class: 'btn btn-sm sale-banner-btn', href: '#/terms' }, t('Terms')))),
+            book && h('a', { class: 'btn btn-sm sale-banner-btn', href: '#/terms' }, t('Terms')))),
         hotHost,
         h('div', { class: 'sale-panels' },
           h('div', { class: 'sale-panel sale-entry-panel', style: 'background:#dcfce7' },

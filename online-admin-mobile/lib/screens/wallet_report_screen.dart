@@ -13,8 +13,8 @@ import '../widgets/common.dart';
 // and refunds; points bought with Ks or loaded off a card are shown beside it, never as winnings.
 //
 // The same page is in the web dashboard (#/wallet-report); both read GET /api/game-wallet/report,
-// which scopes the list: the admin sees every tree, a master its own agents and users, an agent its
-// own users.
+// which scopes the list to what sits below the reader: the admin sees every tree, a master its own
+// agents and their users, an agent its own users — and never the reader's own account.
 class WalletReportScreen extends StatefulWidget {
   const WalletReportScreen({super.key});
 

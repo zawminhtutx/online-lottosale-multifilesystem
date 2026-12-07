@@ -6,8 +6,9 @@
 // The win or loss is the game's own result — stakes, winnings and refunds. Points bought with Ks
 // and points loaded off a card are shown beside it, but never counted as winnings.
 //
-// Who sees what follows the account tree (the server scopes it): the admin every account, a master
-// its own agents and users, an agent its own users.
+// Who sees what follows the account tree (the server scopes it), and only what sits below the
+// reader: the admin every account, a master its own agents and their users, an agent its own users.
+// The reader's own account is never a row of its own report.
 import { api, session } from '/common/js/api.js';
 import { t } from '/common/js/i18n.js';
 import { badge, dateTime, h, input, money, mount, pageHeader, select, table, toast } from '/common/js/ui.js';

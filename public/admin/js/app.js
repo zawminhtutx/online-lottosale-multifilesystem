@@ -48,8 +48,10 @@ startApp({
     [/^\/users\/(\d+)$/, userDetail],
     [/^\/profile$/, userDetail],
     [/^\/sale(?:\/(\d+))?$/, staffOnly(sale)],
-    [/^\/terms$/, staffOnly(terms)],
-    [/^\/terms\/(\d+)$/, staffOnly(termDetail)],
+    // အပါတ်စဥ် belongs to the master that opens it: it runs the file, the break, the numbers and the
+    // results. An agent only sells into a term (the Sale page), so these pages are the book's own.
+    [/^\/terms$/, bookOnly(terms)],
+    [/^\/terms\/(\d+)$/, bookOnly(termDetail)],
     [/^\/prizes$/, bookOnly(prizes)],
     [/^\/prize-assign$/, staffOnly(prizeAssign)],
     [/^\/commissions$/, staffOnly(commissions)],
@@ -76,7 +78,7 @@ startApp({
     { href: '#/users?role=agent', icon: '◎', label: 'Agents', active: usersTab('agent'), visible: masterNav },
     { href: '#/users?role=user', icon: '◉', label: 'Users', active: usersTab('user'), visible: notAdmin },
     { href: '#/sale', icon: '✎', label: 'Sale', active: (p) => p.startsWith('/sale'), visible: notAdmin },
-    { href: '#/terms', icon: '▦', label: 'Terms', active: (p) => p.startsWith('/terms'), visible: notAdmin },
+    { href: '#/terms', icon: '▦', label: 'Terms', active: (p) => p.startsWith('/terms'), visible: masterNav },
     { href: '#/prizes', icon: '🏅', label: 'Prize rates', active: (p) => p === '/prizes', visible: masterNav },
     { href: '#/prize-assign', icon: '🔗', label: 'Prize set assign', active: (p) => p === '/prize-assign', visible: notAdmin },
     { href: '#/commissions', icon: '%', label: 'Commission', active: (p) => p === '/commissions', visible: notAdmin },

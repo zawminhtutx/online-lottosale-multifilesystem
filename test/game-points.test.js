@@ -213,6 +213,17 @@ test('game wallet report shows each account win or loss under its master and age
     assert.deepEqual(asMaster.accounts.map((entry) => entry.username).sort(), ['report-direct', 'report-loser', 'report-winner']);
     assert.ok(!asMaster.accounts.some((entry) => entry.username === 'report-outsider'));
     assert.deepEqual((await read('?played_only=1', agent)).accounts.map((entry) => entry.username).sort(), ['report-loser', 'report-winner']);
+
+    // Only what sits below the reader: a master reads its agents and their users, an agent its own
+    // users, and neither reads its own account as a row of the report.
+    assert.deepEqual((await read('', master)).accounts.map((entry) => entry.username).sort(),
+      ['report-agent', 'report-direct', 'report-loser', 'report-quiet', 'report-winner']);
+    assert.deepEqual((await read('', agent)).accounts.map((entry) => entry.username).sort(),
+      ['report-loser', 'report-quiet', 'report-winner']);
+    assert.equal((await read('', master)).totals.masters, 0);
+    assert.equal((await read('', agent)).totals.agents, 0);
+    // An agent has no agents under it, so asking for them answers with nothing rather than itself.
+    assert.deepEqual((await read('?role=agent', agent)).accounts, []);
     assert.equal(await status('', winner), 403);
     assert.equal(await status('?from=nope', admin), 400);
   } finally { await new Promise((resolve) => server.close(resolve)); }

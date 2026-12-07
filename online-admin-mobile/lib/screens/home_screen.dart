@@ -53,7 +53,9 @@ const _pointCardTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
 // These tiles are only shown to master (book) accounts.
 const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
 // An agent has no agents under it; ကော်မရှင် stays — it sets its own users'.
-const _notForAgent = {'Agents'};
+// အပါတ်စဥ် is the book's own: a master opens and runs the terms, and an agent only sells into them
+// (အရောင်း → အပါတ်စဥ်ရွေးရန်), so the agent's dashboard does not carry it.
+const _notForAgent = {'Agents', 'အပါတ်စဥ်'};
 // The admin's alone: opening master accounts, and the game room the whole system shares.
 const _adminOnlyTiles = {'Masters', 'Admins', 'Game Room'};
 

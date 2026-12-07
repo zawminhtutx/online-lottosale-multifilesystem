@@ -89,8 +89,12 @@ Admin dashboard → **ဂိမ်းပွိုင့် ငွေစာရင
 name, reads the **game point wallet only** — the lottery wallet in Ks is the Wallet page's business
 and is not in here.
 
-Every player is listed, played or not, with the master and agent the account hangs under: points
-held, staked, won, refunded, and the account's own win or loss. That win or loss is the game's own
+The list holds only what sits **below the reader**: the admin reads every player in the system, a
+master its own agents and their users, an agent its own users. Nobody's own account is a row of
+their report.
+
+Every player below is listed, played or not, with the master and agent the account hangs under:
+points held, staked, won, refunded, and the account's own win or loss. That win or loss is the game's own
 result (stakes + winnings + refunds); points bought with Ks and points loaded off a card are shown
 beside it and never counted as winnings. *ကစားဖူးသူများသာ* narrows the list to the accounts that have
 played, and the totals say how far the players are up or down together — the house stands on the

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { all, db, likeContains, withTransaction } from '../db.js';
-import { UPLINE_ROLES, readScope, requireRole } from '../auth.js';
+import { UPLINE_ROLES, downlineScope, requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
 import { cashoutFeePercent, cashoutGamePoints, gamePointBalance, gamePointsEnabled, purchaseGamePoints } from '../services/game-points.js';
 import { shanPointsGameReady } from '../services/game-points.js';
@@ -50,9 +50,10 @@ router.post('/purchase', requireRole(...WALLET_ROLES), async (req, res) => {
 // read as a group. Points bought with Ks and points loaded off a card are shown too, but they are
 // not part of the win or loss: that figure is the game's own result (stakes, winnings, refunds).
 //
-// Scope follows the account tree: the admin reads every player in the system, a master its own
-// agents and users, an agent its own users. Every account is listed, played or not, so the report
-// is the whole book rather than only today's busy seats.
+// Scope follows the account tree, and holds only what sits below the reader: the admin reads every
+// player in the system, a master its own agents and their users, an agent its own users. The
+// reader's own account is never one of the rows. Every account below is listed, played or not, so
+// the report is the whole book rather than only today's busy seats.
 const GAME_RESULT_TYPES = ['bet', 'win', 'refund'];
 const GAME_TOPUP_TYPES = ['purchase', 'voucher'];
 const reportDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -80,7 +81,7 @@ router.get('/report', requireRole(...UPLINE_ROLES), async (req, res) => {
   if (q.from) { windowSql.push('created_at >= ?'); windowArgs.push(`${q.from} 00:00:00`); }
   if (q.to) { windowSql.push('created_at <= ?'); windowArgs.push(`${q.to} 23:59:59`); }
 
-  const scope = readScope(req.user, 'u.id');
+  const scope = downlineScope(req.user, 'u.id');
   const inner = [scope.sql, "u.role <> 'admin'"];
   const innerArgs = [...scope.args];
   if (q.role) { inner.push('u.role = ?'); innerArgs.push(q.role); }
