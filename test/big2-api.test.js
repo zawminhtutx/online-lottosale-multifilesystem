@@ -1,0 +1,238 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
+
+const directory = mkdtempSync(join(tmpdir(), 'big2-api-'));
+process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'big2.db')).href;
+delete process.env.TURSO_AUTH_TOKEN;
+delete process.env.SHAN_LOCAL_GAME;
+process.env.JWT_SECRET = 'isolated-big2-api-test-secret';
+const { db } = await import('../src/db.js');
+const { app } = await import('../src/app.js');
+const { signToken } = await import('../src/auth.js');
+
+let server, base, admin, tokens = {}, ids = {};
+
+before(async () => {
+  // The game point wallet and the house ledger come from the ရှမ်းကိုးမီး migrations; Big 2 shares
+  // the wallet the player buys points into and the ledger the house's cut is recorded in.
+  for (const file of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql',
+    'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql',
+    'db/migrations/033_shan_presence.sql', 'db/migrations/034_game_points.sql',
+    'db/migrations/035_shan_minimum_points.sql', 'db/migrations/042_big2.sql']) {
+    await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  }
+  await applyLateUserColumns(db);
+  // With the ledger on, the house's cut of a win is recorded rather than quietly dropped.
+  await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_house_ledger_enabled', '1')");
+  for (const name of ['big2-one', 'big2-two', 'big2-three']) {
+    const row = (await db.execute({ sql: "INSERT INTO users(username, password_hash, role, name, balance) VALUES (?, 'unused', 'user', ?, 0) RETURNING id, role", args: [name, name] })).rows[0];
+    ids[name] = Number(row.id);
+    tokens[name] = signToken(row);
+    await db.execute({ sql: 'INSERT INTO game_point_wallets(user_id, balance) VALUES (?, 200000)', args: [Number(row.id)] });
+  }
+  const adminRow = (await db.execute("INSERT INTO users(username, password_hash, role, name) VALUES ('big2-admin', 'unused', 'admin', 'admin') RETURNING id, role")).rows[0];
+  admin = signToken(adminRow);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  db.close();
+  try { rmSync(directory, { recursive: true, force: true }); } catch { /* Windows may hold the file */ }
+});
+
+async function request(method, path, token, body) {
+  const response = await fetch(base + path, {
+    method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+const points = async (name) =>
+  Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [ids[name]] })).rows[0].balance);
+
+test('the game is offered to players only once the admin switches it on', async () => {
+  // Off by default: a player sees nothing of it, and the admin's half answers either way.
+  assert.equal((await request('GET', '/api/big2/rooms', tokens['big2-one'])).status, 404);
+  assert.equal((await request('GET', '/api/big2/settings', tokens['big2-one'])).status, 403);
+  const settings = await request('GET', '/api/big2/settings', admin);
+  assert.equal(settings.status, 200);
+  assert.equal(settings.body.enabled, false);
+  assert.equal(settings.body.per_card, 100);
+
+  // The admin's own settings: a rate a card, an entry fee, ပတ်လှည့်ရှင်း and the house's cut.
+  const saved = await request('PUT', '/api/big2/settings', admin, {
+    enabled: true, per_card: 100, per_card_max: 500, base_stake: 0, base_stake_max: 5000,
+    settle_all: true, fee_percent: 5, turn_seconds: 30,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.settle_all, true);
+  // Nonsense is refused rather than stored: a rate above its own ceiling, and an unknown setting.
+  assert.equal((await request('PUT', '/api/big2/settings', admin, { per_card: 900 })).status, 400);
+  assert.equal((await request('PUT', '/api/big2/settings', admin, { turn_seconds: 1 })).status, 400);
+  assert.equal((await request('PUT', '/api/big2/settings', admin, { nonsense: 1 })).status, 400);
+  assert.equal((await request('GET', '/api/big2/rooms', tokens['big2-one'])).status, 200);
+});
+
+test('a player opens a table, inside the limits the admin set', async () => {
+  const terms = await request('GET', '/api/big2/features', tokens['big2-one']);
+  assert.equal(terms.body.terms.per_card_max, 500);
+  assert.equal(terms.body.terms.min_players, 2);
+  // Over the ceiling, and a table played for nothing at all, are both refused.
+  assert.equal((await request('POST', '/api/big2/rooms', tokens['big2-one'], { per_card: 600 })).status, 400);
+  assert.equal((await request('POST', '/api/big2/rooms', tokens['big2-one'], { per_card: 0, base_stake: 0 })).status, 400);
+
+  const room = await request('POST', '/api/big2/rooms', tokens['big2-one'], { name: 'ဘစ်ဂျူး ၁', seats: 2, per_card: 100 });
+  assert.equal(room.status, 201, JSON.stringify(room.body));
+  assert.equal(room.body.name, 'ဘစ်ဂျူး ၁');
+  assert.equal(room.body.seats, 2);
+  assert.equal(room.body.member_count, 1); // opening a table is how its owner sits down
+  assert.equal(room.body.settle_all, true);
+
+  // It is on the lobby for everybody, with a free seat, and anybody may walk in — a table of two to
+  // four needs filling, so there are no invitations here.
+  const lobby = (await request('GET', '/api/big2/rooms', tokens['big2-two'])).body;
+  const seen = lobby.find((row) => row.id === room.body.id);
+  assert.equal(seen.seats_left, 1);
+  assert.equal(seen.joined, false);
+  assert.equal((await request('POST', `/api/big2/rooms/${room.body.id}/join`, tokens['big2-two'])).status, 200);
+  // And a full table turns the third player away.
+  const full = await request('POST', `/api/big2/rooms/${room.body.id}/join`, tokens['big2-three']);
+  assert.equal(full.status, 400);
+  assert.match(full.body.error, /ပြည့်နေ/);
+  ids.room = room.body.id;
+});
+
+test('a game is dealt face down, with the worst it can cost held out of every wallet', async () => {
+  const roomId = ids.room;
+  // Only the player who opened the table starts the game there.
+  assert.equal((await request('POST', `/api/big2/rooms/${roomId}/start`, tokens['big2-two'])).status, 403);
+  const before = { one: await points('big2-one'), two: await points('big2-two') };
+  const started = await request('POST', `/api/big2/rooms/${roomId}/start`, tokens['big2-one']);
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+  assert.equal(started.body.my_cards.length, 13);
+  ids.game = started.body.id;
+
+  // A whole hand never played, at 100 a card, four times over, against one opponent: 5,200 each,
+  // held before a card is played so that nobody plays a hand they cannot pay for.
+  const hold = 13 * 100 * 4;
+  assert.equal(await points('big2-one'), before.one - hold);
+  assert.equal(await points('big2-two'), before.two - hold);
+  assert.equal(Number((await db.execute({ sql: 'SELECT reserved FROM big2_game_seats WHERE game_id = ? LIMIT 1', args: [ids.game] })).rows[0].reserved), hold);
+  // A second game at the same table is refused while this one is being played.
+  assert.equal((await request('POST', `/api/big2/rooms/${roomId}/start`, tokens['big2-one'])).status, 400);
+
+  // Each player is shown their own hand and the other's count, and never the other's cards.
+  const table = await request('GET', `/api/big2/rooms/${roomId}/table`, tokens['big2-two']);
+  assert.equal(table.body.game.my_cards.length, 13);
+  assert.deepEqual(table.body.game.players.map((row) => row.cards_left), [13, 13]);
+  assert.equal(JSON.stringify(table.body).includes('private_state'), false);
+  assert.equal(JSON.stringify(table.body.game.players).includes('rank'), false);
+
+  // The opening hand is whoever holds ၃ ဒေါင့် — or, at a table of two where it was not dealt at
+  // all, whoever holds the lowest card in play (services/big2-cards.js).
+  const opener = table.body.game.turn_user_id;
+  assert.ok([ids['big2-one'], ids['big2-two']].includes(opener));
+  const openerToken = opener === ids['big2-one'] ? tokens['big2-one'] : tokens['big2-two'];
+  const otherToken = opener === ids['big2-one'] ? tokens['big2-two'] : tokens['big2-one'];
+  const openerHand = (await request('GET', `/api/big2/rooms/${roomId}/table`, openerToken)).body.game.my_cards;
+  // Nobody plays out of turn, and nobody passes to a clear table — there is nothing to pass on.
+  assert.equal((await request('POST', `/api/big2/games/${ids.game}/play`, otherToken, { cards: [openerHand[0]] })).status, 400);
+  const noPass = await request('POST', `/api/big2/games/${ids.game}/pass`, openerToken);
+  assert.equal(noPass.status, 400);
+  assert.match(noPass.body.error, /pass/);
+  ids.beforeGame = before;
+  ids.hold = hold;
+});
+
+// The deal is random, so the hands are set here to play one game through exactly: ၃ ဒေါင့် has to be
+// played first, the ၂ စပိတ် beats anything, and the loser is left holding one card.
+test('a game is played out, and the players settle with each other less the house cut', async () => {
+  const roomId = ids.room;
+  const one = ids['big2-one'];
+  const two = ids['big2-two'];
+  const state = {
+    order: [one, two],
+    hands: {
+      [one]: [{ rank: '3', suit: 'diamonds' }, { rank: '2', suit: 'spades' }],
+      [two]: [{ rank: '5', suit: 'clubs' }, { rank: '7', suit: 'hearts' }],
+    },
+    table: null,
+    passed: [],
+    plays: [],
+    turnMs: 30000,
+    turnUserId: one,
+    turnDeadlineMs: Date.now() + 600000,
+    openingPlay: true,
+  };
+  await db.execute({ sql: 'UPDATE big2_games SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), ids.game] });
+
+  // The opening play has to include the ၃ ဒေါင့်.
+  const refused = await request('POST', `/api/big2/games/${ids.game}/play`, tokens['big2-one'], { cards: [{ rank: '2', suit: 'spades' }] });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /၃ ဒေါင့်/);
+  assert.equal((await request('POST', `/api/big2/games/${ids.game}/play`, tokens['big2-one'], { cards: [{ rank: '3', suit: 'diamonds' }] })).status, 200);
+
+  // A card that cannot beat what is on the table is refused; the five of ညှင်း can.
+  const tooLow = await request('POST', `/api/big2/games/${ids.game}/play`, tokens['big2-two'], { cards: [{ rank: '7', suit: 'hearts' }, { rank: '5', suit: 'clubs' }] });
+  assert.equal(tooLow.status, 400); // two cards of different ranks are not a play at all
+  assert.equal((await request('POST', `/api/big2/games/${ids.game}/play`, tokens['big2-two'], { cards: [{ rank: '5', suit: 'clubs' }] })).status, 200);
+
+  // The ၂ စပိတ် is the last card: playing it ends the game and settles it.
+  const last = await request('POST', `/api/big2/games/${ids.game}/play`, tokens['big2-one'], { cards: [{ rank: '2', suit: 'spades' }] });
+  assert.equal(last.status, 200, JSON.stringify(last.body));
+  assert.equal(last.body.finished, true);
+  const settled = last.body.settlement.seats;
+  const row = (userId) => settled.find((seat) => seat.userId === userId);
+  assert.equal(row(one).won, true);
+  assert.equal(row(one).cardsLeft, 0);
+  assert.equal(row(two).cardsLeft, 1);
+  // One card left at 100 a card: the loser pays 100, and the house takes 5% of the win.
+  assert.deepEqual([row(one).delta, row(two).delta], [100, -100]);
+  assert.deepEqual([row(one).fee, row(two).fee], [5, 0]);
+  assert.equal(settled.reduce((sum, seat) => sum + seat.delta, 0), 0);
+
+  // The holds came back with the game's result in them, and the house has the fee.
+  assert.equal(await points('big2-one'), ids.beforeGame.one + 100 - 5);
+  assert.equal(await points('big2-two'), ids.beforeGame.two - 100);
+  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 5);
+  const result = await request('GET', `/api/big2/games/${ids.game}/result`, tokens['big2-one']);
+  assert.equal(result.body.status, 'settled');
+  assert.equal(Number(result.body.winner_user_id), one);
+  assert.equal(result.body.seats.reduce((sum, seat) => sum + Number(seat.delta), 0), 0);
+  // And the table is free for the next game.
+  assert.equal((await request('GET', `/api/big2/rooms/${roomId}/table`, tokens['big2-one'])).body.game, null);
+});
+
+test('a table is shut by whoever opened it, once nobody is playing', async () => {
+  const roomId = ids.room;
+  assert.equal((await request('POST', `/api/big2/rooms/${roomId}/close`, tokens['big2-two'])).status, 403);
+  assert.equal((await request('POST', `/api/big2/rooms/${roomId}/leave`, tokens['big2-two'])).status, 200);
+  assert.equal((await request('POST', `/api/big2/rooms/${roomId}/close`, tokens['big2-one'])).status, 200);
+  assert.ok(!(await request('GET', '/api/big2/rooms', tokens['big2-one'])).body.some((row) => row.id === roomId));
+});
+
+test("the admin's own tables are on the lobby, and the admin shuts them", async () => {
+  const room = await request('POST', '/api/big2/rooms-admin', admin, { name: 'House table', seats: 4, per_card: 200 });
+  assert.equal(room.status, 201, JSON.stringify(room.body));
+  assert.equal(room.body.kind, 'public');
+  assert.equal(room.body.member_count, 0); // the house does not sit at its own table
+  // A player walks in, and cannot shut what is not theirs.
+  assert.equal((await request('POST', `/api/big2/rooms/${room.body.id}/join`, tokens['big2-three'])).status, 200);
+  assert.equal((await request('POST', `/api/big2/rooms/${room.body.id}/close`, tokens['big2-three'])).status, 403);
+  // The admin changes what it is played for between games, and shuts it.
+  const changed = await request('PATCH', `/api/big2/rooms-admin/${room.body.id}`, admin, { per_card: 300, settle_all: false });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.equal(changed.body.per_card, 300);
+  assert.equal(changed.body.settle_all, false);
+  assert.equal((await request('POST', `/api/big2/rooms-admin/${room.body.id}/close`, admin)).status, 200);
+  assert.equal((await request('GET', '/api/big2/rooms-admin', admin)).body.length, 0);
+});

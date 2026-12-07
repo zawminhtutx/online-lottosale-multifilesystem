@@ -23,6 +23,7 @@ import { router as aiRoutes } from './routes/ai.js';
 import { router as masterSettingsRoutes } from './routes/master-settings.js';
 import { router as shanPresenceRoutes } from './routes/shan-presence.js';
 import { router as shanRoomRoutes } from './routes/shan-rooms.js';
+import { router as big2Routes } from './routes/big2.js';
 import { router as shanPublicRoomRoutes } from './routes/shan-public-rooms.js';
 import { router as shanSettingsRoutes } from './routes/shan-settings.js';
 import { router as shanGameViewRoutes } from './routes/shan-game-view.js';
@@ -130,6 +131,9 @@ app.use('/api/shan', shanGameViewRoutes);
 app.use('/api/shan', shanGameRoutes);
 app.use('/api/shan/local', shanLocalGameRoutes);
 app.use('/api/shan', shanRoomRoutes);
+// Big 2 (ဘစ်ဂျူး), the house's second game: its own tables, its own settlement, and nothing of
+// ရှမ်းကိုးမီး (routes/big2.js).
+app.use('/api', big2Routes);
 
 // Client-side routes of the online web app (/login, /terms, /sale/3, ...) load its index.html.
 app.get(/^\/(?!api\/|admin\/|agent\/|common\/).*/, (req, res, next) => {

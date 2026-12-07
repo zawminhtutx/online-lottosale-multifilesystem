@@ -1,0 +1,150 @@
+import { all, one } from '../db.js';
+import { badRequest, forbidden, notFound } from '../errors.js';
+import { MAX_PLAYERS, MIN_PLAYERS } from './big2-cards.js';
+import { assertRoomStakes, big2Settings } from './big2-settings.js';
+
+// Big 2 tables. Two kinds, as the other game's rooms have:
+//
+//   private  a player opened it, named what it is played for, and may shut it again. Anybody may
+//            walk in while there is a free seat — a table needs two to four players and sitting
+//            waiting for invitations would leave most of them never filled.
+//   public   the admin's, from the dashboard: the stakes are the house's and the table stays open.
+//
+// A room is never closed for standing empty; its owner shuts it, or the admin shuts theirs.
+
+const nameKey = (roomId) => `big2_room_name:${roomId}`;
+
+// One list of columns, so a room reads the same whether it is asked for on its own or in the lobby.
+const ROOM_COLUMNS = `r.id, r.owner_id, r.kind, r.seats, r.per_card, r.base_stake, r.settle_all, r.status, r.created_at,
+  (SELECT value FROM settings WHERE key = 'big2_room_name:' || r.id) AS name,
+  (SELECT COUNT(*) FROM big2_room_members m WHERE m.room_id = r.id) AS member_count,
+  (SELECT g.id FROM big2_games g WHERE g.room_id = r.id AND g.status = 'playing') AS game_id`;
+const roomRows = `SELECT ${ROOM_COLUMNS} FROM big2_rooms r`;
+
+const shaped = (row) => ({
+  ...row,
+  settle_all: Number(row.settle_all) === 1,
+  seats_left: Math.max(0, Number(row.seats) - Number(row.member_count)),
+  playing: row.game_id !== null && row.game_id !== undefined,
+});
+
+export async function big2Room(tx, roomId) {
+  const row = await one(tx, `${roomRows} WHERE r.id = ?`, [roomId]);
+  return row ? shaped(row) : null;
+}
+
+export async function openBig2Rooms(tx) {
+  return (await all(tx, `${roomRows} WHERE r.status = 'open' ORDER BY r.kind DESC, r.id DESC`)).map(shaped);
+}
+
+// Every table the player is sitting at, and every open table they could walk into: one list, with
+// `joined` saying which is which, because that is the one screen the app shows.
+export async function big2Lobby(tx, userId) {
+  return (await all(tx, `SELECT ${ROOM_COLUMNS},
+    EXISTS (SELECT 1 FROM big2_room_members m WHERE m.room_id = r.id AND m.user_id = ?) AS joined
+    FROM big2_rooms r WHERE r.status = 'open' ORDER BY r.kind DESC, r.id DESC`, [userId]))
+    .map((row) => ({ ...shaped(row), joined: Number(row.joined) === 1 }));
+}
+
+export async function createBig2Room(tx, { userId, name, seats, perCard, baseStake, settleAll, kind = 'private' }) {
+  if (!Number.isInteger(seats) || seats < MIN_PLAYERS || seats > MAX_PLAYERS) {
+    throw badRequest(`ကစားသမား ${MIN_PLAYERS} မှ ${MAX_PLAYERS} ဦး အတွင်း ဖြစ်ရမည်`);
+  }
+  await assertRoomStakes(tx, { perCard, baseStake });
+  const room = await one(tx, `INSERT INTO big2_rooms(owner_id, kind, seats, per_card, base_stake, settle_all)
+    VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, [userId, kind, seats, perCard, baseStake, settleAll ? 1 : 0]);
+  if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [nameKey(room.id), name] });
+  // The admin's tables are the house's and the admin does not sit at them; a player's own table
+  // seats them at once, as opening it is how they sit down.
+  if (kind === 'private') {
+    await tx.execute({ sql: 'INSERT INTO big2_room_members(room_id, user_id) VALUES (?, ?)', args: [room.id, userId] });
+  }
+  return big2Room(tx, room.id);
+}
+
+export async function updateBig2Room(tx, roomId, { name, seats, perCard, baseStake, settleAll }) {
+  const room = await one(tx, `SELECT id, seats, per_card, base_stake, settle_all FROM big2_rooms
+    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
+  if (!room) throw notFound('Room not found');
+  if (await one(tx, `SELECT id FROM big2_games WHERE room_id = ? AND status = 'playing'`, [roomId])) {
+    throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
+  }
+  const next = {
+    seats: seats ?? Number(room.seats),
+    perCard: perCard ?? Number(room.per_card),
+    baseStake: baseStake ?? Number(room.base_stake),
+    settleAll: settleAll ?? Number(room.settle_all) === 1,
+  };
+  if (!Number.isInteger(next.seats) || next.seats < MIN_PLAYERS || next.seats > MAX_PLAYERS) {
+    throw badRequest(`ကစားသမား ${MIN_PLAYERS} မှ ${MAX_PLAYERS} ဦး အတွင်း ဖြစ်ရမည်`);
+  }
+  await assertRoomStakes(tx, { perCard: next.perCard, baseStake: next.baseStake });
+  const seated = await one(tx, 'SELECT COUNT(*) AS n FROM big2_room_members WHERE room_id = ?', [roomId]);
+  if (Number(seated.n) > next.seats) throw badRequest('ထိုင်ထားသူ အရေအတွက်ထက် နည်းသော ထိုင်ခုံ သတ်မှတ်လို့ မရပါ');
+  await tx.execute({ sql: 'UPDATE big2_rooms SET seats = ?, per_card = ?, base_stake = ?, settle_all = ? WHERE id = ?',
+    args: [next.seats, next.perCard, next.baseStake, next.settleAll ? 1 : 0, roomId] });
+  if (name !== undefined) {
+    if (name) {
+      await tx.execute({ sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, args: [nameKey(roomId), name] });
+    } else await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [nameKey(roomId)] });
+  }
+  return big2Room(tx, roomId);
+}
+
+export async function joinBig2Room(tx, roomId, userId) {
+  const room = await one(tx, `SELECT id, seats FROM big2_rooms WHERE id = ? AND status = 'open'`, [roomId]);
+  if (!room) throw notFound('Room not found');
+  if (await one(tx, 'SELECT user_id FROM big2_room_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) {
+    return big2Room(tx, roomId);
+  }
+  // A game under way is played out by the players who were dealt in; the new seat plays from the
+  // next one.
+  const seated = await one(tx, 'SELECT COUNT(*) AS n FROM big2_room_members WHERE room_id = ?', [roomId]);
+  if (Number(seated.n) >= Number(room.seats)) throw badRequest(`စားပွဲ ပြည့်နေပါသည် — အများဆုံး ${room.seats} ဦး`);
+  await tx.execute({ sql: 'INSERT INTO big2_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  return big2Room(tx, roomId);
+}
+
+export async function leaveBig2Room(tx, roomId, userId) {
+  const seat = await one(tx, `SELECT m.user_id FROM big2_room_members m JOIN big2_rooms r ON r.id = m.room_id
+    WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, userId]);
+  if (!seat) throw notFound('Room not found');
+  // A player in a game that is still being played cannot walk away from what they owe.
+  const playing = await one(tx, `SELECT g.id FROM big2_games g JOIN big2_game_seats s ON s.game_id = g.id
+    WHERE g.room_id = ? AND g.status = 'playing' AND s.user_id = ?`, [roomId, userId]);
+  if (playing) throw badRequest('ကစားနေသော ပွဲ ပြီးမှ ထွက်နိုင်ပါမည်');
+  await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  return { ok: true };
+}
+
+export async function closeBig2Room(tx, roomId, { userId = null, admin = false } = {}) {
+  const room = await one(tx, `SELECT id, owner_id, kind FROM big2_rooms WHERE id = ? AND status = 'open'`, [roomId]);
+  if (!room) throw notFound('Room not found');
+  if (!admin && Number(room.owner_id) !== userId) throw forbidden('ကစားခန်း ဖွင့်ထားသူသာ ပိတ်နိုင်သည်');
+  if (!admin && room.kind === 'public') throw forbidden('အများသုံး ကစားခန်းကို admin သာ ပိတ်နိုင်သည်');
+  if (await one(tx, `SELECT id FROM big2_games WHERE room_id = ? AND status = 'playing'`, [roomId])) {
+    throw badRequest('ကစားနေသော ပွဲ ရှိနေပါသည် — ပွဲပြီးမှ ပိတ်နိုင်ပါမည်');
+  }
+  await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ?', args: [roomId] });
+  await tx.execute({ sql: `UPDATE big2_rooms SET status = 'closed', closed_at = datetime('now') WHERE id = ?`, args: [roomId] });
+  await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [nameKey(roomId)] });
+  return { ok: true };
+}
+
+// The defaults a player is offered when they open a table of their own, and the ceilings they have
+// to stay inside: the app asks for this before it shows the form.
+export async function big2RoomTerms(tx) {
+  const settings = await big2Settings(tx);
+  return {
+    per_card: settings.per_card,
+    per_card_max: settings.per_card_max,
+    base_stake: settings.base_stake,
+    base_stake_max: settings.base_stake_max,
+    settle_all: settings.settle_all,
+    fee_percent: settings.fee_percent,
+    turn_seconds: settings.turn_seconds,
+    min_players: MIN_PLAYERS,
+    max_players: MAX_PLAYERS,
+  };
+}

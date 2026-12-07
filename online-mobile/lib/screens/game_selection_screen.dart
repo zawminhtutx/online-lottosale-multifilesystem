@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'game_wallet_screen.dart';
 import 'online_players_screen.dart';
+import 'big2_rooms_screen.dart';
 import 'shan_rooms_screen.dart';
 
 class GameSelectionScreen extends StatelessWidget {
@@ -31,8 +32,18 @@ class GameSelectionScreen extends StatelessWidget {
         Card(child: ListTile(
           leading: const CircleAvatar(child: Icon(Icons.style)),
           title: const Text('ရှမ်းကိုးမီး'),
+          subtitle: const Text('ဒိုင်နှင့် ထိုးသား — ဖဲ ၂/၃ ချပ် အပေါက်'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShanRoomsScreen())),
+        )),
+        // The house's second game. It is switched on by the admin, and the screen says so itself
+        // when it is off, rather than the button being hidden and the player left wondering.
+        Card(child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.filter_2)),
+          title: const Text('ဘစ်ဂျူး (Big 2)'),
+          subtitle: const Text('ဒိုင်မရှိ — ဖဲ ၁၃ ချပ်စီ၊ အရင်ကုန်သူ နိုင်'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const Big2RoomsScreen())),
         )),
       ],
     ),

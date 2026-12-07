@@ -23,6 +23,7 @@ import 'purchase_terms_screen.dart';
 import 'settings_screen.dart';
 import 'shan_bot_settings_screen.dart';
 import 'game_point_vouchers_screen.dart';
+import 'big2_screen.dart';
 import 'game_room_screen.dart';
 import 'wallet_report_screen.dart';
 
@@ -46,7 +47,7 @@ class HomeScreen extends StatefulWidget {
 
 // The admin opens master accounts and the system-wide pages (the money report and the game point
 // cards) — nothing of a master's book. Same split as the dashboard sidebar (public/admin/js/app.js).
-const _adminTiles = {'Masters', 'Game Room', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
+const _adminTiles = {'Masters', 'Game Room', 'ဘစ်ဂျူး', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
 // Game point cards are printed money: the admin prints them, and so does a master the admin has
 // switched on (Session.sellsPointCards).
 const _pointCardTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
@@ -57,7 +58,7 @@ const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
 // (အရောင်း → အပါတ်စဥ်ရွေးရန်), so the agent's dashboard does not carry it.
 const _notForAgent = {'Agents', 'အပါတ်စဥ်'};
 // The admin's alone: opening master accounts, and the game room the whole system shares.
-const _adminOnlyTiles = {'Masters', 'Admins', 'Game Room'};
+const _adminOnlyTiles = {'Masters', 'Admins', 'Game Room', 'ဘစ်ဂျူး'};
 
 // Does this role open the tile? Written as statements, and outside the screen so the role split can
 // be tested on its own: an `if ... else` inside a list literal binds its `else` to the nearest inner
@@ -88,6 +89,7 @@ final _allTiles = <_Tile>[
   _Tile('အလျော်အဆ', Icons.emoji_events, const Color(0xFFCA8A04), (_) => const PrizeRatesScreen()),
   _Tile('အလျော်အဆတွဲ', Icons.link, const Color(0xFF7C3AED), (_) => const PrizeAssignScreen()),
   _Tile('Game Room', Icons.casino, const Color(0xFF15803D), (_) => const GameRoomScreen()),
+  _Tile('ဘစ်ဂျူး', Icons.filter_2, const Color(0xFF0F766E), (_) => const Big2Screen()),
   _Tile('Masters', Icons.workspace_premium, const Color(0xFFBE185D), (_) => const AccountsScreen(role: 'master')),
   _Tile('Admins', Icons.admin_panel_settings, const Color(0xFF7C3AED), (_) => const AccountsScreen(role: 'admin')),
 ];

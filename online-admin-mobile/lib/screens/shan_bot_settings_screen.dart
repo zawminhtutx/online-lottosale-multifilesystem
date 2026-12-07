@@ -17,7 +17,6 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   int playerWinTarget = 50;
   Set<int> drawPoints = {0, 1, 2, 3, 4};
   String mode = 'auto';
-  String bankerMode = 'rotation';
   bool catchEnabled = true, loading = true, saving = false;
 
   String? error;
@@ -42,7 +41,6 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         minimumBetPercent.text = '${value['minimum_bet_percent'] ?? 10}';
         standAt = value['stand_at'] as int;
         mode = value['mode'] as String;
-        bankerMode = value['banker_mode'] as String? ?? 'rotation';
         playerWinTarget = value['player_win_target'] as int? ?? 50;
         drawPoints = value['draw_points'] is List ? (value['draw_points'] as List).cast<int>().toSet() : {for (var i = 0; i < standAt && i < 8; i++) i};
         catchEnabled = value['catch_enabled'] == true;
@@ -92,7 +90,7 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
     }
     setState(() => saving = true);
     try {
-      await Api.instance.put('/shan/settings', {'bankroll': amount, 'mode': mode, 'banker_mode': bankerMode, 'minimum_bet_percent': minimumRate, 'stand_at': standAt, 'catch_enabled': catchEnabled, 'player_win_fee_percent': playerRate, 'banker_profit_fee_percent': bankerRate, if (mode == 'target') 'player_win_target': playerWinTarget, if (mode == 'manual') 'draw_points': drawPoints.toList()..sort()});
+      await Api.instance.put('/shan/settings', {'bankroll': amount, 'mode': mode, 'minimum_bet_percent': minimumRate, 'stand_at': standAt, 'catch_enabled': catchEnabled, 'player_win_fee_percent': playerRate, 'banker_profit_fee_percent': bankerRate, if (mode == 'target') 'player_win_target': playerWinTarget, if (mode == 'manual') 'draw_points': drawPoints.toList()..sort()});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('သိမ်းဆည်းပြီးပါပြီ')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -127,8 +125,10 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         TextField(controller: playerFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Player အနိုင်ငွေ အကောက် (%)', suffixText: '%')),
         TextField(controller: bankerFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'ဒိုင်အလှည့်ပြီး အမြတ်အကောက် (%)', suffixText: '%')),
         const SizedBox(height: 16),
-        DropdownButtonFormField<String>(initialValue: bankerMode, decoration: const InputDecoration(labelText: 'ဒိုင်စနစ်'), items: const [DropdownMenuItem(value: 'rotation', child: Text('အလှည့်ကျ ဒိုင်')), DropdownMenuItem(value: 'bot_only', child: Text('Bot တစ်ဦးတည်း ဒိုင်'))], onChanged: (value) { if (value != null) setState(() => bankerMode = value); }),
-        const Text('စနစ်အသစ်သည် လက်ရှိဒိုင်အလှည့် ပြီးမှ စတင်သက်ရောက်မည်။'),
+        // ဒိုင်စနစ် is each room's own setting now, picked when the admin opens a public room
+        // (Game Room → ကစားခန်းများ), so it is no longer one switch for the whole system.
+        const Text('ဒိုင်စနစ် (အလှည့်ကျ / Bot တစ်ဦးတည်း) ကို ကစားခန်းတစ်ခုစီအတွက် Game Room → ကစားခန်းများ တွင် ရွေးရသည်။',
+          style: TextStyle(color: Colors.black54)),
         TextField(controller: bankroll, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bot ဒိုင် မတည်ငွေ')),
         TextField(controller: minimumBetPercent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'မတည်ငွေအပေါ် အနည်းဆုံးလောင်းကြေး (%)', suffixText: '%')),
         const Text('ဥပမာ မတည်ငွေ ၅၀ point နှင့် ၁၀% ဆို အနည်းဆုံး ၅ point ဖြစ်သည်။ အပြောင်းအလဲသည် ဒိုင်အလှည့်အသစ်တွင် သက်ရောက်မည်။'),

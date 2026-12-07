@@ -1,0 +1,145 @@
+# ဘစ်ဂျူး (Big 2)
+
+The house's second game. It is not a variant of ရှမ်းကိုးမီး and shares none of its code: there is no
+banker, a card is worth its rank rather than a points total, and a game ends when somebody plays
+their last card. The two games share only the **game point wallet** a player buys points into
+(`docs/game-point-cards.md`) and the house ledger the fee is recorded in.
+
+The rules live in `src/services/big2-cards.js` (the cards and what beats what),
+`big2-settlement.js` (the money), `big2-game.js` (a game from the deal to the settlement),
+`big2-rooms.js` (the tables) and `big2-settings.js` (what the admin sets). The database is
+`db/migrations/042_big2.sql`; the API is `src/routes/big2.js`.
+
+## The cards
+
+Thirteen each, at a table of **two, three or four**. The rest of the deck stays out of the game, so
+a hand is always the same size and a loser's penalty is on the same scale at every table.
+
+**Rank**, lowest first: ၃ ၄ ၅ ၆ ၇ ၈ ၉ ၁၀ J Q K A **၂** — the 2 is the highest card in the game,
+which is what names it. **Suit**, lowest first: **ဒေါင့် › ညှင်း › ဟက် › စပိတ်**. Two cards are never
+equal, so no play is ever a draw.
+
+## What may be played
+
+| Play | What it is |
+| --- | --- |
+| **၁ ချပ်** | any card |
+| **၂ ချပ်** | two of one rank |
+| **၃ ချပ်** | three of one rank |
+| **၅ ချပ်** | one of the five hands below |
+
+The five-card hands, weakest first — a stronger kind beats a weaker one however small its cards, so
+the lowest straight flush beats four aces:
+
+**straight › flush › full house › four of a kind (with any fifth card) › straight flush**
+
+A straight runs ၃-၄-၅-၆-၇ up to ၁၀-J-Q-K-A. **The ၂ is no part of a straight**: it outranks the ace
+here, which would make J-Q-K-A-၂ look like a run and A-၂-၃-၄-၅ like one wrapped round the end.
+Every other five-card hand may hold a ၂ freely. Four of a kind on its own is not a play — it goes
+with a fifth card.
+
+Two hands of the same kind are separated by the card that decides each: the three of a kind in a
+full house, the four in four of a kind, and the highest card otherwise. A tie on rank goes to the
+suit.
+
+## How a game runs
+
+- **Who opens.** Whoever holds the **၃ ဒေါင့်**, and their first play must include it. At a table of
+  two or three that card may not have been dealt at all; then whoever holds the lowest card in play
+  opens, with anything.
+- **Answering.** A play is answered only by **the same number of cards**, and only by one that beats
+  it. A player who cannot or will not **ဖြတ်မည် (pass)**.
+- **Nobody passes to a clear table.** Whoever is on turn with nothing to beat has to play.
+- **A trick.** When everybody else has passed, the table is cleared and whoever led it leads again,
+  with any play they like.
+- **The clock.** A player has the admin's window (`turn_seconds`, 30 by default) to move. Running out
+  passes for them, or — where they have to lead — plays their lowest single card, so one chair cannot
+  hold up a game. Every player's own view of the table takes that move, so the game carries on as
+  soon as anybody looks at it.
+- **The end.** The first player to play their last card wins, and the game settles at once.
+
+## What a game costs
+
+A game is played for a **rate a card** (ကဒ်တစ်ချပ်), **entry money** (ပွဲဝင်ကြေး), or both — the table
+says which when it is opened.
+
+The cards still in a hand cost more the more of them there are, which is what keeps a hopeless hand
+being played out rather than sat on:
+
+| Cards left | Cost |
+| --- | --- |
+| 1–7 | the rate, a card |
+| 8–9 | **2×** |
+| 10–12 | **3×** |
+| 13 (not one card played) | **4×** |
+
+Then, with the winner's hand empty:
+
+- **နိုင်သူသာ ရှင်း** — each loser pays their own hand to the winner, and nothing to each other;
+- **ပတ်လှည့်ရှင်း** — every pair of players settles the difference between their hands, so a player
+  left holding two cards collects from one holding ten even though neither won.
+
+Entry money always goes to the winner. The settlement sums to nought before the fee: this game moves
+points between the players and creates none. **The house takes its cut of winnings alone**
+(`fee_percent`), never of what a player put in or lost, and only when there is a ledger to record it
+in.
+
+**In the money report.** Big 2 moves the same game point wallet as ရှမ်းကိုးမီး and writes the same
+kinds of row — `bet` for the hold, `win` or `refund` for what comes back — so a player's Big 2 play
+shows up in **ဂိမ်းပွိုင့် ငွေစာရင်း** beside their ရှမ်းကိုးမီး play rather than being invisible there.
+One Big 2 game is one `bet` row, so that report's **လက်ရေ** column counts a Big 2 game as one.
+
+**Held up front.** When the cards come out, the most the game can cost a player is taken out of their
+wallet — the entry money, and a whole hand never played, against every opponent where the table
+settles all round. Nobody plays a hand they cannot pay for. What is left of the hold comes back with
+the result in it when the game settles, and `big2_game_seats` keeps every figure: what was held, the
+cards left, the penalty, the result and the fee.
+
+## The tables
+
+A table is opened by a player or by the admin, and anybody may walk into one with a free seat —
+a table of two to four needs filling, so there are no invitations here.
+
+- **A player's table** (`kind='private'`): opening it is how its owner sits down. They name what it
+  is played for, inside the admin's ceilings, and the game there is started by them. They shut it
+  when nobody is playing; it is never closed for standing empty.
+- **The admin's table** (`kind='public'`): from the dashboard, **Game Room → ဘစ်ဂျူး (Big 2)**. The
+  stakes are the house's and set exactly; anybody seated may start a game. The admin shuts it.
+
+A table's stakes are changed **between games only**: a game being played was dealt on the figures
+its players were shown.
+
+## What the admin sets
+
+Dashboard → **Game Room → ဘစ်ဂျူး (Big 2)** (`GET`/`PUT /api/big2/settings`):
+
+| Setting | What it does |
+| --- | --- |
+| ဖွင့်မည် (`enabled`) | Offers the game to players at all. Off, the player app's ဘစ်ဂျူး button says so. |
+| ကဒ်တစ်ချပ် (`per_card`) | The rate a player's own table is offered, and `per_card_max` the most they may set. |
+| ပွဲဝင်ကြေး (`base_stake`) | The entry money a table is offered, and `base_stake_max` its ceiling. |
+| ငွေရှင်းစနစ် (`settle_all`) | ပတ်လှည့်ရှင်း or နိုင်သူသာ, as the default a table is opened with. |
+| အကောက် (`fee_percent`) | The house's cut of a player's winnings. |
+| အလှည့် အချိန် (`turn_seconds`) | How long a player has to play or pass. |
+
+## The API
+
+Players (every route needs the game switched on):
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | `/api/big2/features` | Whether it is on, and what a table may be played for |
+| GET | `/api/big2/rooms` | The lobby: every open table, with `joined` |
+| POST | `/api/big2/rooms` | Open a table: `name`, `seats`, `per_card`, `base_stake`, `settle_all` |
+| POST | `/api/big2/rooms/:id/join` `/leave` `/close` | Take a seat, give it up, shut your own table |
+| GET | `/api/big2/rooms/:id/table` | The table: the room, who is at it, and the game as this player may see it |
+| POST | `/api/big2/rooms/:id/start` | Deal a game |
+| POST | `/api/big2/games/:id/play` | `{ "cards": [{ "rank": "3", "suit": "diamonds" }] }` |
+| POST | `/api/big2/games/:id/pass` | Pass |
+| GET | `/api/big2/games/:id/result` | What a finished game did, seat by seat |
+
+Admin: `GET`/`PUT /api/big2/settings`, and `GET`/`POST /api/big2/rooms-admin`,
+`PATCH`/`POST …/:id/close` for the house's own tables.
+
+`private_state` — the hands, the cards on the table and whose turn it is — is never served as it
+stands. Each player is shown **their own cards and nothing but the count of everybody else's**.

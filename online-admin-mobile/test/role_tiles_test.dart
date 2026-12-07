@@ -21,7 +21,7 @@ const bookTiles = ['အရောင်း', 'အဝယ်', 'စလစ်မျ�
 void main() {
   test('the admin opens masters and the game pages only', () {
     final tiles = dashboardTileLabels(signedInAs('admin'));
-    expect(tiles, [walletReport, pointCards, 'Game Room', 'Masters']);
+    expect(tiles, [walletReport, pointCards, 'Game Room', 'ဘစ်ဂျူး', 'Masters']);
     for (final leaked in bookTiles) {
       expect(tiles, isNot(contains(leaked)), reason: '$leaked belongs to a master, not the admin');
     }
@@ -37,6 +37,9 @@ void main() {
     expect(dashboardTileLabels(signedInAs('master')), isNot(contains('Masters')));
     expect(dashboardTileLabels(signedInAs('master')), isNot(contains('Game Room')));
     expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('Game Room')));
+    // ဘစ်ဂျူး is the house's own game, arranged by the admin alone.
+    expect(dashboardTileLabels(signedInAs('master')), isNot(contains('ဘစ်ဂျူး')));
+    expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('ဘစ်ဂျူး')));
   });
 
   test('an agent has no agents, no purchases, no terms and no prize rates of its own', () {
