@@ -130,12 +130,9 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const room = await big2Room(db, roomId);
   if (!room || room.status !== 'open') throw notFound('Room not found');
   if (room.playing) {
-    // Reading the table is proof the player is back: a bot standing in for their seat stops here,
-    // and the next move is theirs again. A player whose app is closed never reads it, which is why
-    // the bot plays on for them (services/big2-game.js).
-    await withTransaction((tx) => resumeBig2Seat(tx, room.game_id, req.user.id)).catch(() => null);
-    // Then the table moves itself on: a seat that has let its window run out is stood in for, and
-    // every bot — the house's own and the ones standing in — takes its turn.
+    // The table moves itself on when it is read: a seat that has let its window run out is stood
+    // in for, and every bot — the house's own and the ones standing in — takes its turn. Reading
+    // is not how a player takes their seat back; asking for it is (POST /games/:id/resume).
     await withTransaction((tx) => advanceBig2IfIdle(tx, room.game_id)).catch(() => null);
     await withTransaction((tx) => advanceBig2Bots(tx, room.game_id)).catch(() => null);
   }
@@ -185,6 +182,13 @@ players.post('/games/:gameId/pass', async (req, res) => {
   const passed = await withTransaction((tx) => passBig2(tx, { gameId, userId: req.user.id }));
   await withTransaction((tx) => advanceBig2Bots(tx, gameId)).catch(() => null);
   res.json(passed);
+});
+
+// ပြန်ကစားမည်: the player is back and wants their seat. Whatever was standing in for it stops and
+// the next move is theirs, with a fresh window (services/big2-game.js).
+players.post('/games/:gameId/resume', async (req, res) => {
+  const gameId = idSchema.parse(req.params.gameId);
+  res.json(await withTransaction((tx) => resumeBig2Seat(tx, gameId, req.user.id)));
 });
 
 players.get('/games/:gameId/result', async (req, res) => {

@@ -12,7 +12,9 @@ import { badRequest } from '../errors.js';
 //   settle_all     ပတ်လှည့်ရှင်း: whether every player settles with every other by default, rather
 //                  than the winner alone collecting;
 //   fee_percent    what the house takes of a player's winnings;
-//   turn_seconds   how long a player has to play or pass before the table acts for them.
+//   turn_seconds   how long a player has to play or pass before a bot stands in for their seat.
+//                  Twenty seconds: long enough to read a hand, short enough that a table is not
+//                  held up by somebody who has put their phone down (services/big2-game.js).
 export const BIG2_DEFAULTS = Object.freeze({
   enabled: false,
   per_card: 100,
@@ -21,7 +23,7 @@ export const BIG2_DEFAULTS = Object.freeze({
   base_stake_max: 100000,
   settle_all: false,
   fee_percent: 5,
-  turn_seconds: 30,
+  turn_seconds: 20,
 });
 
 const KEY = 'big2_settings';

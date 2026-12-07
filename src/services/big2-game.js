@@ -245,9 +245,13 @@ export async function standInForBig2Seat(tx, gameId, userId) {
   return { stood_in: true };
 }
 
-// The player is back: whatever was standing in for their seat stops, and the next move is theirs.
-// Their own view of the table calls this, so simply looking at the game again is enough — a player
-// whose app is closed never does, which is why the bot plays on for them (routes/big2.js).
+// The player takes their seat back: whatever was standing in for it stops, and the next move is
+// theirs with a fresh window to make it in.
+//
+// This is asked for — the ပြန်ကစားမည် button — rather than taken from their app reading the table.
+// A phone left on a table polls the game every second and a half, so reading it is no proof that
+// anybody is there; doing something is. A player who has logged out or walked away never asks, and
+// the bot plays their hand out (routes/big2.js).
 export async function resumeBig2Seat(tx, gameId, userId) {
   const game = await one(tx, `SELECT id, private_state FROM big2_games WHERE id = ? AND status = 'playing'`, [gameId]);
   if (!game) return { resumed: false };
@@ -329,7 +333,14 @@ export async function settleBig2Game(tx, { gameId, winnerId }) {
   }
   await tx.execute({ sql: `UPDATE big2_games SET status = 'settled', winner_user_id = ?, settled_at = datetime('now') WHERE id = ?`,
     args: [winnerId, gameId] });
-  return { gameId, winner_user_id: winnerId, seats: settled };
+  // A seat a bot had to stand in for belonged to somebody who was not there: now the game is over
+  // and settled to them, they leave the table rather than being dealt into the next one. The
+  // house's own bots keep their seats — the table is theirs to hold (services/big2-bot.js).
+  const away = (state.botFor ?? []).filter((id) => !bots.includes(Number(id)));
+  for (const userId of away) {
+    await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ? AND user_id = ?', args: [game.room_id, userId] });
+  }
+  return { gameId, winner_user_id: winnerId, seats: settled, left: away };
 }
 
 // What a finished game did, for the table to show afterwards and for a player to read back.

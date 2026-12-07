@@ -228,7 +228,7 @@ test('a table is shut by whoever opened it, once nobody is playing', async () =>
 // A player who walks out of a game, or whose phone stops answering, has a bot stand in for their
 // seat: the table is not left waiting on somebody who is not there, and the game is still theirs —
 // their own stake, their own win or loss. Looking at the table again hands it back to them.
-test('a bot stands in for a seat whose player has gone, and hands it back when they look', async () => {
+test('a bot stands in for a seat whose player has gone, and hands it back when they ask', async () => {
   const room = (await request('POST', '/api/big2/rooms', tokens['big2-one'], { name: 'Stand in', seats: 2, per_card: 100 })).body;
   assert.equal((await request('POST', `/api/big2/rooms/${room.id}/join`, tokens['big2-two'])).status, 200);
   const started = await request('POST', `/api/big2/rooms/${room.id}/start`, tokens['big2-one']);
@@ -240,8 +240,8 @@ test('a bot stands in for a seat whose player has gone, and hands it back when t
   assert.deepEqual(view.game.players.map((player) => player.bot_played), [false, false]);
   assert.equal(view.game.my_seat_bot_played, false);
 
-  // The window runs out on whoever has the move: the table is read with the clock moved past it,
-  // which is what a phone that stopped answering looks like from here.
+  // The window runs out on whoever has the move: twenty seconds of doing nothing, which is what a
+  // phone put down, an app closed or a player logged out looks like from here.
   const turn = view.game.turn_user_id;
   const awayToken = turn === ids['big2-one'] ? tokens['big2-one'] : tokens['big2-two'];
   const otherToken = turn === ids['big2-one'] ? tokens['big2-two'] : tokens['big2-one'];
@@ -250,31 +250,28 @@ test('a bot stands in for a seat whose player has gone, and hands it back when t
   awayState.turnDeadlineMs = 1;
   await db.execute({ sql: 'UPDATE big2_games SET private_state = ? WHERE id = ?', args: [JSON.stringify(awayState), gameId] });
 
-  // The other player reads the table: the absent seat is stood in for, and the bot plays it.
+  // Anybody reading the table is enough for the stand-in to happen and the bot to play the hand.
   view = (await request('GET', `/api/big2/rooms/${room.id}/table`, otherToken)).body;
-  const stoodIn = view.game === null
-    ? null
-    : view.game.players.find((player) => player.user_id === turn);
-  if (view.game !== null) {
-    assert.ok(stoodIn.bot_played || view.game.turn_user_id !== turn,
-      'the seat should be stood in for, or already played for');
-  }
+  assert.ok(view.game === null || JSON.parse((await db.execute({ sql: 'SELECT private_state FROM big2_games WHERE id = ?', args: [gameId] })).rows[0].private_state).botFor.includes(turn),
+    'the seat that went quiet should be stood in for');
 
-  // And the player who was away looks at the table again: the seat is theirs once more.
-  const back = (await request('GET', `/api/big2/rooms/${room.id}/table`, awayToken)).body;
-  if (back.game !== null) {
-    assert.equal(back.game.my_seat_bot_played, false);
+  // Reading the table is not how the player gets it back — a phone left on a table reads it every
+  // second and a half — so it is still stood in for when they look.
+  if (view.game !== null) {
+    const looked = (await request('GET', `/api/big2/rooms/${room.id}/table`, awayToken)).body;
+    if (looked.game !== null) assert.equal(looked.game.my_seat_bot_played, true);
+    // Asking for it is: ပြန်ကစားမည်.
+    const resumed = await request('POST', `/api/big2/games/${gameId}/resume`, awayToken);
+    assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+    const mine = (await request('GET', `/api/big2/rooms/${room.id}/table`, awayToken)).body;
+    if (mine.game !== null) assert.equal(mine.game.my_seat_bot_played, false);
   }
 
   // Walking out of a game that is being played is allowed, and a bot plays the hand out.
   const left = await request('POST', `/api/big2/rooms/${room.id}/leave`, awayToken);
   assert.equal(left.status, 200, JSON.stringify(left.body));
-  const row = (await db.execute({ sql: 'SELECT status, private_state FROM big2_games WHERE id = ?', args: [gameId] })).rows[0];
-  if (row.status === 'playing') {
-    assert.ok(JSON.parse(row.private_state).botFor.includes(ids[turn === ids['big2-one'] ? 'big2-one' : 'big2-two']) ||
-      JSON.parse(row.private_state).botFor.length > 0, 'the seat that left should be stood in for');
-  }
-  // The game is played out by whoever is left and the bots, and settles with every seat in it.
+
+  // The game is played out by whoever is left and the bot standing in, and settles with every seat.
   let guard = 0;
   let table = (await request('GET', `/api/big2/rooms/${room.id}/table`, otherToken)).body;
   while (guard < 160 && table.game) {
@@ -298,8 +295,18 @@ test('a bot stands in for a seat whose player has gone, and hands it back when t
   assert.equal(table.game, null, 'the game should have been played out');
   assert.equal(table.last_result.seats.length, 2);
   assert.equal(table.last_result.seats.reduce((sum, seat) => sum + Number(seat.delta), 0), 0);
-  await request('POST', `/api/big2/rooms/${room.id}/leave`, otherToken);
-  await request('POST', `/api/big2/rooms/${room.id}/close`, tokens['big2-one']).catch(() => null);
+
+  // And the seat a bot had to stand in for is out of the room: its player was not there, so they
+  // are not dealt into the next game.
+  const members = (await db.execute({ sql: 'SELECT user_id FROM big2_room_members WHERE room_id = ?', args: [room.id] })).rows
+    .map((member) => Number(member.user_id));
+  assert.ok(!members.includes(turn), 'the player who was stood in for should have left the table');
+
+  for (const token of [otherToken, tokens['big2-one'], tokens['big2-two']]) {
+    await request('POST', `/api/big2/rooms/${room.id}/leave`, token);
+  }
+  await request('POST', `/api/big2/rooms/${room.id}/join`, tokens['big2-one']);
+  assert.equal((await request('POST', `/api/big2/rooms/${room.id}/close`, tokens['big2-one'])).status, 200);
 });
 
 test("the admin's own tables are on the lobby, filled by the house's bots", async () => {

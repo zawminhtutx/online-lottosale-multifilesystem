@@ -8,6 +8,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import 'big2_plays.dart';
+import 'big2_result_overlay.dart';
 import 'big2_table.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
@@ -41,6 +42,11 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   // landed, whoever put it there, and that is what the sound is for.
   int _playsSeen = 0;
   int? _gameSeen;
+  // The settled game this player has already been shown the result of, and the wallet as it stood
+  // before that game paid out — the overlay counts from the one to the other.
+  int? _resultShown;
+  int? _walletBefore;
+  Map? _result;
   Timer? _poll;
   Timer? _tick;
 
@@ -76,6 +82,22 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
       if (gameId != null && gameId == _gameSeen && plays > _playsSeen) SoundService.instance.big2Play();
       _gameSeen = gameId;
       _playsSeen = plays;
+      // A game this player was in has just settled: WIN or LOSE, what it came to, and the chips
+      // going into or out of their wallet (big2_result_overlay.dart).
+      final settled = data['last_result'] as Map?;
+      final settledId = (settled?['id'] as num?)?.toInt();
+      if (game == null && settled != null && settledId != null && settledId != _resultShown) {
+        final me = context.read<Session>().user?['id'];
+        final seat = (settled['seats'] as List? ?? const []).cast<Map>()
+            .where((row) => row['user_id'] == me).firstOrNull;
+        if (seat != null) {
+          final wallet = (data['my_points'] as num?)?.toInt() ?? 0;
+          final moved = ((seat['delta'] as num?)?.toInt() ?? 0) - ((seat['fee'] as num?)?.toInt() ?? 0);
+          _resultShown = settledId;
+          _walletBefore = wallet - moved;
+          _result = seat;
+        }
+      }
       setState(() {
         table = data;
         error = null;
@@ -104,6 +126,40 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
     final route = ModalRoute.of(context);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
     navigator.popUntil((entry) => entry == route || entry.isFirst);
+    if (navigator.canPop()) navigator.pop();
+  }
+
+  // Out of the table: the seat is given up at once, so the player is no longer among its players
+  // and nothing waits on them. A game being played is finished by a bot standing in for them, and
+  // their own stake and result are still theirs (services/big2-rooms.js).
+  Future<void> _leave() async {
+    final playing = (table?['game'] as Map?) != null;
+    if (playing) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('စားပွဲမှ ထွက်မည်'),
+          content: const Text('ပွဲ ကစားနေဆဲ ဖြစ်သည် — ထွက်ပါက Bot က သင့်ကိုယ်စား ဖဲကို ဆက်ချပေးမည်။ '
+              'ပွဲပြီးပါက အရှုံးအနိုင်ကို သင့်ပွိုင့်တွင် ရှင်းမည်။'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မထွက်တော့ပါ')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထွက်မည်')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => busy = true);
+    try {
+      await Api.instance.post('/big2/rooms/${widget.roomId}/leave', {});
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    _closed = true; // the table is behind us: no polling it, no leaving it twice
     if (navigator.canPop()) navigator.pop();
   }
 
@@ -175,7 +231,12 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
     // since the bots hold the other seats and there is nobody to wait for.
     final canStart = game == null && atTable >= 2 && (iAmOwner || room['kind'] == 'public');
 
-    return Scaffold(
+    final body = PopScope(
+      // The phone's own back gesture is the same thing as the button: leave the table, not just the
+      // screen, so a player is never left seated at a table they think they have walked out of.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop && !busy) _leave(); },
+      child: Scaffold(
       backgroundColor: const Color(0xff101f24),
       endDrawer: _drawer(room, members, me),
       // The table above, the buttons below it: nothing is laid over the player's own cards, which
@@ -194,13 +255,31 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
             }),
             lastResult: table!['last_result'] as Map?,
             seconds: _seconds,
+            myPoints: (table!['my_points'] as num?)?.toInt(),
           )),
 
-          // The way out, the table's name, and the drawer of figures.
+          // The way out, the table's name, and the drawer of figures. Leaving is its own button:
+          // walking off the screen used to leave the player sitting at the table, counted among its
+          // players and waited on by it.
           Positioned(top: 0, left: 0, right: 0, child: SafeArea(
             child: Row(children: [
-              IconButton(onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back, color: Colors.white)),
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : _leave,
+                  icon: const Icon(Icons.logout, size: 16),
+                  label: const Text('ထွက်မည်'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xffffc9a3),
+                    side: const BorderSide(color: Color(0x66ffc9a3)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    minimumSize: Size.zero,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(child: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
@@ -214,7 +293,22 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
         ])),
         _bar(room, game, mine, myTurn: myTurn, onTable: onTable, canStart: canStart),
       ]),
-    );
+    ));
+    final seat = _result;
+    if (seat == null) return body;
+    // Over everything, until it is tapped away: what the game that has just finished did.
+    return Stack(children: [
+      body,
+      Big2ResultOverlay(
+        won: ((seat['cards_left'] as num?)?.toInt() ?? 1) == 0,
+        delta: (seat['delta'] as num?)?.toInt() ?? 0,
+        fee: (seat['fee'] as num?)?.toInt() ?? 0,
+        cardsLeft: (seat['cards_left'] as num?)?.toInt() ?? 0,
+        walletBefore: _walletBefore ?? 0,
+        walletAfter: (table!['my_points'] as num?)?.toInt() ?? 0,
+        onClose: () => setState(() => _result = null),
+      ),
+    ]);
   }
 
   // What there is to do, under the cards rather than over them: the ဖဲရွေး buttons for the sizes
@@ -239,8 +333,24 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
                   : room['kind'] == 'public' ? 'ကစားသမား စောင့်ဆိုင်းနေသည်' : 'ကစားခန်း ဖွင့်ထားသူ ပွဲစသည်အထိ စောင့်ပါ',
                 style: const TextStyle(color: Colors.white70, fontSize: 12))
             else if (game['my_seat_bot_played'] == true)
-              const Text('သင့်ကိုယ်စား Bot ကစားပေးနေသည် — သင့်အလှည့်တွင် ဖဲချပါ',
-                style: TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold))
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const Text('သင့်ကိုယ်စား Bot ကစားပေးနေသည်',
+                  style: TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold)),
+                const SizedBox(width: 8),
+                // Asking is how a seat comes back: a phone left on a table reads the game every
+                // second and a half, so reading it is no proof anybody is there (routes/big2.js).
+                FilledButton(
+                  onPressed: busy ? null : () => _act(
+                    () => Api.instance.post('/big2/games/${game['id']}/resume', {}), done: 'သင့်အလှည့် ပြန်ရပါပြီ'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    minimumSize: Size.zero,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('ပြန်ကစားမည်'),
+                ),
+              ])
             else if (!myTurn)
               const Text('အခြားသူ၏ အလှည့်', style: TextStyle(color: Colors.white54, fontSize: 12))
             else if (sizes.isEmpty && onTable != null)

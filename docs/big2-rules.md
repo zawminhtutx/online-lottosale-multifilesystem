@@ -123,20 +123,27 @@ table is read, so a game between one player and three bots runs itself.
 
 ## A seat whose player has gone
 
-A game is played out whatever happens to the people at the table. When a player **walks out of a
-game** (ထွက်မည် is allowed mid-game now) or their phone **stops answering** — a line dropped, an app
-closed, a window let run out — **a bot stands in for their seat** and plays the hand as its own. The
-table is not left waiting on somebody who is not there.
+A game is played out whatever happens to the people at the table. A bot stands in for a seat when
+
+- its player has done nothing for **twenty seconds** (`turn_seconds`, the admin's to change) — a
+  phone put down, a line dropped, an app closed, a player logged out; or
+- its player **walks out of the game**, which ထွက်မည် allows mid-game.
+
+The bot plays that hand as it plays its own, so nobody waits on an empty chair.
 
 The game stays **theirs**: their stake was taken when the cards came out and their win or loss is
 settled to them at the end, bot or no bot. The house is not on that side of it — standing in is not
 the house playing, only the hand being finished.
 
-**Looking at the table hands it back.** Reading the game again is proof enough that the player is
-there, so their own view stops the stand-in and the next move is theirs, with a fresh window to make
-it in. A player whose app is closed never reads it, which is exactly why the bot plays on for them;
-one who is reading but not moving is stood in for again when the window runs out. The table says
-which seats are being played for (*Bot ကစားပေးနေ*), and tells the player themselves when theirs was.
+**Asking is how a seat comes back.** The player's own screen says their seat is being played for and
+offers **ပြန်ကစားမည်** (`POST /api/big2/games/:id/resume`), which stops the stand-in and gives them
+the next move with a fresh window. Reading the table is *not* enough: a phone left on a table reads
+the game every second and a half, so reading it is no proof that anybody is there — doing something
+is. A player who has logged out or walked away never asks, and the bot plays their hand out.
+
+**When the game ends, a seat that had to be stood in for leaves the table.** Its player was not
+there, so they are settled their result and taken out of the room rather than dealt into the next
+game. The house's own bots keep their seats — the table is theirs to hold.
 
 ## The tables
 
@@ -164,7 +171,7 @@ Dashboard → **Game Room → ဘစ်ဂျူး (Big 2)** (`GET`/`PUT /api/b
 | ပွဲဝင်ကြေး (`base_stake`) | The entry money a table is offered, and `base_stake_max` its ceiling. |
 | ငွေရှင်းစနစ် (`settle_all`) | ပတ်လှည့်ရှင်း or နိုင်သူသာ, as the default a table is opened with. |
 | အကောက် (`fee_percent`) | The house's cut of the pot the winner collects. 5% by default. |
-| အလှည့် အချိန် (`turn_seconds`) | How long a player has to play or pass. |
+| အလှည့် အချိန် (`turn_seconds`) | How long a player has to play or pass before a bot stands in for their seat. Twenty seconds by default. |
 
 ## At the table
 
@@ -213,6 +220,7 @@ Players (every route needs the game switched on):
 | POST | `/api/big2/rooms/:id/start` | Deal a game |
 | POST | `/api/big2/games/:id/play` | `{ "cards": [{ "rank": "3", "suit": "diamonds" }] }` |
 | POST | `/api/big2/games/:id/pass` | Pass |
+| POST | `/api/big2/games/:id/resume` | ပြန်ကစားမည်: take a seat back from the bot standing in for it |
 | GET | `/api/big2/games/:id/result` | What a finished game did, seat by seat |
 
 Admin: `GET`/`PUT /api/big2/settings`, and `GET`/`POST /api/big2/rooms-admin`,

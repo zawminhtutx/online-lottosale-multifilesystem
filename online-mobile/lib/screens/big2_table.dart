@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'big2_plays.dart' show big2CardValue;
-import 'shan_seats.dart' show shanPlayerName, shanPointLabel, shanSeatPosition;
+import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, shanSeatPosition;
 
 // The ဘစ်ဂျူး (Big 2) table, in the same felt and gold as the ရှမ်းကိုးမီး one (shan_table.dart) so
 // that the two games look like two tables of one house. It renders only what the player's own view
@@ -24,6 +24,7 @@ class Big2Table extends StatelessWidget {
     required this.onToggle,
     this.lastResult,
     this.seconds,
+    this.myPoints,
   });
 
   final Map room;
@@ -34,6 +35,8 @@ class Big2Table extends StatelessWidget {
   final void Function(Map card) onToggle;
   final Map? lastResult;
   final int? seconds;
+  /// This player's own game point balance, shown on the felt beside what the table costs.
+  final int? myPoints;
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +123,7 @@ class Big2Table extends StatelessWidget {
       _chip('ကဒ်တစ်ချပ် ${shanPointLabel((room['per_card'] as num?) ?? 0)}'),
       if (((room['base_stake'] as num?)?.toInt() ?? 0) > 0) _chip('ပွဲဝင် ${shanPointLabel(room['base_stake'] as num)}'),
       _chip(room['settle_all'] == true ? 'ပတ်လှည့်ရှင်း' : 'နိုင်သူသာ ရှင်း'),
+      if (myPoints != null) _chip('ကိုယ်ပိုင် ${shanPointLabel(myPoints!)}'),
       if (game != null && seconds != null)
         _chip(game?['my_turn'] == true ? 'သင့်အလှည့် ${seconds}s' : '${seconds}s',
           warn: game?['my_turn'] == true && seconds! <= 5),
@@ -175,6 +179,10 @@ class Big2Table extends StatelessWidget {
         Text(shanPlayerName(members, player['user_id'], userId: userId),
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+        // What that seat has in its wallet, so the table can be read for what it is worth to
+        // everybody at it, not only for the cards.
+        Text('${shanPointLabel(shanPlayerPoints(members, player['user_id']) ?? 0)} point',
+          style: const TextStyle(color: Color(0xff9effc9), fontSize: 9, fontWeight: FontWeight.bold)),
         Text(player['bot_played'] == true
             ? 'Bot ကစားပေးနေ'
             : passed ? 'Pass ထားသည်' : 'ဖဲ ${player['cards_left']} ချပ်',
