@@ -180,7 +180,8 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
       subtitle: Text(room['settle_all'] == true
           ? 'ပတ်လှည့်ရှင်း — ကစားသမားအားလုံး အချင်းချင်း ရှင်းမည်'
           : 'နိုင်သူသာ ရှင်းယူမည် — ရှုံးသူတိုင်း မိမိဖဲအတွက် ပေးရမည်'),
-      trailing: Text('${room['member_count']}/${room['seats']}'),
+      trailing: Text('${asInt(room['people_count'])}/${room['seats']}'
+          '${asInt(room['bot_count']) > 0 ? ' +${asInt(room['bot_count'])} bot' : ''}'),
     ),
   );
 
@@ -224,7 +225,15 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
         const SizedBox(height: 8),
       ],
       if (!enough) const Text('ကစားသမား အနည်းဆုံး ၂ ဦး ရောက်မှ ပွဲစနိုင်ပါမည်'),
-      if (owner)
+      // At the house's own table the bots hold the other seats, so anybody sitting at it may start
+      // a game — there is nobody to wait for (docs/big2-rules.md).
+      if (room['kind'] == 'public')
+        FilledButton.icon(
+          onPressed: busy || !enough ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('ပွဲစမည်'),
+        )
+      else if (owner)
         FilledButton.icon(
           onPressed: busy || !enough ? null : () => _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/start', {})),
           icon: const Icon(Icons.play_arrow),

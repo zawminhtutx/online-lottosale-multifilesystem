@@ -10,7 +10,7 @@ import {
   updateBig2Room,
 } from '../services/big2-rooms.js';
 import {
-  advanceBig2IfIdle, big2GameResult, passBig2, playBig2Cards, publicGame, startBig2Game,
+  advanceBig2Bots, advanceBig2IfIdle, big2GameResult, passBig2, playBig2Cards, publicGame, startBig2Game,
 } from '../services/big2-game.js';
 
 // Big 2 over the wire. The players' half needs the game switched on; the admin's half arranges it
@@ -128,7 +128,12 @@ players.get('/rooms/:roomId/table', async (req, res) => {
     WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, req.user.id]);
   const room = await big2Room(db, roomId);
   if (!room || room.status !== 'open') throw notFound('Room not found');
-  if (room.playing) await withTransaction((tx) => advanceBig2IfIdle(tx, room.game_id)).catch(() => null);
+  if (room.playing) {
+    // The table moves itself on when it is read: a seat that let its window run out is acted for,
+    // and the house's bots take their turns (services/big2-game.js).
+    await withTransaction((tx) => advanceBig2IfIdle(tx, room.game_id)).catch(() => null);
+    await withTransaction((tx) => advanceBig2Bots(tx, room.game_id)).catch(() => null);
+  }
 
   const members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM big2_room_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
@@ -153,18 +158,28 @@ players.get('/rooms/:roomId/table', async (req, res) => {
 players.post('/rooms/:roomId/start', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   const started = await withTransaction((tx) => startBig2Game(tx, { roomId, userId: req.user.id }));
-  res.status(201).json(publicGame(started.state, started.game, req.user.id));
+  // The opening hand may be a bot's, and so may the ones after it: their moves are taken before the
+  // player is shown the table, so it never opens on somebody else's turn.
+  await withTransaction((tx) => advanceBig2Bots(tx, started.game.id)).catch(() => null);
+  const game = await one(db, `SELECT id, room_id, status, per_card, base_stake, settle_all, fee_percent, private_state
+    FROM big2_games WHERE id = ?`, [started.game.id]);
+  res.status(201).json(publicGame(JSON.parse(game.private_state), game, req.user.id));
 });
 
 players.post('/games/:gameId/play', async (req, res) => {
   const gameId = idSchema.parse(req.params.gameId);
   const { cards } = z.object({ cards: z.array(cardSchema).min(1).max(5) }).strict().parse(req.body);
-  res.json(await withTransaction((tx) => playBig2Cards(tx, { gameId, userId: req.user.id, cards })));
+  const played = await withTransaction((tx) => playBig2Cards(tx, { gameId, userId: req.user.id, cards }));
+  // The bots answer at once, so the player's next turn is waiting for them when they look.
+  if (!played.finished) await withTransaction((tx) => advanceBig2Bots(tx, gameId)).catch(() => null);
+  res.json(played);
 });
 
 players.post('/games/:gameId/pass', async (req, res) => {
   const gameId = idSchema.parse(req.params.gameId);
-  res.json(await withTransaction((tx) => passBig2(tx, { gameId, userId: req.user.id })));
+  const passed = await withTransaction((tx) => passBig2(tx, { gameId, userId: req.user.id }));
+  await withTransaction((tx) => advanceBig2Bots(tx, gameId)).catch(() => null);
+  res.json(passed);
 });
 
 players.get('/games/:gameId/result', async (req, res) => {

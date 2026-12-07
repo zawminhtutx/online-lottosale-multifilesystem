@@ -6,6 +6,7 @@ import {
 } from './big2-cards.js';
 import { houseFee, maximumLoss, settleGame } from './big2-settlement.js';
 import { big2Settings } from './big2-settings.js';
+import { big2BotIds, chooseBig2Play, fundBig2Bot, returnBig2Bot } from './big2-bot.js';
 import { creditShanHouseFee } from './shan-house-wallet.js';
 
 // A game of Big 2, from the deal to the settlement. The caller owns the write transaction.
@@ -95,7 +96,12 @@ export async function startBig2Game(tx, { roomId, userId }) {
   const baseStake = Number(room.base_stake);
   const settleAll = Number(room.settle_all) === 1;
   const hold = maximumLoss({ players: players.length, perCard, baseStake, settleAll });
+  // A player has to have the worst the game can cost; the house's own bots are funded out of the
+  // house wallet when the cards come out, below (services/big2-bot.js).
+  const bots = await big2BotIds(tx);
+  if (!players.some((player) => !bots.includes(player))) throw badRequest('အနည်းဆုံး ကစားသမား တစ်ဦး လိုပါသည်');
   for (const player of players) {
+    if (bots.includes(player)) continue;
     const balance = await gamePointBalance(tx, player);
     if (balance < hold) throw badRequest(`ကစားသမားတစ်ဦး၏ ပွိုင့် မလုံလောက်ပါ — တစ်ဦးလျှင် ${hold} point လိုသည်`);
   }
@@ -117,6 +123,7 @@ export async function startBig2Game(tx, { roomId, userId }) {
     VALUES (?, ?, ?, ?, ?, ?) RETURNING id, room_id, status, per_card, base_stake, settle_all, fee_percent`,
     [roomId, perCard, baseStake, settleAll ? 1 : 0, settings.fee_percent, JSON.stringify(state)]);
   for (const [seat, player] of players.entries()) {
+    if (bots.includes(player)) await fundBig2Bot(tx, { gameId: game.id, userId: player, amount: hold });
     await applyGamePoints(tx, player, -hold, 'bet', { note: `Big 2 game ${game.id}: stake held` });
     await tx.execute({ sql: 'INSERT INTO big2_game_seats(game_id, user_id, seat, reserved) VALUES (?, ?, ?, ?)',
       args: [game.id, player, seat, hold] });
@@ -203,6 +210,27 @@ export async function advanceBig2IfIdle(tx, gameId, now = Date.now()) {
   return { ...played, acted: true, action: 'play' };
 }
 
+// The house's bots take their moves here. Every player's own view of the table calls this, as it
+// calls the idle sweep, so a bot answers within the second of the move before it and a game between
+// one player and three bots runs itself (routes/big2.js).
+export async function advanceBig2Bots(tx, gameId, now = Date.now()) {
+  const bots = await big2BotIds(tx);
+  let moves = 0;
+  // A whole game is 52 cards and the passes between them; the guard is only against a bug.
+  for (let step = 0; step < 200; step += 1) {
+    const game = await one(tx, `SELECT id, private_state FROM big2_games WHERE id = ? AND status = 'playing'`, [gameId]);
+    if (!game) break; // the last card was played and the game settled
+    const state = JSON.parse(game.private_state);
+    const turn = Number(state.turnUserId);
+    if (!turn || !bots.includes(turn) || !state.hands[turn]?.length) break;
+    const cards = chooseBig2Play(state.hands[turn], state.table?.cards ?? null, { mustInclude: mustOpenWith(state) });
+    if (cards) await playBig2Cards(tx, { gameId, userId: turn, cards, now });
+    else await passBig2(tx, { gameId, userId: turn, now });
+    moves += 1;
+  }
+  return { moves };
+}
+
 // ---------------------------------------------------------------- settling
 
 // Settles a finished game: every seat's hold comes back, the players settle with each other out of
@@ -224,6 +252,7 @@ export async function settleBig2Game(tx, { gameId, winnerId }) {
   // and points taken off a player's winnings have to land somewhere (services/shan-house-wallet.js).
   const ledger = await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'");
   const feePercent = ledger ? Number(game.fee_percent) : 0;
+  const bots = await big2BotIds(tx);
   const settled = [];
   for (const result of results) {
     const reserved = Number(seats.find((row) => Number(row.user_id) === result.userId).reserved);
@@ -242,6 +271,9 @@ export async function settleBig2Game(tx, { gameId, winnerId }) {
     }
     await tx.execute({ sql: `UPDATE big2_game_seats SET cards_left = ?, penalty = ?, delta = ?, fee = ?
       WHERE game_id = ? AND user_id = ?`, args: [result.cardsLeft, result.penalty, result.delta, fee, gameId, result.userId] });
+    // A bot is the house: whatever it is left holding goes back there, so the house has won or lost
+    // exactly what its bot did and the bot's wallet is nought again (services/big2-bot.js).
+    if (bots.includes(result.userId)) await returnBig2Bot(tx, { gameId, userId: result.userId });
     settled.push({ ...result, fee, returned: back });
   }
   await tx.execute({ sql: `UPDATE big2_games SET status = 'settled', winner_user_id = ?, settled_at = datetime('now') WHERE id = ?`,

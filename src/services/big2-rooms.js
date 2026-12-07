@@ -2,6 +2,7 @@ import { all, one } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { MAX_PLAYERS, MIN_PLAYERS } from './big2-cards.js';
 import { assertRoomStakes, big2Settings } from './big2-settings.js';
+import { big2BotIds, fillBig2BotSeats } from './big2-bot.js';
 
 // Big 2 tables. Two kinds, as the other game's rooms have:
 //
@@ -18,15 +19,24 @@ const nameKey = (roomId) => `big2_room_name:${roomId}`;
 const ROOM_COLUMNS = `r.id, r.owner_id, r.kind, r.seats, r.per_card, r.base_stake, r.settle_all, r.status, r.created_at,
   (SELECT value FROM settings WHERE key = 'big2_room_name:' || r.id) AS name,
   (SELECT COUNT(*) FROM big2_room_members m WHERE m.room_id = r.id) AS member_count,
+  -- Seats are counted in people: the house's bots hold the rest of them and give one up as each
+  -- player arrives, so a table filled with bots is still a table to walk into (big2-bot.js).
+  (SELECT COUNT(*) FROM big2_room_members m WHERE m.room_id = r.id
+     AND m.user_id IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key LIKE 'big2_bot_player_id_%')) AS bot_count,
   (SELECT g.id FROM big2_games g WHERE g.room_id = r.id AND g.status = 'playing') AS game_id`;
 const roomRows = `SELECT ${ROOM_COLUMNS} FROM big2_rooms r`;
 
-const shaped = (row) => ({
-  ...row,
-  settle_all: Number(row.settle_all) === 1,
-  seats_left: Math.max(0, Number(row.seats) - Number(row.member_count)),
-  playing: row.game_id !== null && row.game_id !== undefined,
-});
+const shaped = (row) => {
+  const people = Number(row.member_count) - Number(row.bot_count ?? 0);
+  return {
+    ...row,
+    settle_all: Number(row.settle_all) === 1,
+    bot_count: Number(row.bot_count ?? 0),
+    people_count: people,
+    seats_left: Math.max(0, Number(row.seats) - people),
+    playing: row.game_id !== null && row.game_id !== undefined,
+  };
+};
 
 export async function big2Room(tx, roomId) {
   const row = await one(tx, `${roomRows} WHERE r.id = ?`, [roomId]);
@@ -58,6 +68,10 @@ export async function createBig2Room(tx, { userId, name, seats, perCard, baseSta
   // seats them at once, as opening it is how they sit down.
   if (kind === 'private') {
     await tx.execute({ sql: 'INSERT INTO big2_room_members(room_id, user_id) VALUES (?, ?)', args: [room.id, userId] });
+  } else {
+    // The house's own table is kept filled, so whoever walks in first can start a game at once
+    // (services/big2-bot.js). A player's own table never has a bot in it.
+    await fillBig2BotSeats(tx, room.id);
   }
   return big2Room(tx, room.id);
 }
@@ -100,9 +114,14 @@ export async function joinBig2Room(tx, roomId, userId) {
   }
   // A game under way is played out by the players who were dealt in; the new seat plays from the
   // next one.
-  const seated = await one(tx, 'SELECT COUNT(*) AS n FROM big2_room_members WHERE room_id = ?', [roomId]);
-  if (Number(seated.n) >= Number(room.seats)) throw badRequest(`စားပွဲ ပြည့်နေပါသည် — အများဆုံး ${room.seats} ဦး`);
+  // The seats are counted in people: one held by a bot is given up as a player arrives, so a full
+  // table of bots is never a closed door (services/big2-bot.js).
+  const bots = await big2BotIds(tx);
+  const people = (await all(tx, 'SELECT user_id FROM big2_room_members WHERE room_id = ?', [roomId]))
+    .filter((row) => !bots.includes(Number(row.user_id)));
+  if (people.length >= Number(room.seats)) throw badRequest(`စားပွဲ ပြည့်နေပါသည် — အများဆုံး ${room.seats} ဦး`);
   await tx.execute({ sql: 'INSERT INTO big2_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  await fillBig2BotSeats(tx, roomId);
   return big2Room(tx, roomId);
 }
 
@@ -115,6 +134,7 @@ export async function leaveBig2Room(tx, roomId, userId) {
     WHERE g.room_id = ? AND g.status = 'playing' AND s.user_id = ?`, [roomId, userId]);
   if (playing) throw badRequest('ကစားနေသော ပွဲ ပြီးမှ ထွက်နိုင်ပါမည်');
   await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  await fillBig2BotSeats(tx, roomId);
   return { ok: true };
 }
 

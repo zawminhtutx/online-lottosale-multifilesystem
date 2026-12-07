@@ -98,6 +98,29 @@ settles all round. Nobody plays a hand they cannot pay for. What is left of the 
 the result in it when the game settles, and `big2_game_seats` keeps every figure: what was held, the
 cards left, the penalty, the result and the fee.
 
+## The house's bots
+
+A table of two to four cannot be played alone, so **the house's own tables are kept filled**: a
+player walking into one finds the other seats taken by bots and can start a game at once. Each bot
+gives its seat up as the next player arrives, and at a full table of people there are none left —
+four players, no bots. **A room a player opened has no bots in it at all**; the chair there is the
+players' own.
+
+Seats are therefore counted in **people**: a table of four holding one player and three bots has
+three seats still to walk into (`people_count`, `bot_count` and `seats_left` on the lobby).
+
+A bot **is the house**. What it puts into a game comes out of the house wallet and whatever it holds
+when the game settles goes back there, so the house wins and loses exactly what its bots do and a
+bot's wallet is nought between games. The house needs enough behind them to stake them: without it,
+dealing is refused and says so.
+
+How a bot plays (`src/services/big2-bot.js`): following a play it answers with the **cheapest thing
+that beats it**, keeping its big cards for when they are needed, and passes when it holds nothing of
+that size that can; leading, it plays its **lowest single**. Opening the game it leads the ၃ ဒေါင့်,
+as anybody must. It is a plain player, not a clever one — the bots are there to make a table
+playable, and a player who sits down should be able to beat them. Their moves are taken whenever the
+table is read, so a game between one player and three bots runs itself.
+
 ## The tables
 
 A table is opened by a player or by the admin, and anybody may walk into one with a free seat —
@@ -107,7 +130,8 @@ a table of two to four needs filling, so there are no invitations here.
   is played for, inside the admin's ceilings, and the game there is started by them. They shut it
   when nobody is playing; it is never closed for standing empty.
 - **The admin's table** (`kind='public'`): from the dashboard, **Game Room → ဘစ်ဂျူး (Big 2)**. The
-  stakes are the house's and set exactly; anybody seated may start a game. The admin shuts it.
+  stakes are the house's and set exactly; anybody seated may start a game, and the house's bots hold
+  the seats nobody is in. The admin shuts it.
 
 A table's stakes are changed **between games only**: a game being played was dealt on the figures
 its players were shown.

@@ -166,7 +166,7 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
                     Card(child: ListTile(
                       leading: CircleAvatar(
                         backgroundColor: room['kind'] == 'public' ? const Color(0xFF7C3AED) : const Color(0xFF0E7490),
-                        child: Text('${room['member_count']}', style: const TextStyle(color: Colors.white)),
+                        child: Text('${asInt(room['people_count'])}', style: const TextStyle(color: Colors.white)),
                       ),
                       title: Text('${room['name'] ?? 'စားပွဲ #${room['id']}'}'
                           '${room['kind'] == 'public' ? ' · အများသုံး' : ''}'),
@@ -174,7 +174,10 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
                         'ကဒ်တစ်ချပ် ${room['per_card']}',
                         if (asInt(room['base_stake']) > 0) 'ပွဲဝင် ${room['base_stake']}',
                         room['settle_all'] == true ? 'ပတ်လှည့်ရှင်း' : 'နိုင်သူသာ ရှင်း',
-                        'ထိုင်ခုံ ${room['member_count']}/${room['seats']}',
+                        // Seats are counted in people; the house's bots hold the rest and give one
+                        // up as each player arrives (docs/big2-rules.md).
+                        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
+                        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
                         if (room['playing'] == true) 'ကစားနေသည်',
                         if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
                       ].join(' · ')),

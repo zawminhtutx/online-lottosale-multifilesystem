@@ -225,19 +225,101 @@ test('a table is shut by whoever opened it, once nobody is playing', async () =>
   assert.ok(!(await request('GET', '/api/big2/rooms', tokens['big2-one'])).body.some((row) => row.id === roomId));
 });
 
-test("the admin's own tables are on the lobby, and the admin shuts them", async () => {
+test("the admin's own tables are on the lobby, filled by the house's bots", async () => {
   const room = await request('POST', '/api/big2/rooms-admin', admin, { name: 'House table', seats: 4, per_card: 200 });
   assert.equal(room.status, 201, JSON.stringify(room.body));
   assert.equal(room.body.kind, 'public');
-  assert.equal(room.body.member_count, 0); // the house does not sit at its own table
-  // A player walks in, and cannot shut what is not theirs.
+  // The admin does not sit at it; the house's bots do, so whoever walks in first can start a game
+  // at once rather than waiting for three more people.
+  assert.equal(room.body.people_count, 0);
+  assert.equal(room.body.bot_count, 3);
+  assert.equal(room.body.seats_left, 4);
+
+  // A player walks in and the bots make room: four at the table, one of them a person.
   assert.equal((await request('POST', `/api/big2/rooms/${room.body.id}/join`, tokens['big2-three'])).status, 200);
+  const seated = (await request('GET', '/api/big2/rooms', tokens['big2-three'])).body.find((row) => row.id === room.body.id);
+  assert.equal(seated.people_count, 1);
+  assert.equal(seated.bot_count, 3);
+  assert.equal(seated.joined, true);
+  assert.equal(seated.seats_left, 3); // three more people may still sit down
   assert.equal((await request('POST', `/api/big2/rooms/${room.body.id}/close`, tokens['big2-three'])).status, 403);
+
   // The admin changes what it is played for between games, and shuts it.
   const changed = await request('PATCH', `/api/big2/rooms-admin/${room.body.id}`, admin, { per_card: 300, settle_all: false });
   assert.equal(changed.status, 200, JSON.stringify(changed.body));
   assert.equal(changed.body.per_card, 300);
   assert.equal(changed.body.settle_all, false);
-  assert.equal((await request('POST', `/api/big2/rooms-admin/${room.body.id}/close`, admin)).status, 200);
+  ids.houseRoom = room.body.id;
+});
+
+// A lone player at the house's table plays the bots, and the house wins and loses what they do.
+test("a player plays the house's bots, and the house settles for them", async () => {
+  const roomId = ids.houseRoom;
+  const houseBefore = Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance);
+  // The house needs enough behind its bots to stake them: a hand at 300 a card, three times over.
+  await db.execute({ sql: 'UPDATE shan_house_wallet SET balance = ? WHERE id = 1', args: [houseBefore + 300000] });
+  const before = await points('big2-three');
+
+  const started = await request('POST', `/api/big2/rooms/${roomId}/start`, tokens['big2-three']);
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+  assert.equal(started.body.my_cards.length, 13);
+  assert.equal(started.body.players.length, 4);
+  // Every bot that was dealt in has had its stake put up by the house, and holds nothing of its own.
+  const botIds = (await db.execute("SELECT CAST(value AS INTEGER) AS id FROM settings WHERE key LIKE 'big2_bot_player_id_%'"))
+    .rows.map((row) => Number(row.id));
+  assert.equal(botIds.length, 3);
+
+  // The bots answer by themselves: by the time the player is shown the table it is their turn, or
+  // the game is already waiting on them.
+  let guard = 0;
+  let table = (await request('GET', `/api/big2/rooms/${roomId}/table`, tokens['big2-three'])).body;
+  while (guard < 120 && table.game) {
+    guard += 1;
+    const game = table.game;
+    if (!game.my_turn) {
+      // Nothing for the player to do: the bots have the move and take it when the table is read.
+      table = (await request('GET', `/api/big2/rooms/${roomId}/table`, tokens['big2-three'])).body;
+      if (guard > 3 && table.game && !table.game.my_turn) break; // the bots are stuck — a bug
+      continue;
+    }
+    // Play the lowest card that answers, or pass.
+    const order = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+    const suits = ['diamonds', 'clubs', 'hearts', 'spades'];
+    const value = (card) => order.indexOf(card.rank) * 4 + suits.indexOf(card.suit);
+    const onTable = game.table?.cards ?? null;
+    const playable = onTable === null
+      ? [game.my_cards[0]]
+      : onTable.length === 1
+        ? (() => { const card = game.my_cards.find((c) => value(c) > value(onTable[0])); return card ? [card] : null; })()
+        : null;
+    const answer = playable
+      ? await request('POST', `/api/big2/games/${game.id}/play`, tokens['big2-three'], { cards: playable })
+      : await request('POST', `/api/big2/games/${game.id}/pass`, tokens['big2-three']);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    table = (await request('GET', `/api/big2/rooms/${roomId}/table`, tokens['big2-three'])).body;
+  }
+  assert.equal(table.game, null, 'the game should have been played out');
+
+  // Settled: somebody emptied their hand, every bot's wallet is back to nought, and whatever the
+  // player won or lost the house has lost or won — the points never came from nowhere.
+  const result = table.last_result;
+  assert.ok(result, 'the table should show the game that was played');
+  assert.equal(result.seats.length, 4);
+  assert.equal(result.seats.filter((seat) => Number(seat.cards_left) === 0).length, 1);
+  assert.equal(result.seats.reduce((sum, seat) => sum + Number(seat.delta), 0), 0);
+  for (const bot of botIds) {
+    const wallet = (await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [bot] })).rows[0];
+    assert.equal(Number(wallet?.balance ?? 0), 0, `bot ${bot} should hold nothing between games`);
+  }
+  const playerMoved = (await points('big2-three')) - before;
+  const houseMoved = Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance)
+    - (houseBefore + 300000);
+  assert.equal(playerMoved + houseMoved, 0);
+
+  // The table is free again, and the bots have taken their seats back for the next game.
+  const after = (await request('GET', '/api/big2/rooms', tokens['big2-three'])).body.find((row) => row.id === roomId);
+  assert.equal(after.playing, false);
+  assert.equal(after.bot_count, 3);
+  assert.equal((await request('POST', `/api/big2/rooms-admin/${roomId}/close`, admin)).status, 200);
   assert.equal((await request('GET', '/api/big2/rooms-admin', admin)).body.length, 0);
 });
