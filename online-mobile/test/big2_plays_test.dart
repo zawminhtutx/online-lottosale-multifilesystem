@@ -74,6 +74,35 @@ void main() {
     expect(pickBig2Play(noPairs, null, 5), isNull); // four cards in hand: not five to play
   });
 
+  test('five cards of one suit are offered as a five-card play', () {
+    // Five of ဟက် among nine cards: nothing else here makes five.
+    final hand = [
+      c('3', 'hearts'), c('6', 'hearts'), c('9', 'hearts'), c('J', 'hearts'), c('K', 'hearts'),
+      c('4', 'clubs'), c('7', 'spades'), c('10', 'diamonds'), c('2', 'clubs'),
+    ];
+    // Leading, the ၅ ချပ် button is there, and it lifts the flush.
+    expect(labels(pickBig2Play(hand, null, 5)), ['3h', '6h', '9h', 'Jh', 'Kh']);
+    // And it answers a straight or a weaker flush on the table, five cards by five.
+    final straight = [c('4', 'spades'), c('5', 'clubs'), c('6', 'diamonds'), c('7', 'hearts'), c('8', 'spades')];
+    expect(readBig2Play(pickBig2Play(hand, straight, 5)!)!.kind, 'flush');
+    final lowFlush = [c('3', 'spades'), c('5', 'spades'), c('6', 'spades'), c('8', 'spades'), c('9', 'spades')];
+    expect(labels(pickBig2Play(hand, lowFlush, 5)), ['3h', '6h', '9h', 'Jh', 'Kh']);
+    // A flush it cannot beat is no button at all.
+    final highFlush = [c('4', 'spades'), c('6', 'spades'), c('9', 'spades'), c('Q', 'spades'), c('A', 'spades')];
+    expect(pickBig2Play(hand, highFlush, 5), isNull);
+  });
+
+  test('the weakest five-card hand that answers is the one offered', () {
+    // A straight of mixed suits, and a flush of ဟက် whose highest card is lower: only the kind puts
+    // the straight first, and the flush is left in the hand for a trick it alone can take.
+    final hand = [
+      c('6', 'clubs'), c('7', 'diamonds'), c('8', 'spades'), c('9', 'diamonds'), c('10', 'clubs'),
+      c('3', 'hearts'), c('4', 'hearts'), c('5', 'hearts'), c('8', 'hearts'), c('9', 'hearts'),
+    ];
+    final table = [c('3', 'clubs'), c('4', 'clubs'), c('5', 'spades'), c('6', 'diamonds'), c('7', 'hearts')];
+    expect(readBig2Play(pickBig2Play(hand, table, 5)!)!.kind, 'straight');
+  });
+
   test('the opening play is picked around the three of diamonds', () {
     final hand = [c('3', 'diamonds'), c('3', 'clubs'), c('7', 'hearts'), c('7', 'spades')];
     final opening = c('3', 'diamonds');

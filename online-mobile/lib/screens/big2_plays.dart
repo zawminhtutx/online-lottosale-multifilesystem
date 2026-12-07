@@ -90,6 +90,17 @@ bool big2Beats(Big2Play play, Big2Play? against) {
   return big2CardValue(play.high) > big2CardValue(against.high);
 }
 
+// Which of two plays of the same size is the cheaper thing to spend. Among five-card hands the kind
+// decides before the cards do: a straight goes before a flush, so the button lifts the weakest hand
+// that answers the table and leaves the strong one in the hand for later.
+bool _cheaper(Big2Play play, Big2Play? best) {
+  if (best == null) return true;
+  if (play.size == 5 && play.kind != best.kind) {
+    return _fiveCardKinds.indexOf(play.kind) < _fiveCardKinds.indexOf(best.kind);
+  }
+  return big2CardValue(play.high) < big2CardValue(best.high);
+}
+
 // The cheapest play of `size` cards the hand can make that beats what is on the table — or, with
 // the table clear, simply its cheapest play of that size. Null when the hand has none, which is
 // what greys the button out.
@@ -111,7 +122,7 @@ List<Map>? pickBig2Play(List<Map> hand, List<Map>? tableCards, int size, {Map? m
           !picked.any((card) => card['rank'] == mustInclude['rank'] && card['suit'] == mustInclude['suit'])) {
         return;
       }
-      if (best == null || big2CardValue(play.high) < big2CardValue(best!.high)) best = play;
+      if (_cheaper(play, best)) best = play;
       return;
     }
     // Five cards out of thirteen is 1,287 ways to look: small enough to simply look at them all.

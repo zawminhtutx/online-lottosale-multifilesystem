@@ -53,8 +53,8 @@ suit.
 - **A trick.** When everybody else has passed, the table is cleared and whoever led it leads again,
   with any play they like.
 - **The clock.** A player has the admin's window (`turn_seconds`, 30 by default) to move. Running out
-  passes for them, or — where they have to lead — plays their lowest single card, so one chair cannot
-  hold up a game. Every player's own view of the table takes that move, so the game carries on as
+  hands the seat to a bot, which plays the hand as its own until the player asks for it back, so one
+  chair cannot hold up a game. Every player's own view of the table takes that move, so the game carries on as
   soon as anybody looks at it.
 - **The end.** The first player to play their last card wins, and the game settles at once.
 
@@ -115,9 +115,13 @@ bot's wallet is nought between games. The house needs enough behind them to stak
 dealing is refused and says so.
 
 How a bot plays (`src/services/big2-bot.js`): following a play it answers with the **cheapest thing
-that beats it**, keeping its big cards for when they are needed, and passes when it holds nothing of
-that size that can; leading, it plays its **lowest single**. Opening the game it leads the ၃ ဒေါင့်,
-as anybody must. It is a plain player, not a clever one — the bots are there to make a table
+that beats it** — the weakest five-card hand of the ones that answer, a straight before a flush —
+keeping its big cards for when they are needed, and passes when it holds nothing of that size that
+can; leading, it plays the **cheapest play of the most cards it can make**: five, then three, then
+two, then a single. It never spends a ၂ on a lead while anything else will do. A bot that only ever
+led single cards would mean a player never got a pair, a triple or five of one suit to answer, and
+so never got to play theirs — a play is answered only by its own size. Opening the game the ၃ ဒေါင့်
+is in whatever it leads, as anybody must have it. It is a plain player, not a clever one — the bots are there to make a table
 playable, and a player who sits down should be able to beat them. Their moves are taken whenever the
 table is read, so a game between one player and three bots runs itself.
 

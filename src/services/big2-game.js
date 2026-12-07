@@ -216,9 +216,8 @@ export async function passBig2(tx, { gameId, userId, now = Date.now(), asBot = f
 }
 
 // The table acts for a player who has let their window run out, so one chair cannot hold up a game:
-// a pass where there is something to beat, and otherwise the lowest single card in their hand, which
-// is the smallest thing a lead can be. Every player's own view calls this, so the game moves on as
-// soon as anybody looks at it (routes/big2.js).
+// a bot takes the seat and plays its hand as its own (services/big2-bot.js). Every player's own view
+// calls this, so the game moves on as soon as anybody looks at it (routes/big2.js).
 export async function advanceBig2IfIdle(tx, gameId, now = Date.now()) {
   const { state } = await loadPlaying(tx, gameId);
   if (!Number.isSafeInteger(state.turnDeadlineMs) || now < state.turnDeadlineMs) return { acted: false };

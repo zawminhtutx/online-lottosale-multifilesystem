@@ -55,7 +55,7 @@ export function dealHands(playerCount, deck = shuffledDeck()) {
 // ---------------------------------------------------------------- what a play is
 
 // The five-card hands, weakest first. A stronger kind always beats a weaker one, whatever the cards.
-const FIVE_CARD_KINDS = ['straight', 'flush', 'full_house', 'four_of_a_kind', 'straight_flush'];
+export const FIVE_CARD_KINDS = ['straight', 'flush', 'full_house', 'four_of_a_kind', 'straight_flush'];
 
 const counted = (cards) => {
   const byRank = new Map();

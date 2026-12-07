@@ -2,7 +2,7 @@ import { all, one } from '../db.js';
 import { badRequest } from '../errors.js';
 import { applyGamePoints, gamePointBalance } from './game-points.js';
 import { moveShanHouseFunds } from './shan-house-wallet.js';
-import { ascending, beats, cardValue, readPlay, sameCard } from './big2-cards.js';
+import { ascending, beats, cardValue, FIVE_CARD_KINDS, readPlay, sameCard } from './big2-cards.js';
 
 // The house's players at a Big 2 table. A table of two to four cannot be played alone, so the
 // house's own tables are kept filled: a player walking into one finds the seats taken by bots and
@@ -105,28 +105,45 @@ function playsOfSize(hand, size) {
     for (let i = start; i < cards.length; i += 1) walk(i + 1, [...picked, cards[i]]);
   };
   walk(0, []);
-  return found.sort((a, b) => cardValue(a.high) - cardValue(b.high));
+  return found.sort((a, b) => {
+    const kinds = FIVE_CARD_KINDS.indexOf(a.kind) - FIVE_CARD_KINDS.indexOf(b.kind);
+    return kinds !== 0 ? kinds : cardValue(a.high) - cardValue(b.high);
+  });
 }
+
+// The sizes a lead is looked for in, most cards first: a lead that sheds five beats one that sheds
+// one, both for the bot's own hand and for the table, since a bot that only ever led single cards
+// would mean a player never got a pair, a triple or five cards of one suit to answer — and so never
+// got to play theirs (online-mobile/lib/screens/big2_plays.dart offers the ဖဲရွေး buttons for
+// exactly the size that is on the table).
+const LEAD_SIZES = [5, 3, 2, 1];
 
 // What the bot plays, or null to pass.
 //
 //   * following a play, it answers with the cheapest thing that beats it, so its big cards are kept
 //     for when they are needed, and passes when it holds nothing of that size that can;
-//   * leading, it plays its lowest single — the smallest thing a lead can be, which sheds the cards
-//     that cost it most at the end;
-//   * opening the game, the ၃ ဒေါင့် has to be in the play, so it leads that card.
+//   * leading, it plays the cheapest play of the most cards it can make — five, three, two, then a
+//     single — and never spends a ၂ on a lead while anything else will do, that card being the one
+//     nobody can beat;
+//   * opening the game, the ၃ ဒေါင့် has to be in the play, so every lead it looks at holds it.
 //
 // It is a plain player, not a clever one: the house's bots are there to make a table playable, and
-// a lone player who sits down should be able to beat them.
+// a lone player who sits down should be able to beat them. Shedding the most cards is no cleverness
+// either — it breaks up pairs and runs to do it.
 export function chooseBig2Play(hand, tableCards, { mustInclude = null } = {}) {
   if (!Array.isArray(hand) || hand.length === 0) return null;
   const table = tableCards ? readPlay(tableCards) : null;
+  const holdsOpener = (play) => !mustInclude || play.cards.some((card) => sameCard(card, mustInclude));
   if (!table) {
-    const lowest = ascending(hand)[0];
-    return [mustInclude ?? lowest];
+    for (const size of LEAD_SIZES) {
+      if (hand.length < size) continue;
+      const plays = playsOfSize(hand, size).filter(holdsOpener);
+      // The ၂ is kept back, unless a single is all that is left to lead.
+      const lead = plays.find((play) => play.high.rank !== '2') ?? (size === 1 ? plays[0] : null);
+      if (lead) return lead.cards;
+    }
+    return null;
   }
-  const answer = playsOfSize(hand, table.size).find((play) => beats(play, table));
-  if (!answer) return null;
-  if (mustInclude && !answer.cards.some((card) => sameCard(card, mustInclude))) return null;
-  return answer.cards;
+  const answer = playsOfSize(hand, table.size).find((play) => beats(play, table) && holdsOpener(play));
+  return answer ? answer.cards : null;
 }
