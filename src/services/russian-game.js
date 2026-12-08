@@ -118,7 +118,7 @@ function canLock(game, state, userId, now) {
 
 // ---------------------------------------------------------------- dealing
 
-export async function startRussianGame(tx, { roomId, userId, now = Date.now() }) {
+export async function startRussianGame(tx, { roomId, userId, now = Date.now(), automatic = false }) {
   const room = await one(tx, `SELECT id, owner_id, kind, mode, seats, arrange_seconds,
     top_rate, middle_rate, bottom_rate, top_trips_times, quads_times, straight_flush_times
     FROM russian_rooms WHERE id = ? AND status = 'open'`, [roomId]);
@@ -129,7 +129,7 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now() })
   if (!players.includes(userId)) throw forbidden('ဤစားပွဲတွင် ထိုင်ထားသူသာ ပွဲစနိုင်သည်');
   // A player's own table is dealt by whoever opened it; at the house's table anybody seated may,
   // since the bots hold the other seats and there is nobody to wait for.
-  if (room.kind === 'private' && Number(room.owner_id) !== userId) throw forbidden('ကစားခန်း ဖွင့်ထားသူသာ ပွဲစနိုင်သည်');
+  if (!automatic && room.kind === 'private' && Number(room.owner_id) !== userId) throw forbidden('ကစားခန်း ဖွင့်ထားသူသာ ပွဲစနိုင်သည်');
   if (players.length < MIN_PLAYERS) throw badRequest(`ကစားသမား အနည်းဆုံး ${MIN_PLAYERS} ဦး လိုပါသည်`);
   if (await one(tx, `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId])) {
     throw badRequest('ပွဲ ကစားနေပါသည်');
@@ -327,7 +327,7 @@ export async function lockRussianGame(tx, { gameId, userId = null, reason, now =
   }
   await tx.execute({ sql: `UPDATE russian_games SET status = 'showdown', locked_at = datetime('now'),
     locked_by = ?, lock_reason = ?, showdown_until_ms = ? WHERE id = ?`,
-    args: [userId, reason, now + Number(filled.showdownMs ?? 20000), gameId] });
+    args: [userId, reason, now + 10000, gameId] });
   // The money, in this same transaction. A lock that leaves a settlement to be done later is a
   // settlement that can be left undone.
   const settlement = await settleRussianGame(tx, { gameId, game, seats: locked, rules });
@@ -379,9 +379,8 @@ async function settleRussianGame(tx, { gameId, game, seats, rules }) {
   return { pairs, seats: settled };
 }
 
-// Moves a table on by itself, and is called by every read of it: a table whose seats have all
-// finished locks at once rather than sitting out the rest of the window, one whose window has run
-// out locks too, and a showdown whose time is up frees the table for the next game.
+// A table whose seats have all finished or whose arranging window has expired locks here.
+// The showdown remains visible until a participant closes it after the minimum display time.
 //
 // Every player's own app calls this, so a table with one phone awake on it still finishes. The
 // background worker calls it as well, for the table everybody has walked away from.
@@ -398,12 +397,20 @@ export async function advanceRussianGame(tx, gameId, now = Date.now()) {
     }
     return { acted: false };
   }
-  if (game.status === 'showdown' && now >= Number(game.showdown_until_ms ?? 0)) {
-    await tx.execute({ sql: `UPDATE russian_games SET status = 'settled', settled_at = datetime('now')
-      WHERE id = ? AND status = 'showdown'`, args: [gameId] });
-    return { acted: true, settled: true };
-  }
   return { acted: false };
+}
+
+export async function closeRussianResult(tx, { gameId, userId, now = Date.now() }) {
+  const game = await one(tx, 'SELECT id, room_id, status, showdown_until_ms FROM russian_games WHERE id = ?', [gameId]);
+  if (!game) throw notFound('Game not found');
+  const seat = await one(tx, `SELECT s.user_id FROM russian_game_seats s
+    JOIN russian_room_members m ON m.room_id = ? AND m.user_id = s.user_id
+    WHERE s.game_id = ? AND s.user_id = ?`, [game.room_id, gameId, userId]);
+  if (!seat) throw forbidden('ဤပွဲတွင် ပါဝင်သူသာ ရလဒ်ပိတ်နိုင်သည်');
+  if (game.status !== 'showdown') return { closed: false, roomId: Number(game.room_id) };
+  if (now < Number(game.showdown_until_ms)) throw badRequest('ရလဒ်ကို ၁၀ စက္ကန့် ကြည့်ပြီးမှ ပိတ်နိုင်ပါသည်');
+  await tx.execute({ sql: "UPDATE russian_games SET status = 'settled', settled_at = datetime('now') WHERE id = ? AND status = 'showdown'", args: [gameId] });
+  return { closed: true, roomId: Number(game.room_id) };
 }
 
 // ---------------------------------------------------------------- reading a game back

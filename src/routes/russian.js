@@ -10,7 +10,7 @@ import {
   russianRoom, updateRussianRoom,
 } from '../services/russian-rooms.js';
 import {
-  advanceRussianGame, arrangeRussianSeat, lockRussianGame, publicRussianGame, russianGameResult, russianGameRow,
+  advanceRussianGame, arrangeRussianSeat, closeRussianResult, lockRussianGame, publicRussianGame, russianGameResult, russianGameRow,
   russianGameSeats, startRussianGame, suggestRussianArrangement,
 } from '../services/russian-game.js';
 
@@ -158,8 +158,7 @@ players.post('/rooms/:roomId/close', async (req, res) =>
 // the lock, after which every hand is face up.
 //
 // Reading the table is also what moves it on: a table whose seats have all finished locks here, one
-// whose window has run out locks here, and a showdown whose time is up frees the table here. That
-// is what keeps a game going when somebody walks away from their phone.
+// whose window has run out locks here. A participant closes the result after the display period.
 players.get('/rooms/:roomId/table', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   const seated = await one(db, `SELECT m.user_id FROM russian_room_members m JOIN russian_rooms r ON r.id = m.room_id
@@ -222,6 +221,18 @@ players.get('/games/:gameId/result', async (req, res) => {
   const result = await russianGameResult(db, idSchema.parse(req.params.gameId));
   if (!result) throw notFound('Game not found');
   res.json(result);
+});
+
+players.post('/games/:gameId/result/close', async (req, res) => {
+  const gameId = idSchema.parse(req.params.gameId);
+  const closed = await withTransaction((tx) => closeRussianResult(tx, { gameId, userId: req.user.id }));
+  if (!closed.closed) return res.json({ closed: false, started: false });
+  try {
+    const next = await withTransaction((tx) => startRussianGame(tx, { roomId: closed.roomId, userId: req.user.id, automatic: true }));
+    res.json({ closed: true, started: true, game_id: next.id });
+  } catch (error) {
+    res.json({ closed: true, started: false, message: error.message });
+  }
 });
 
 router.use('/russian', players);

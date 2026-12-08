@@ -27,6 +27,9 @@ class RussianTable extends StatelessWidget {
     required this.onLiftCard,
     required this.onPlaceTier,
     required this.onTakeBack,
+    this.railOrder,
+    this.onDropCard,
+    this.onReorderCard,
     this.check,
     this.seconds,
     this.showFoulWarning = true,
@@ -42,6 +45,9 @@ class RussianTable extends StatelessWidget {
   final void Function(RussianCard card) onLiftCard;
   final void Function(String tier) onPlaceTier;
   final void Function(RussianCard card) onTakeBack;
+  final List<RussianCard>? railOrder;
+  final void Function(RussianCard card, String tier)? onDropCard;
+  final void Function(RussianCard card, RussianCard before)? onReorderCard;
 
   /// The server's reading of this seat's own draft: the labels and the foul verdict.
   final Map? check;
@@ -187,7 +193,10 @@ class RussianTable extends StatelessWidget {
         ? null
         : ((check!['tiers'] as List?) ?? const []).cast<Map>()
             .firstWhere((row) => row['tier'] == tier, orElse: () => const {})['hand_label'];
-    return GestureDetector(
+    return DragTarget<RussianCard>(
+      onWillAcceptWithDetails: (details) => arrangement.roomIn(tier) > 0 && arrangement.tierOf(details.data) != tier,
+      onAcceptWithDetails: (details) => onDropCard?.call(details.data, tier),
+      builder: (context, candidates, rejected) => GestureDetector(
       onTap: taking > 0 ? () => onPlaceTier(tier) : null,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 1.5),
@@ -215,7 +224,11 @@ class RussianTable extends StatelessWidget {
           )),
           for (final placed in cards) Padding(
             padding: const EdgeInsets.only(right: 2.5),
-            child: GestureDetector(onTap: () => onTakeBack(placed), child: _card(placed, height: card)),
+            child: LongPressDraggable<RussianCard>(
+              data: placed, feedback: Material(color: Colors.transparent, child: _card(placed, height: card * 1.3)),
+              childWhenDragging: Opacity(opacity: .35, child: _card(placed, height: card)),
+              child: GestureDetector(onTap: () => onTakeBack(placed),
+                child: _card(placed, height: card, lifted: lifted.contains(russianCardKey(placed))))),
           ),
           // The places still to fill, drawn as the ghost of a card so the lane keeps its shape.
           for (var i = cards.length; i < size; i += 1) Container(
@@ -234,7 +247,7 @@ class RussianTable extends StatelessWidget {
             Text(hint, style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9.5, fontWeight: FontWeight.bold)),
         ]),
       ),
-    );
+    ));
   }
 
   // What the server said about the draft as it stands. A foul is a warning, never a refusal: a
@@ -262,7 +275,8 @@ class RussianTable extends StatelessWidget {
   // rail; several may be lifted at once, so a player picks five and drops them into အောက် with one
   // more tap.
   Widget _rail(double card) {
-    final cards = arrangement.rail;
+    final available = arrangement.rail.map(russianCardKey).toSet();
+    final cards = (railOrder ?? arrangement.hand).where((card) => available.contains(russianCardKey(card))).toList();
     if (cards.isEmpty) {
       return Container(
         height: card + 8,
@@ -279,9 +293,15 @@ class RussianTable extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           for (final each in cards) Padding(
             padding: const EdgeInsets.only(right: 2.5),
-            child: GestureDetector(
-              onTap: () => onLiftCard(each),
-              child: _card(each, height: card, lifted: lifted.contains(russianCardKey(each)), deal: true),
+            child: DragTarget<RussianCard>(
+              onWillAcceptWithDetails: (details) => !russianSameCard(details.data, each),
+              onAcceptWithDetails: (details) => onReorderCard?.call(details.data, each),
+              builder: (context, candidates, rejected) => LongPressDraggable<RussianCard>(
+                data: each, feedback: Material(color: Colors.transparent, child: _card(each, height: card * 1.3)),
+                childWhenDragging: Opacity(opacity: .35, child: _card(each, height: card)),
+                child: GestureDetector(onTap: () => onLiftCard(each),
+                  child: _card(each, height: card, lifted: lifted.contains(russianCardKey(each)), deal: true)),
+              ),
             ),
           ),
         ]),

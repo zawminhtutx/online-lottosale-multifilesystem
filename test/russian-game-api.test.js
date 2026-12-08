@@ -260,16 +260,20 @@ test('the table locks itself once every seat has finished, and then every hand i
   assert.ok(['tiers', 'scoop'].includes(result.body.pairs[0].reason));
 });
 
-test('the reveal frees the table, and the next game can be dealt', async () => {
-  // Wind the showdown's clock back so the read that follows ends it.
+test('the result waits ten seconds and a participant starts the next game by closing it', async () => {
+  assert.equal((await api(`/russian/games/${ids.game}/result/close`, { token: tokens['rs-two'], method: 'POST' })).status, 400);
+  assert.equal((await api(`/russian/games/${ids.game}/result/close`, { token: tokens['rs-three'], method: 'POST' })).status, 403);
   await db.execute({ sql: 'UPDATE russian_games SET showdown_until_ms = 1 WHERE id = ?', args: [ids.game] });
+  const stillOpen = await api(`/russian/rooms/${ids.room}/table`, { token: tokens['rs-one'] });
+  assert.equal(stillOpen.body.game.status, 'showdown');
+  const close = await api(`/russian/games/${ids.game}/result/close`, { token: tokens['rs-two'], method: 'POST' });
+  assert.equal(close.body.started, true);
   const freed = await api(`/russian/rooms/${ids.room}/table`, { token: tokens['rs-one'] });
-  assert.equal(freed.body.game, null);
-  assert.equal(freed.body.room.playing, false);
+  assert.equal(freed.body.game.status, 'arranging');
   // The game that is over is still there to read back, and is now the table's last result.
   assert.equal(freed.body.last_result.id, ids.game);
   assert.equal(freed.body.last_result.status, 'settled');
-  assert.equal((await api(`/russian/rooms/${ids.room}/start`, { token: tokens['rs-one'], method: 'POST' })).status, 201);
+  assert.equal((await api(`/russian/games/${ids.game}/result/close`, { token: tokens['rs-two'], method: 'POST' })).body.started, false);
 });
 
 test('a seat that never finishes is arranged for by the house, not fouled', async () => {
@@ -578,7 +582,7 @@ test('the house takes five per cent both ways round, and from winnings alone', a
   }
 });
 
-test('the clock settles an abandoned game once and frees the table', async () => {
+test('the clock settles abandoned hands but waits for a player to close the result', async () => {
   const made = await api('/russian/rooms', { token: tokens['rs-three'], method: 'POST',
     body: { name: 'clock recovery', seats: 2, arrange_seconds: 60,
       top_rate: 100, middle_rate: 100, bottom_rate: 100 } });
@@ -594,6 +598,6 @@ test('the clock settles an abandoned game once and frees the table', async () =>
   const before = await points('rs-three');
   await reconcileRussianGames(Number(showdown.showdown_until_ms) + 1);
   await reconcileRussianGames(Number(showdown.showdown_until_ms) + 1);
-  assert.equal((await db.execute({ sql: 'SELECT status FROM russian_games WHERE id = ?', args: [gameId] })).rows[0].status, 'settled');
+  assert.equal((await db.execute({ sql: 'SELECT status FROM russian_games WHERE id = ?', args: [gameId] })).rows[0].status, 'showdown');
   assert.equal(await points('rs-three'), before);
 });

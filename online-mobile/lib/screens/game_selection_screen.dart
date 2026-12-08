@@ -17,7 +17,6 @@ class GameSelectionScreen extends StatelessWidget {
         Card(child: ListTile(
           leading: const CircleAvatar(child: Icon(Icons.account_balance_wallet)),
           title: const Text('Game point wallet'),
-          subtitle: const Text('ငွေ ၁၀၀ = ၁ point'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GameWalletScreen())),
         )),
@@ -33,7 +32,6 @@ class GameSelectionScreen extends StatelessWidget {
         Card(child: ListTile(
           leading: const CircleAvatar(child: Icon(Icons.style)),
           title: const Text('ရှမ်းကိုးမီး'),
-          subtitle: const Text('ဒိုင်နှင့် ထိုးသား — ဖဲ ၂/၃ ချပ် အပေါက်'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShanRoomsScreen())),
         )),
@@ -41,8 +39,7 @@ class GameSelectionScreen extends StatelessWidget {
         // when it is off, rather than the button being hidden and the player left wondering.
         Card(child: ListTile(
           leading: const CircleAvatar(child: Icon(Icons.filter_2)),
-          title: const Text('ဘစ်ဂျူး (Big 2)'),
-          subtitle: const Text('ဒိုင်မရှိ — ဖဲ ၁၃ ချပ်စီ၊ အရင်ကုန်သူ နိုင်'),
+          title: const Text('Big 2'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const Big2RoomsScreen())),
         )),
@@ -50,8 +47,7 @@ class GameSelectionScreen extends StatelessWidget {
         // thirteen cards at once, then every hand is turned face up (docs/russian-plan.md).
         Card(child: ListTile(
           leading: const CircleAvatar(child: Icon(Icons.filter_3)),
-          title: const Text('ရာရှင် (၁၃ ချပ်)'),
-          subtitle: const Text('ဖဲ ၁၃ ချပ်စီ — အပော် ၃ / အလယ် ၅ / အောက် ၅ ခွဲစီပြီ နှိုင်းယှဉ်'),
+          title: const Text('ရာရှင်'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RussianRoomsScreen())),
         )),
