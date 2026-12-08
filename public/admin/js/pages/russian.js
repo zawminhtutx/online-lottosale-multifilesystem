@@ -40,7 +40,9 @@ function roomForm(room, settings) {
   }) };
 }
 
-export default async function russian(main) {
+export const russianSettings = (main) => renderRussian(main, true);
+export default function russian(main) { return renderRussian(main, false); }
+async function renderRussian(main, settingsOnly) {
   const title = 'ရာရှင် (၁၃ ချပ်)';
   mount(main, pageHeader(title), h('p', {}, 'Loading…'));
   let settings, rooms;
@@ -50,7 +52,7 @@ export default async function russian(main) {
     mount(main, pageHeader(title), h('p', {}, `ဖွင့်မရပါ: ${error.message}`));
     return;
   }
-  const reload = () => russian(main);
+  const reload = () => renderRussian(main, settingsOnly);
   const enabled = h('input', { type: 'checkbox', checked: settings.enabled });
   const mode = select('mode', modes, settings.mode);
   const wheel = select('wheel', [['low', 'A-2-3-4-5 အနိမ့်ဆုံး'], ['second_highest', 'A-2-3-4-5 ဒုတိယအမြင့်ဆုံး']], settings.wheel);
@@ -72,6 +74,11 @@ export default async function russian(main) {
   ...settingFields.map(([key, label]) => field(label, fields[key], key === 'fee_percent'
     ? 'အနိုင်ရသူ၏ အသားတင်နိုင်ငွေမှသာ ကောက်မည်။ House ledger ဖွင့်ထားရန် လိုသည်။' : undefined)),
   h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
+
+  if (settingsOnly) {
+    mount(main, pageHeader('ရာရှင် Settings'), form);
+    return;
+  }
 
   const editRoom = (room) => {
     const { body, payload } = roomForm(room, settings);
@@ -102,7 +109,6 @@ export default async function russian(main) {
   ];
   mount(main, pageHeader(title, 'ဖဲ ၁၃ ချပ်ကို အပေါ်၊ အလယ်၊ အောက် စီ၍ နှိုင်းယှဉ်ကစားသည်။',
     h('button', { class: 'btn btn-primary', onclick: () => editRoom(null) }, '+ စားပွဲအသစ်')),
-  form,
   h('div', { class: 'card' }, h('h2', {}, 'အများသုံး စားပွဲများ'),
     table(columns, rooms.filter((room) => room.kind === 'public'), { empty: 'အများသုံး စားပွဲ မရှိသေးပါ။' })),
   h('div', { class: 'card' }, h('h2', {}, 'ကစားသမား ဖွင့်ထားသော စားပွဲများ'),

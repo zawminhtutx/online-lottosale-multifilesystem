@@ -48,7 +48,9 @@ function roomForm(room, settings) {
   return { body, payload };
 }
 
-export default async function big2(main) {
+export const big2Settings = (main) => renderBig2(main, true);
+export default function big2(main) { return renderBig2(main, false); }
+async function renderBig2(main, settingsOnly) {
   mount(main, pageHeader('ဘစ်ဂျူး (Big 2)'), h('p', {}, 'Loading…'));
   let settings;
   let rooms;
@@ -59,7 +61,7 @@ export default async function big2(main) {
     return;
   }
 
-  const rerender = () => big2(main);
+  const rerender = () => renderBig2(main, settingsOnly);
 
   // ---- the settings card
   const enabled = h('input', { type: 'checkbox', checked: settings.enabled });
@@ -105,6 +107,11 @@ export default async function big2(main) {
     field('အကောက် (%)', feePercent, 'နိုင်သူ ရသော ပွဲဝင်ကြေး ပြေမှသာ ကောက်မည် — ကဒ်နှုန်းမှ ရသောငွေမှ မကောက်ပါ'),
     field('အလှည့် အချိန် (စက္ကန့်)', turnSeconds, 'ဤအချိန်အတွင်း မချပါက စားပွဲက အလိုအလျောက် ဖြတ်ပေးမည်'),
     h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
+
+  if (settingsOnly) {
+    mount(main, pageHeader('ဘစ်ဂျူး Settings'), form);
+    return;
+  }
 
   // ---- the house's own tables
   const openNew = () => {
@@ -169,7 +176,6 @@ export default async function big2(main) {
     pageHeader('ဘစ်ဂျူး (Big 2)',
       'ဒိုင်မရှိသော ကစားနည်း — ကစားသမား ၂ မှ ၄ ဦး အချင်းချင်း ရှင်းသည်။ ဖဲ ၁၃ ချပ်စီ၊ အရင်ကုန်သူ နိုင်သည်။',
       h('button', { class: 'btn btn-primary', onclick: openNew }, '+ စားပွဲအသစ်')),
-    form,
     h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', {}, 'အများသုံး စားပွဲများ')),
       table(columns, houseRooms, { empty: 'အများသုံး စားပွဲ မရှိသေးပါ — "စားပွဲအသစ်" ကို နှိပ်ပါ။' })),
