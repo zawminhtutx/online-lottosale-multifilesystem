@@ -19,6 +19,7 @@ import shanSettings from './pages/shan-settings.js';
 import gameRoom from './pages/game-room.js';
 import gameRooms from './pages/game-rooms.js';
 import big2 from './pages/big2.js';
+import russian from './pages/russian.js';
 import gamePointVouchers from './pages/game-point-vouchers.js';
 
 // The admin only opens master accounts. A master runs its own book and its own tree: files, terms,
@@ -71,6 +72,7 @@ startApp({
     [/^\/game-rooms$/, onlyFor(['admin'], gameRooms)],
     // ဘစ်ဂျူး (Big 2): the house's second game — its settings and its own tables.
     [/^\/big2$/, onlyFor(['admin'], big2)],
+    [/^\/russian$/, onlyFor(['admin'], russian)],
     // Game point cards are printed money: the admin prints them, and so does a master the admin has
     // switched on (users.point_card_access). The server refuses everyone else.
     [/^\/game-point-vouchers$/, onlyFor(['admin', 'master'], gamePointVouchers)],
@@ -95,6 +97,7 @@ startApp({
       children: [
         { href: '#/game-rooms', label: 'ကစားခန်းများ', active: (p) => p === '/game-rooms' },
         { href: '#/big2', label: 'ဘစ်ဂျူး (Big 2)', active: (p) => p === '/big2' },
+        { href: '#/russian', label: 'ရာရှင် (၁၃ ချပ်)', active: (p) => p === '/russian' },
       ] },
     { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
     { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: sellsPointCards },
