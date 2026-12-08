@@ -24,6 +24,7 @@ import { router as masterSettingsRoutes } from './routes/master-settings.js';
 import { router as shanPresenceRoutes } from './routes/shan-presence.js';
 import { router as shanRoomRoutes } from './routes/shan-rooms.js';
 import { router as big2Routes } from './routes/big2.js';
+import { router as russianRoutes } from './routes/russian.js';
 import { router as shanPublicRoomRoutes } from './routes/shan-public-rooms.js';
 import { router as shanSettingsRoutes } from './routes/shan-settings.js';
 import { router as shanGameViewRoutes } from './routes/shan-game-view.js';
@@ -134,6 +135,10 @@ app.use('/api/shan', shanRoomRoutes);
 // Big 2 (ဘစ်ဂျူး), the house's second game: its own tables, its own settlement, and nothing of
 // ရှမ်းကိုးမီး (routes/big2.js).
 app.use('/api', big2Routes);
+// ရာရှင် (Russian / 13-card poker), the house's third game: no turns at all — one deal, every seat
+// arranges thirteen cards at once, then the table is locked and every hand turned face up
+// (routes/russian.js).
+app.use('/api', russianRoutes);
 
 // Client-side routes of the online web app (/login, /terms, /sale/3, ...) load its index.html.
 app.get(/^\/(?!api\/|admin\/|agent\/|common\/).*/, (req, res, next) => {

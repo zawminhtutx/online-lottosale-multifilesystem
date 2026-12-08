@@ -10,6 +10,7 @@ import '../services/sound_service.dart';
 import 'big2_plays.dart';
 import 'big2_result_overlay.dart';
 import 'big2_table.dart';
+import 'card_shuffle_animation.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // ဘစ်ဂျူး (Big 2) at the table. There is no banker here: two to four players put the worst the game
@@ -42,6 +43,12 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   // landed, whoever put it there, and that is what the sound is for.
   int _playsSeen = 0;
   int? _gameSeen;
+  // The table has been read at least once. Until it has there is nothing to compare this read
+  // against, so a game already under way when the player sits down is silent and only what happens
+  // from then on is heard.
+  bool _tableSeen = false;
+  // The dealer is working the deck: shown once, as the player comes to the table.
+  bool _shuffling = true;
   // The settled game this player has already been shown the result of, and the wallet as it stood
   // before that game paid out — the overlay counts from the one to the other.
   int? _resultShown;
@@ -74,12 +81,26 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
     try {
       final data = await Api.instance.get('/big2/rooms/${widget.roomId}/table') as Map;
       if (!mounted) return;
-      // A card has gone down on the table since this screen last looked: the slap of it, once,
-      // however many plays arrived together (services/sound_service.dart).
+      // Whether this table had been read before this read: what follows is the difference between
+      // the two, and there is no difference to announce on the first one.
+      final seen = _tableSeen;
+      _tableSeen = true;
       final game = data['game'] as Map?;
       final gameId = (game?['id'] as num?)?.toInt();
       final plays = (game?['plays'] as List? ?? const []).length;
-      if (gameId != null && gameId == _gameSeen && plays > _playsSeen) SoundService.instance.big2Play();
+      if (seen && gameId != null) {
+        if (gameId == _gameSeen) {
+          // A card has gone down on the table since this screen last looked: the slap of it, once,
+          // however many plays arrived together (services/sound_service.dart).
+          if (plays > _playsSeen) unawaited(SoundService.instance.cardDrop());
+        } else {
+          // A game has just been dealt. Where the table is played for an entry fee, every seat's
+          // chips go into the middle first, and then thirteen cards go out to each of them.
+          final stake = ((data['room'] as Map?)?['base_stake'] as num?)?.toInt() ?? 0;
+          if (stake > 0) unawaited(SoundService.instance.chips());
+          unawaited(SoundService.instance.dealCards());
+        }
+      }
       _gameSeen = gameId;
       _playsSeen = plays;
       // A game this player was in has just settled: WIN or LOSE, what it came to, and the chips
@@ -96,6 +117,12 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
           _resultShown = settledId;
           _walletBefore = wallet - moved;
           _result = seat;
+          // The money moving: chips coming back to this player, or the table taking theirs.
+          if (seen) {
+            unawaited(((seat['cards_left'] as num?)?.toInt() ?? 1) == 0 || moved > 0
+                ? SoundService.instance.returnChips()
+                : SoundService.instance.loseChips());
+          }
         }
       }
       setState(() {
@@ -290,6 +317,11 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
                 icon: const Icon(Icons.info_outline, color: Colors.white))),
             ]),
           )),
+          // The dealer working the deck as the player comes to the table. Over the felt but inside
+          // it, so the bar of buttons below is never covered.
+          if (_shuffling) CardShuffleAnimation(
+            onDone: () { if (mounted) setState(() => _shuffling = false); },
+          ),
         ])),
         _bar(room, game, mine, myTurn: myTurn, onTable: onTable, canStart: canStart),
       ]),

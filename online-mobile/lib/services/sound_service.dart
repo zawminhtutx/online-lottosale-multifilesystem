@@ -1,11 +1,16 @@
 import 'package:audioplayers/audioplayers.dart';
 
-// Short key-tap sound effects for the Sale screen's pattern keypad drawer (see
-// pattern_keypad_sheet.dart) — one AudioPlayer per sound, reused and restarted from the
-// beginning on every play instead of created fresh each tap, so rapid key presses stay
-// low-latency instead of piling up new player instances. Assets live under assets/sounds/ (see
-// pubspec.yaml's assets: entry) and were named to match the desktop app's own sound set
-// (client/assets/sounds) where the two overlap (digit_entry, recycle).
+// The app's sound effects: the Sale screen's pattern keypad drawer (see pattern_keypad_sheet.dart)
+// and the card tables — ရှမ်းကိုးမီး (shan_room_detail_screen.dart) and ဘစ်ဂျူး
+// (big2_table_screen.dart), which share one set of card, chip and settlement sounds so the two
+// games sound like two tables of one house.
+//
+// One AudioPlayer per sound, reused and restarted from the beginning on every play instead of
+// created fresh each time, so rapid plays stay low-latency instead of piling up new player
+// instances — and so two sounds that belong together (a card's flick and its slap) can overlap
+// rather than cut each other off. Assets live under assets/sounds/ (see pubspec.yaml's assets:
+// entry); the keypad's were named to match the desktop app's own sound set (client/assets/sounds)
+// where the two overlap (digit_entry, recycle).
 class SoundService {
   SoundService._();
   static final SoundService instance = SoundService._();
@@ -27,17 +32,30 @@ class SoundService {
   final AudioPlayer _enter = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
-  final AudioPlayer _shanDeal = AudioPlayer()
-    ..setReleaseMode(ReleaseMode.stop)
-    ..setPlayerMode(PlayerMode.lowLatency);
   final AudioPlayer _shanPrompt = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
-  final AudioPlayer _shanChip = AudioPlayer()
+  // The card table's own sounds, shared by ရှမ်းကိုးမီး and ဘစ်ဂျူး — one player each, so a
+  // deal (a flick and then a slap) or a chip landing on top of a card does not cut the other off.
+  final AudioPlayer _shuffle = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
-  // A card going down on the ဘစ်ဂျူး table — the slap of it, whoever played it.
-  final AudioPlayer _big2Play = AudioPlayer()
+  final AudioPlayer _cardDrop = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _flipCard = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _chips = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _loseChips = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _returnChips = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _success = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
 
@@ -63,10 +81,41 @@ class SoundService {
   // ENTER.
   Future<void> enter() => _play(_enter, 'sounds/digit_entry.wav');
 
-  Future<void> shanDeal() => _play(_shanDeal, 'sounds/keybuttonpress.wav');
+  // It is this reader's move at the ရှမ်းကိုးမီး table.
   Future<void> shanPrompt() => _play(_shanPrompt, 'sounds/digit_entry.wav');
-  Future<void> shanChip() => _play(_shanChip, 'sounds/submit.wav');
-  // Big 2: a card landing on the table. The short click of a key is the nearest thing in the
-  // sound set to a card being put down, which is what the ရှမ်းကိုးမီး deal uses as well.
-  Future<void> big2Play() => _play(_big2Play, 'sounds/keybuttonpress.wav');
+
+  // The dealer working the deck as a table opens — under the shuffle the player is shown, which
+  // runs for exactly as long as this does (screens/card_shuffle_animation.dart).
+  Future<void> cardShuffle() => _play(_shuffle, 'sounds/card-shuffle.mp3');
+
+  // The deck is no longer being worked: a player who walks off the table mid-shuffle does not carry
+  // the sound of it out with them.
+  Future<void> stopShuffle() async {
+    try { await _shuffle.stop(); } catch (_) { /* nothing was playing, or there is no backend */ }
+  }
+
+  // A card landing on the felt: dealt to a seat, or played into the trick by anybody at the table.
+  Future<void> cardDrop() => _play(_cardDrop, 'sounds/carddrop.mp3');
+
+  // A card coming off the deck and turning over — ဖဲဆွဲသည်, and the first half of a deal.
+  Future<void> flipCard() => _play(_flipCard, 'sounds/flipcard.mp3');
+
+  // Chips going down on the table: a stake, whoever put it there, player or bot.
+  Future<void> chips() => _play(_chips, 'sounds/chips.mp3');
+
+  // The table taking the money: this reader lost the hand.
+  Future<void> loseChips() => _play(_loseChips, 'sounds/lose-sound.mp3');
+
+  // The table paying out: chips coming back to this reader.
+  Future<void> returnChips() => _play(_returnChips, 'sounds/return-chips.mp3');
+
+  // ဒိုပြီ — a hand that stands on the cards it was dealt, the banker's or a player's.
+  Future<void> success() => _play(_success, 'sounds/success.mp3');
+
+  // Cards going out to the seats: the flick of one off the deck, then the slap of it on the felt.
+  Future<void> dealCards() async {
+    await flipCard();
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    await cardDrop();
+  }
 }

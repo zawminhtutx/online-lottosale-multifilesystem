@@ -10,6 +10,7 @@ import 'shan_seats.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
 import 'shan_catch_animation.dart';
+import 'card_shuffle_animation.dart';
 import 'qr_scan_screen.dart';
 
 /// A room's time left, as the table and the room list both show it: h:mm:ss while there is an hour
@@ -44,9 +45,19 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   bool _polling = false;
   int _revision = 0;
   bool _soundEnabled = true;
+  // The table's sounds are worked out by comparing one read of the game with the last: these hold
+  // what the last read showed. See _cue().
   Object? _cueHand;
   int _cueCards = 0;
   bool _cuePrompt = false;
+  String? _cueStatus;
+  int _cueBets = 0;
+  bool _cueDo = false;
+  Object? _cueSettled;
+  bool _settleSeen = false;
+  int? _cueBankroll;
+  // The dealer is working the deck: shown once, as the player comes to the table.
+  bool _shuffling = true;
   final Set<Object> _seenCatches = {};
   final List<Map> _catchQueue = [];
   bool _catchEventsInitialized = false;
@@ -362,19 +373,72 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     final turn = game['turn'] as Map?;
     if (turn != null) _lastBankerId = turn['banker_is_bot'] == true ? null : turn['banker_user_id'];
     _observeCatches(game['catch_events'] as List? ?? const []);
-    if (_cueHand != hand?['id']) {
-      _cueHand = hand?['id'];
-      _cueCards = 0;
-      _cuePrompt = false;
-    }
-    final count = (hand?['own_cards'] as List? ?? []).length;
-    final actions = hand?['available_actions'] as List? ?? [];
-    final prompt = actions.contains('draw');
-    if (_soundEnabled && count > _cueCards) unawaited(SoundService.instance.shanDeal());
-    if (_soundEnabled && prompt && !_cuePrompt) unawaited(SoundService.instance.shanPrompt());
-    _cueCards = count;
-    _cuePrompt = prompt;
+    _cue(game, hand, game['turn'] as Map?);
     return game;
+  }
+
+  // What the table has to say for itself since it was last read — cards going out, chips going down,
+  // ဒို, and the money at the end of a hand (services/sound_service.dart). Nothing is announced the
+  // first time a hand is seen, so walking in on a hand already under way is silent and only what
+  // happens from then on is heard.
+  void _cue(Map game, Map? hand, Map? turn) {
+    final handId = hand?['id'];
+    final status = hand?['status'] as String?;
+    final cards = (hand?['own_cards'] as List? ?? const []).length;
+    final prompt = (hand?['available_actions'] as List? ?? const []).contains('draw');
+    final held = (hand?['bets'] as List? ?? const []).where((bet) => bet['status'] == 'held').length;
+    final myBet = hand?['my_bet'] as Map?;
+    final lastResult = game['last_result'] as Map?;
+    final settled = myBet?['status'] == 'settled' ? myBet : lastResult;
+    final settledHand = myBet?['status'] == 'settled' ? handId : lastResult?['hand_id'];
+    // ဒိုပြီ, whoever is showing it: this reader's own two cards, or the banker's.
+    final showingDo = hand?['own_do'] == true || hand?['banker_do'] == true || myBet?['banker_do'] == true;
+    final bankroll = (turn?['remaining_bankroll'] as num?)?.toInt();
+    final isBanker = turn != null && turn['banker_is_bot'] != true
+        && turn['banker_user_id'] == context.read<Session>().user?['id'];
+    final fresh = _cueHand != handId;
+
+    if (_soundEnabled && !fresh) {
+      // Chips on the felt: one more stake than there was, this reader's own or anybody else's — a
+      // player's or a bot's, which is why it is counted off the table rather than off the tap.
+      if (held > _cueBets) unawaited(SoundService.instance.chips());
+      if (status == 'playing' && _cueStatus == 'betting') {
+        // ဖဲဝေသည်: the hand has gone from betting to playing — the cards are going out to the seats.
+        unawaited(SoundService.instance.dealCards());
+      } else if (cards > _cueCards) {
+        // ဖဲဆွဲသည်: one more card in this reader's own hand after the deal — theirs or the banker's.
+        unawaited(SoundService.instance.flipCard());
+      }
+      if (prompt && !_cuePrompt) unawaited(SoundService.instance.shanPrompt());
+      if (showingDo && !_cueDo) unawaited(SoundService.instance.success());
+      // What the hand did to this reader's money. A player hears it from their own bet; the banker
+      // is not among the bets, so for them it is the bankroll as it stood before the hand settled —
+      // more than that and the table paid them, less and they paid it out.
+      if (isBanker) {
+        if (status == 'settled' && _cueStatus != 'settled'
+            && bankroll != null && _cueBankroll != null && bankroll != _cueBankroll) {
+          unawaited(bankroll > _cueBankroll!
+              ? SoundService.instance.returnChips()
+              : SoundService.instance.loseChips());
+        }
+      } else if (_settleSeen && settled != null && settledHand != null && settledHand != _cueSettled) {
+        unawaited(settled['outcome'] == 'win'
+            ? SoundService.instance.returnChips()
+            : SoundService.instance.loseChips());
+      }
+    }
+
+    _cueHand = handId;
+    _cueStatus = status;
+    _cueCards = cards;
+    _cuePrompt = prompt;
+    _cueBets = held;
+    _cueDo = showingDo;
+    _cueSettled = settledHand;
+    _settleSeen = true;
+    // A settlement is judged against the bankroll from before it: once the hand is settled the
+    // figure has already moved, and the next hand brings its own.
+    if (status != 'settled') _cueBankroll = bankroll;
   }
 
   void _observeCatches(List events) {
@@ -551,7 +615,8 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     setState(() => _busy = true);
     try {
       await Api.instance.post('${_gameBase()}/hands/$handId/bets', {'stake': stake, 'request_id': _pendingBetId});
-      if (_soundEnabled) unawaited(SoundService.instance.shanChip());
+      // The chips are heard off the table's own count of held stakes, in the read that follows this
+      // one, so that a bot's stake and another player's sound exactly as this player's does (_cue).
       final game = await _loadGame();
       if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
       _pendingBetId = null;
@@ -685,6 +750,12 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
           Positioned.fill(child: ShanTable(game: game, userId: session.user?['id'], members: room['members'] as List? ?? const [],
             hideSettlementCards: _activeCatch?['batch'] is List,
             showCaughtCards: _activeCatch?['user_id'] == session.user?['id'] && _activeCatch?['hand_id'] == hand?['id'])),
+          // The dealer working the deck as the player comes to the table. It sits over the felt but
+          // under the bar of buttons, so nobody is held on the table while it plays.
+          if (_shuffling) CardShuffleAnimation(
+            sound: _soundEnabled,
+            onDone: () { if (mounted) setState(() => _shuffling = false); },
+          ),
           if (_activeCatch != null) Positioned.fill(child: ShanCatchAnimation(key: ValueKey(_activeCatch!['id']), event: _activeCatch!, userId: session.user?['id'], members: room['members'] as List? ?? const [], bankerId: _replayBanker(_activeCatch!))),
           if (hand?['wait_for_next_hand'] == true) Positioned(left: 0, right: 0, top: 96, child: IgnorePointer(child: Center(child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
