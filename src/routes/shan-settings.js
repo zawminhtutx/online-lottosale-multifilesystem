@@ -140,13 +140,18 @@ router.put('/room-settings', requireRole('admin'), async (req, res) => {
 
 router.get('/settings', requireRole('admin'), async (_req, res) => {
   const row = await one(db, 'SELECT value FROM settings WHERE key = ?', [key]);
-  res.json(row ? { ...defaults, ...schema.parse(JSON.parse(row.value)) } : defaults);
+  if (!row) return res.json(defaults);
+  // Older installations stored banker_mode here; it now belongs to each room.
+  // Ignore only that legacy field when reading, while keeping request validation strict.
+  const { banker_mode: _legacyBankerMode, ...stored } = JSON.parse(row.value);
+  res.json({ ...defaults, ...schema.parse(stored) });
 });
 
 router.put('/settings', requireRole('admin'), async (req, res) => {
   const parsed = schema.parse(req.body);
   const currentFees = await currentShanFees(db);
   const previous = await one(db, 'SELECT value FROM settings WHERE key = ?', [key]);
+  const legacy = previous ? JSON.parse(previous.value) : {};
   const settings = { ...parsed, player_win_fee_percent: parsed.player_win_fee_percent ?? currentFees.player_win_fee_percent,
     banker_profit_fee_percent: parsed.banker_profit_fee_percent ?? currentFees.banker_profit_fee_percent,
     minimum_bet_percent: parsed.minimum_bet_percent ?? (previous ? JSON.parse(previous.value).minimum_bet_percent : null) ?? 10 };
@@ -154,7 +159,7 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
   await db.execute({
     sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    args: [key, JSON.stringify(settings)],
+    args: [key, JSON.stringify({ ...settings, ...(legacy.banker_mode === undefined ? {} : { banker_mode: legacy.banker_mode }) })],
   });
   res.json(settings);
 });
