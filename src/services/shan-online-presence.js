@@ -14,6 +14,11 @@ export async function sharedShanOnlineIds(client, now = Date.now()) {
     WHERE p.expires_at_ms > ? AND u.status = 'active'`, [now])).map((row) => row.user_id);
 }
 
+export async function gameRoomOnlineIds(client, now = Date.now()) {
+  return (await all(client, `SELECT DISTINCT p.user_id FROM shan_presence_sessions p JOIN users u ON u.id = p.user_id
+    WHERE p.session_id LIKE 'game-room:%' AND p.expires_at_ms > ? AND u.status = 'active'`, [now])).map((row) => row.user_id);
+}
+
 export async function hasSharedShanRoomPresence(client, userId, roomId, now) {
   return Boolean(await one(client, `SELECT p.session_id FROM shan_presence_sessions p JOIN users u ON u.id = p.user_id
     WHERE p.session_id = ? AND p.user_id = ? AND p.expires_at_ms > ? AND u.status = 'active' LIMIT 1`, [`room:${roomId}:${userId}`, userId, now]));

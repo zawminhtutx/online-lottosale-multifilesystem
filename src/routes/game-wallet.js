@@ -58,6 +58,29 @@ const GAME_RESULT_TYPES = ['bet', 'win', 'refund'];
 const GAME_TOPUP_TYPES = ['purchase', 'voucher'];
 const reportDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+// Read existing point purchases; never duplicate them into upline wallets or change balances.
+router.get('/report/transfers', requireRole(...UPLINE_ROLES), async (req, res) => {
+  if (!await gamePointsEnabled(db)) throw notFound('Game point wallet is unavailable');
+  const q = z.object({
+    user_id: z.coerce.number().int().positive().optional(),
+    from: reportDay.optional(), to: reportDay.optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(100),
+  }).strict().parse(req.query);
+  const scope = downlineScope(req.user, 'u.id');
+  const where = [scope.sql, "u.role <> 'admin'", "t.type = 'purchase'"];
+  const args = [...scope.args];
+  if (q.user_id) { where.push('u.id = ?'); args.push(q.user_id); }
+  if (q.from) { where.push('t.created_at >= ?'); args.push(`${q.from} 00:00:00`); }
+  if (q.to) { where.push('t.created_at <= ?'); args.push(`${q.to} 23:59:59`); }
+  args.push(q.limit);
+  const transfers = await all(db, `SELECT t.id, t.user_id, u.username, u.name, u.name_mm,
+    u.role, p.username AS parent_username, t.delta AS points, t.balance_after,
+    t.created_at FROM game_point_transactions t JOIN users u ON u.id = t.user_id
+    LEFT JOIN users p ON p.id = u.parent_id WHERE ${where.join(' AND ')}
+    ORDER BY t.id DESC LIMIT ?`, args);
+  res.json({ transfers });
+});
+
 router.get('/report', requireRole(...UPLINE_ROLES), async (req, res) => {
   if (!await gamePointsEnabled(db)) throw notFound('Game point wallet is unavailable');
   const q = z

@@ -11,6 +11,7 @@ import 'card_shuffle_animation.dart';
 import 'russian_arrange.dart';
 import 'russian_table.dart';
 import 'russian_result_table.dart';
+import 'russian_rules.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // ရာရှင် (Russian / 13-card poker) at the table — the only thing in this game that talks to the
@@ -41,6 +42,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   String? error;
   bool busy = false;
   bool _closed = false;
+  bool _confirmingLeave = false;
   bool _shuffling = true;
   bool _soundEnabled = true;
   bool _warnFoul = true;
@@ -57,6 +59,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   int? _gameSeen;
   String? _statusSeen;
   Map? _result;
+  bool _showResult = false;
   int? _loadingResult;
 
   @override
@@ -116,6 +119,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       setState(() {
         table = data;
         if (resultId == null || _result?['id'] != resultId) _result = null;
+        if (resultId == null) _showResult = false;
         error = null;
         if (game == null) {
           _railOrder = null;
@@ -175,6 +179,26 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('နောက်ပွဲ မစနိုင်ပါ: ${reply['message']}')));
       }
     });
+  }
+
+  void _showHand(Map seat) {
+    showDialog<void>(context: context, builder: (context) => AlertDialog(
+      title: Text(shanPlayerName(_members, seat['user_id'], userId: context.read<Session>().user?['id'])),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final row in russianTiers) ...[
+            Text(row.label, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Wrap(spacing: 5, runSpacing: 5, children: ((seat[row.tier] as List?) ?? const []).cast<Map>().map((card) =>
+              Container(padding: const EdgeInsets.all(7), decoration: BoxDecoration(color: Colors.white,
+                border: Border.all(color: Colors.black26), borderRadius: BorderRadius.circular(5)),
+                child: Text('${card['rank']}${russianSuitSymbol[card['suit']] ?? ''}',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold,
+                    color: russianRedSuit(card['suit']) ? Colors.red : Colors.black)))).toList()),
+            const SizedBox(height: 10),
+          ],
+        ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ပိတ်မည်'))],
+    ));
   }
 
   // The table's sounds, from the difference between this read and the last.
@@ -385,6 +409,21 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   }
 
   Future<void> _leave() async {
+    if (busy || _confirmingLeave) return;
+    _confirmingLeave = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('စားပွဲမှ ထွက်မည်လား?'),
+        content: const Text('ဤရာရှင်စားပွဲမှ ထွက်လိုပါသလား။'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('မထွက်တော့ပါ')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ထွက်မည်')),
+        ],
+      ),
+    );
+    _confirmingLeave = false;
+    if (confirmed != true || !mounted) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => busy = true);
@@ -392,6 +431,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       await Api.instance.post('/russian/rooms/${widget.roomId}/leave', {});
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('$e')));
+      return;
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -436,6 +476,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
               railOrder: _railOrder,
               onDropCard: _dropCard,
               onReorderCard: _reorderCard,
+              onShowSeat: _showHand,
               check: _check,
               seconds: _seconds,
               showFoulWarning: _warnFoul,
@@ -475,12 +516,13 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
               sound: _soundEnabled,
               onDone: () { if (mounted) setState(() => _shuffling = false); },
             ),
-            if (game?['status'] == 'showdown') Positioned.fill(child: ColoredBox(
+            if (game?['status'] == 'showdown' && _showResult) Positioned.fill(child: ColoredBox(
               color: Colors.black54,
               child: _result == null
                 ? const Center(child: CircularProgressIndicator())
                 : RussianResultTable(result: _result!, seconds: _seconds ?? 10,
-                    onClose: busy ? null : _closeResult),
+                    onClose: () => setState(() => _showResult = false),
+                    onCloseAndStart: busy ? null : _closeResult),
             )),
           ])),
           _bar(room, game, canStart: canStart, me: me),
@@ -522,6 +564,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
             icon: const Icon(Icons.play_arrow, size: 17),
             label: const Text('ပွဲစမည်'),
           ),
+        if (game?['status'] == 'showdown' && !_showResult)
+          FilledButton(onPressed: _result == null ? null : () => setState(() => _showResult = true),
+            child: Text(_result == null ? 'စာရင်းယူနေသည်…' : 'စာရင်းရှင်း')),
         if (arranging) ...[
           OutlinedButton(
             onPressed: busy ? null : _suggest,
@@ -601,10 +646,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
             '${((room['bot_count'] as num?)?.toInt() ?? 0) > 0 ? ' · Bot ${room['bot_count']}' : ''}'),
       ),
       const Divider(height: 1),
-      const ListTile(dense: true, title: Text('ကစားနည်း', style: TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('ဖဲ ၁၃ ချပ်ကို အပေါ် ၃ ချပ်၊ အလယ် ၅ ချပ်၊ အောက် ၅ ချပ် ခွဲစီရမည်။ '
-            'အပေါ် ≤ အလယ် ≤ အောက် ဖြစ်ရမည် — မဖြစ်ပါက ဖဲပျက်မည်။ '
-            'အပေါ် ၃ ချပ်တွင် စထရိတ်နှင့် ဖလပ် မရှိပါ — သုံးချပ်၊ ကပ်၊ အမြင့်ဖဲ သာ။')),
+      Padding(padding: const EdgeInsets.all(16), child: RussianRules(
+        suitTiebreak: _game == null ? null : (_game?['rules'] as Map?)?['suit_tiebreak'] == true,
+        wheel: (_game?['rules'] as Map?)?['wheel'] as String?,
+      )),
       ListTile(dense: true,
         title: Text(room['mode'] == 'vs_dealer' ? 'ဒိုင်နှင့် နှိုင်းယှဉ်' : 'အချင်းချင်း နှိုင်းယှဉ်'),
         subtitle: Text(room['mode'] == 'vs_dealer'

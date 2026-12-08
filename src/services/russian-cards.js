@@ -10,9 +10,7 @@ import { randomInt } from 'node:crypto';
 
 // Rank order, lowest first — ordinary poker order, ace high.
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-// Suit order, lowest first: ဒေါင့် › ညှင်း › ဟက် › စပိတ်. Suits never decide a hand in this game — two
-// hands of the same rank are a tie and nothing changes hands — so this is only for sorting a hand
-// into an order a player can read.
+// Suit order, lowest first: ဒေါင့် › ညှင်း › ဟက် › စပိတ်. Also used to break ties at settlement.
 const SUITS = ['diamonds', 'clubs', 'hearts', 'spades'];
 
 export const CARDS_PER_HAND = 13;

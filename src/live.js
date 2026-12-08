@@ -28,6 +28,26 @@ export function attachLive(server) {
       const user = await one(db, 'SELECT id, status FROM users WHERE id = ?', [Number(sub)]);
       if (!user || user.status !== 'active') throw new Error('inactive');
       socket.userId = user.id;
+      const gameRoom = new URL(req.url, 'http://x').searchParams.get('scope') === 'game-room';
+      if (gameRoom) {
+        const sessionId = `game-room:${randomUUID()}`;
+        let pending = renewShanPresence(db, sessionId, user.id, Date.now() + 70000);
+        await pending;
+        if (socket.readyState === socket.OPEN) broadcast('game_room_presence');
+        socket.on('pong', () => {
+          pending = pending.then(() => socket.readyState === socket.OPEN
+            ? renewShanPresence(db, sessionId, user.id, Date.now() + 70000) : undefined)
+            .catch((error) => console.error('Game room presence renewal failed:', error));
+        });
+        const cleanup = () => {
+          pending.then(() => db.execute({ sql: 'DELETE FROM shan_presence_sessions WHERE session_id = ?', args: [sessionId] }))
+            .then(() => broadcast('game_room_presence'))
+            .catch((error) => console.error('Game room presence cleanup failed:', error));
+        };
+        socket.on('close', cleanup);
+        if (socket.readyState !== socket.OPEN) cleanup();
+        return;
+      }
       if (await onlineShanEnabled(db)) {
         const sessionId = `ws:${randomUUID()}`;
         await renewShanPresence(db, sessionId, user.id, Date.now() + 70000);

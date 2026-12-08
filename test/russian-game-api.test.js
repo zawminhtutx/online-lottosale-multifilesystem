@@ -127,6 +127,7 @@ test('only the owner deals, and the deal gives each seat thirteen cards and nobo
   assert.equal(started.status, 201);
   ids.game = started.body.id;
   assert.equal(started.body.status, 'arranging');
+  assert.equal(started.body.rules.suit_tiebreak, true);
   assert.equal(started.body.my_cards.length, 13);
   assert.equal(started.body.seats.length, 2);
   assert.ok(started.body.arrange_deadline_ms > started.body.server_now_ms);

@@ -99,6 +99,35 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
     await _loader.currentState?.reload();
   }
 
+  Future<void> _showTransfers(Map row, Session session) async {
+    final query = <String, String>{
+      'user_id': '${row['id']}',
+      if (from != null) 'from': _date(from),
+      if (to != null) 'to': _date(to),
+    };
+    final path = '/game-wallet/report/transfers?${Uri(queryParameters: query).query}';
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('${row['username']} — ပွိုင့်ဝယ်ယူမှု'),
+      content: SizedBox(width: 400, child: FutureBuilder<dynamic>(
+        future: Api.instance.get(path),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError) return const Text('လွှဲပြောင်းစာရင်း ရယူမရပါ');
+          final rows = ((snapshot.data as Map)['transfers'] as List? ?? const []).cast<Map>();
+          if (rows.isEmpty) return const Text('ပွိုင့်ဝယ်ယူမှု မရှိပါ');
+          return SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('2D/3D wallet မှ · ရွေးထားသော ရက်အတွင်း နောက်ဆုံး ၁၀၀ ကြိမ်'),
+            for (final entry in rows) ListTile(
+              title: Text('${session.money(asInt(entry['points']))} point · ${session.money(asInt(entry['points']) * 100)} ကျပ်'),
+              subtitle: Text('${dateTime(entry['created_at'])} · ပွိုင့်လက်ကျန် ${session.money(asInt(entry['balance_after']))}'),
+            ),
+          ]));
+        },
+      )),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်'))],
+    ));
+  }
+
   void _share(Map<String, dynamic> data, Session session) {
     final accounts = (data['accounts'] as List? ?? const []).cast<Map>();
     final totals = Map<String, dynamic>.from(data['totals'] as Map? ?? const {});
@@ -278,7 +307,10 @@ class _WalletReportScreenState extends State<WalletReportScreen> {
                               if (row['last_at'] != null) Text('နောက်ဆုံး: ${dateTime(row['last_at'])}'),
                             ]),
                           ),
-                          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်'))],
+                          actions: [
+                            TextButton(onPressed: () { Navigator.pop(ctx); _showTransfers(row, session); }, child: const Text('လွှဲပြောင်းမှု အသေးစိတ်')),
+                            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်')),
+                          ],
                         ),
                       ),
                     ),

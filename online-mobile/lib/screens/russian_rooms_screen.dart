@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import 'russian_table_screen.dart';
+import 'russian_rules.dart';
 
 // ရာရှင် (Russian / 13-card poker) tables. One list: the tables this player is sitting at and the
 // tables they could walk into, since a table seats two to four and waiting for invitations would
@@ -229,20 +230,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
                   Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('ကစားနည်း အတိုချုပ်', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 4),
-                      const Text('ဖဲ ၁၃ ချပ်စီ ဝေမည်။ အလှည့်ကျ ချရန် မလိုပါ — အားလုံး တစ်ပြိုင်နက် '
-                          'အပေါ် ၃ ချပ်၊ အလယ် ၅ ချပ်၊ အောက် ၅ ချပ် ခွဲစီရမည်။\n\n'
-                          'အပေါ် ≤ အလယ် ≤ အောက် ဖြစ်ရမည်။ မဖြစ်ပါက ဖဲပျက် (auto-lose) ဖြစ်မည်။ '
-                          'အပေါ် ၃ ချပ်တွင် စထရိတ်နှင့် ဖလပ် မရှိပါ — သုံးချပ်၊ ကပ်၊ အမြင့်ဖဲ သာ ရှိသည်။\n\n'
-                          'အားလုံး တင်ပြီးသည်နှင့် (သို့) ချိန်ပြည့်သည်နှင့် ဖဲအားလုံး ဖွင့်ပြမည်။',
-                        style: TextStyle(height: 1.4)),
-                      const SizedBox(height: 8),
-                      const Text('ငွေရှင်းပုံ ၂ မျိုး — ပတ်လည်ရှင်း (အားလုံး အချင်းချင်း) နှင့် '
-                          'ဒိုင်နှင့်သာ ရှင်း (ကစားသမားတိုင်း ဒိုင်နှင့်သာ)။ ဖဲတန်း ၃ တန်း တစ်တန်းစီအတွက် '
-                          'နှုန်း သီးသန့် သတ်မှတ်နိုင်သည်။ ထိပ်သုံး၊ လေးချပ်၊ စထရိတ်ဖလပ် ဖြင့် နိုင်ပါက အဆ တိုးရမည်။\n\n'
-                          'ဖဲပျက်သူသည် တန်း ၃ တန်း အကုန် ရှုံးမည် — ဖဲမပျက်သူ တိုင်းကို ပေးရမည်။',
-                        style: TextStyle(height: 1.4)),
+                      const RussianRules(),
                     ],
                   ))),
                   const SizedBox(height: 8),

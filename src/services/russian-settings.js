@@ -114,7 +114,7 @@ export async function russianEnabled(tx) {
 
 // The rule switches a game is dealt under, copied onto the game row so that changing a setting
 // cannot change a game already being played (services/russian-game.js).
-export const russianRules = (settings) => ({ wheel: settings.wheel });
+export const russianRules = (settings) => ({ wheel: settings.wheel, suit_tiebreak: true });
 
 /// What a table is played for, in the shape the scoring module wants it
 /// (services/russian-scoring.js). Takes a room row, a game row or a settings object alike.

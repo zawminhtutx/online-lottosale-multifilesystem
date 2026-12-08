@@ -11,7 +11,7 @@
 // The reader's own account is never a row of its own report.
 import { api, session } from '/common/js/api.js';
 import { t } from '/common/js/i18n.js';
-import { badge, dateTime, h, input, money, mount, pageHeader, select, table, toast } from '/common/js/ui.js';
+import { badge, dateTime, h, input, money, mount, openModal, pageHeader, select, table, toast } from '/common/js/ui.js';
 
 const ROLES = [['', 'All roles'], ['master', 'Masters'], ['agent', 'Agents'], ['user', 'Users']];
 const rolesFor = (role) => ({
@@ -78,13 +78,28 @@ export default async function walletReport(main, { query }) {
         { onchange: (event) => go({ agent_id: event.target.value }) }),
       searchBox, fromBox, toBox),
     stats(totals, { from, to }),
-    table(columns(), accounts, { empty: 'ရွေးထားသည့်အတိုင်း ကစားသူ မတွေ့ပါ' }),
+    table(columns({ from, to }), accounts, { empty: 'ရွေးထားသည့်အတိုင်း ကစားသူ မတွေ့ပါ' }),
     h('p', { class: 'muted' },
       'ပွိုင့်လက်ကျန်သည် ယခုအချိန် ပမာဏ။ ထိုးငွေ / အနိုင် / ပြန်အမ်း ကော်လံများမှာ ရွေးထားသောရက်အတွင်း (မရွေးပါက အချိန်အားလုံး)။ '
       + 'အရှုံးအနိုင် = ထိုးငွေ + အနိုင် + ပြန်အမ်း — ပွိုင့်ဝယ်ယူမှုနှင့် ကဒ်ဖြည့်မှု မပါဝင်ပါ။'));
 }
 
-function columns() {
+async function showTransfers(row, { from, to }) {
+  const query = new URLSearchParams({ user_id: String(row.id), ...(from ? { from } : {}), ...(to ? { to } : {}) });
+  try {
+    const { transfers } = await api.get(`/game-wallet/report/transfers?${query}`);
+    openModal({ title: `${row.username} — 2D/3D wallet မှ ပွိုင့်ဝယ်ယူမှု`, wide: true,
+      body: h('div', {}, h('p', { class: 'muted' }, 'နောက်ဆုံး ၁၀၀ ကြိမ်၊ ရွေးထားသော ရက်အတွင်း'),
+        table([
+          { label: 'အချိန်', render: (entry) => dateTime(entry.created_at) },
+          { label: 'ပွိုင့်', align: 'right', render: (entry) => money(entry.points) },
+          { label: 'လွှဲငွေ (ကျပ်)', align: 'right', render: (entry) => money(Number(entry.points) * 100) },
+          { label: 'ပွိုင့်လက်ကျန်', align: 'right', render: (entry) => money(entry.balance_after) },
+        ], transfers, { empty: 'ပွိုင့်ဝယ်ယူမှု မရှိပါ။' })) });
+  } catch (error) { toast(`စာရင်းရယူမရပါ: ${error.message}`, 'bad'); }
+}
+
+function columns(period) {
   return [
     { label: t('Account'), render: (row) => h('a', { href: `#/users/${row.id}` }, row.username) },
     { label: t('Name'), render: (row) => [row.name, row.name_mm && h('div', { class: 'muted' }, row.name_mm)] },
@@ -97,7 +112,9 @@ function columns() {
     { label: 'ပြန်အမ်း', align: 'right', render: (row) => amount(Number(row.refund ?? 0)) },
     { label: 'အရှုံး / အနိုင်', align: 'right', render: (row) => h('strong', {}, amount(Number(row.net ?? 0))) },
     { label: 'လက်ရေ', align: 'right', render: (row) => money(row.hands) },
-    { label: 'ပွိုင့်ဝယ်', align: 'right', render: (row) => amount(Number(row.purchase ?? 0)) },
+    { label: '2D/3D → ပွိုင့်', align: 'right', render: (row) => h('button', {
+      class: 'btn btn-sm', type: 'button', onclick: () => showTransfers(row, period),
+    }, `${money(row.purchase ?? 0)} · အသေးစိတ်`) },
     { label: 'ကဒ်ဖြည့်', align: 'right', render: (row) => amount(Number(row.voucher ?? 0)) },
     { label: t('Last movement'), render: (row) => (row.last_at ? dateTime(row.last_at) : '—') },
   ];

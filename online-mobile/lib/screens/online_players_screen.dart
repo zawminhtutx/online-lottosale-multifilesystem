@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 
 import '../services/api.dart';
+import '../services/presence.dart';
 
 class OnlinePlayersScreen extends StatefulWidget {
-  const OnlinePlayersScreen({super.key});
+  const OnlinePlayersScreen({super.key, required this.presence});
+  final Presence presence;
 
   @override
   State<OnlinePlayersScreen> createState() => _OnlinePlayersScreenState();
@@ -11,12 +14,19 @@ class OnlinePlayersScreen extends StatefulWidget {
 
 class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
   late Future<List<Map<String, dynamic>>> _players;
+  StreamSubscription<String>? _subscription;
 
   @override
   void initState() {
     super.initState();
     _players = _load();
+    _subscription = widget.presence.events.listen((event) {
+      if (event == 'game_room_presence' && mounted) _refresh();
+    });
   }
+
+  @override
+  void dispose() { _subscription?.cancel(); super.dispose(); }
 
   Future<List<Map<String, dynamic>>> _load() async {
     final result = await Api.instance.get('/shan/online');

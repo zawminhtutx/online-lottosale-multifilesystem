@@ -1,5 +1,5 @@
 import { TIERS } from './russian-cards.js';
-import { compareTiers, evaluateTier } from './russian-hands.js';
+import { compareRussianOpponents, evaluateTier } from './russian-hands.js';
 
 // ရာရှင် settlement: what a finished game comes to, tier by tier and pair by pair. Pure arithmetic
 // over hands that have already been read — no database, no wallet (test/russian-scoring.test.js).
@@ -101,7 +101,7 @@ export function scoreRussianGame({ seats, mode = 'all_pairs', dealerUserId = nul
       const rate = rateOf(rates, tier);
       // A foul loses the tier whatever is in it; otherwise the better hand takes it, and a tie
       // moves nothing.
-      const won = a.fouled ? -1 : b.fouled ? 1 : compareTiers(a.hands[tier], b.hands[tier]);
+      const won = a.fouled ? -1 : b.fouled ? 1 : compareRussianOpponents(a.hands[tier], b.hands[tier], rules);
       const winner = won > 0 ? a : won < 0 ? b : null;
       const points = winner === null ? 0 : rate * handTimes(tier, winner.hands[tier], times);
       row[tier] = won === 0 ? 0 : (won > 0 ? 1 : -1);

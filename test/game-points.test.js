@@ -226,6 +226,20 @@ test('game wallet report shows each account win or loss under its master and age
     assert.deepEqual((await read('?role=agent', agent)).accounts, []);
     assert.equal(await status('', winner), 403);
     assert.equal(await status('?from=nope', admin), 400);
+    const transfers = async (who, query = '') => {
+      const response = await fetch(`${base}/transfers${query}`, { headers: { authorization: `Bearer ${signToken(who)}` } });
+      return { status: response.status, body: await response.json() };
+    };
+    for (const who of [admin, master, agent]) {
+      const result = await transfers(who, `?user_id=${winner.id}`);
+      assert.equal(result.status, 200);
+      assert.equal(result.body.transfers.length, 1);
+      assert.equal(result.body.transfers[0].points, 5000);
+      assert.equal(result.body.transfers[0].balance_after, 5000);
+    }
+    assert.deepEqual((await transfers(outsider, `?user_id=${winner.id}`)).body.transfers, []);
+    assert.equal((await transfers(winner)).status, 403);
+    assert.deepEqual((await transfers(agent, '?from=2000-01-01&to=2000-01-02')).body.transfers, []);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
 

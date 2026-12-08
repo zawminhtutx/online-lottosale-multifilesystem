@@ -56,6 +56,20 @@ test('a tie in a tier moves nothing at all', () => {
   assert.equal(pairs[0].points, -300);    // the one tier nobody tied is the whole of the pair
 });
 
+test('new games break equal ranks by the highest card suit', () => {
+  const seats = [
+    seat(1, 'Ks 9d 7c', '2c 3d 4h 5c 6s', 'As Ad Ac Kh Kd'),
+    seat(2, 'Kh 9c 7d', '2d 3c 4d 5h 6h', 'Ah Kc Ks Qh Qd'),
+  ];
+  const { pairs, seats: settled } = scoreRussianGame({ seats, rates: RATES, times: TIMES,
+    rules: { suit_tiebreak: true } });
+  assert.equal(pairs[0].top, 1); // K spades beats K hearts on K-9-7
+  assert.equal(pairs[0].middle, 1); // 6 spades beats 6 hearts on 2-3-4-5-6
+  assert.equal(pairs[0].top_points, 100);
+  assert.equal(pairs[0].middle_points, 200);
+  assert.equal(settled.reduce((sum, row) => sum + row.delta, 0), 0);
+});
+
 test('ထိပ်သုံး, လေးချပ် and စထရိတ်ဖလပ် multiply the tier they win', () => {
   const special = [
     seat(1, '9h 9d 9c', 'As Ad Ac Ah 2s', 'Ks Qs Js 10s 9s'),

@@ -30,6 +30,7 @@ class RussianTable extends StatelessWidget {
     this.railOrder,
     this.onDropCard,
     this.onReorderCard,
+    this.onShowSeat,
     this.check,
     this.seconds,
     this.showFoulWarning = true,
@@ -48,6 +49,7 @@ class RussianTable extends StatelessWidget {
   final List<RussianCard>? railOrder;
   final void Function(RussianCard card, String tier)? onDropCard;
   final void Function(RussianCard card, RussianCard before)? onReorderCard;
+  final void Function(Map seat)? onShowSeat;
 
   /// The server's reading of this seat's own draft: the labels and the foul verdict.
   final Map? check;
@@ -400,7 +402,8 @@ class RussianTable extends StatelessWidget {
       Expanded(child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final seat in seats) _showdownSeat(seat, card),
+          for (final seat in seats) GestureDetector(
+            onTap: () => onShowSeat?.call(seat), child: _showdownSeat(seat, card)),
         ]),
       )),
     ]);

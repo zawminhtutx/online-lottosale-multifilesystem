@@ -1,4 +1,4 @@
-import { descending, isCard, RANK_ORDER, rankIndex, TIERS } from './russian-cards.js';
+import { descending, isCard, RANK_ORDER, rankIndex, suitIndex, TIERS } from './russian-cards.js';
 
 // ရာရှင် hand reading: what three cards are worth, what five cards are worth, which of two hands is
 // the better, and whether an arrangement of thirteen cards is ဖဲပျက် (a foul). Pure calculation —
@@ -150,6 +150,19 @@ export function compareTiers(a, b) {
     if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
   }
   return 0;
+}
+
+// Settlement only: equal-ranked opposing hands are decided by the highest card's suit.
+// Foul checks continue to compare poker ranks alone. For the low wheel, 5 is the high card.
+export function compareRussianOpponents(a, b, { suit_tiebreak = false, wheel = 'second_highest' } = {}) {
+  const rankResult = compareTiers(a, b);
+  if (rankResult !== 0 || !suit_tiebreak) return rankResult;
+  const highCard = (hand) => {
+    const lowWheel = wheel === 'low' && ['straight', 'straight_flush'].includes(hand.category)
+      && hand.key[1] === -1;
+    return lowWheel ? hand.cards.find((card) => card.rank === '5') : hand.cards[0];
+  };
+  return Math.sign(suitIndex(highCard(a).suit) - suitIndex(highCard(b).suit));
 }
 
 // Reads a whole arrangement: the three hands, whether it is finished, and whether it is ဖဲပျက်.

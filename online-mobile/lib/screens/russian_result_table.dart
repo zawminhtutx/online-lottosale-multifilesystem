@@ -4,9 +4,11 @@ import 'shan_seats.dart' show shanPointLabel;
 /// Server-settled amounts: delta is before the house fee; net is what the
 /// player's balance changes by once the reserved stake has been returned.
 class RussianResultTable extends StatelessWidget {
-  const RussianResultTable({super.key, required this.result, required this.onClose, required this.seconds});
+  const RussianResultTable({super.key, required this.result, required this.onClose,
+    required this.onCloseAndStart, required this.seconds});
   final Map result;
-  final VoidCallback? onClose;
+  final VoidCallback onClose;
+  final VoidCallback? onCloseAndStart;
   final int seconds;
 
   String _signed(num value) => value > 0
@@ -86,8 +88,11 @@ class RussianResultTable extends StatelessWidget {
               ],
             ]))),
             const SizedBox(height: 8),
-            FilledButton(onPressed: seconds > 0 ? null : onClose,
-              child: Text(seconds > 0 ? 'ပိတ်ရန် $seconds စက္ကန့်' : 'ပိတ်ပြီး နောက်ပွဲစမည်')),
+            Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 4, children: [
+              OutlinedButton(onPressed: onClose, child: const Text('ပိတ်')),
+              FilledButton(onPressed: seconds > 0 ? null : onCloseAndStart,
+                child: Text(seconds > 0 ? 'ပွဲသစ်စရန် $seconds စက္ကန့်' : 'ပိတ်ပြီး ပွဲသစ်စ')),
+            ]),
           ]),
         ),
       ),
