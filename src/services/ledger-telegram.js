@@ -90,7 +90,7 @@ export async function telegramClosedLedgers(client = db) {
     const chatIds = await telegramChatIds(client, term.master_id);
     if (chatIds.length === 0) continue;
 
-    const ts = ledgerTimestamp();
+    const ts = ledgerTimestamp(new Date(), { timeZone: 'Asia/Yangon' });
     const companyName = masterSettings.company_name || '';
     const opts = { description: term.description, timestamp: ts, companyName };
 

@@ -13,12 +13,21 @@ import { all } from '../db.js';
 
 const SEP = '------------------------';
 
-export function ledgerTimestamp(date = new Date()) {
+export function ledgerTimestamp(date = new Date(), { timeZone } = {}) {
   const p = n => String(n).padStart(2, '0');
-  const h = date.getHours();
+  const parts = timeZone ? Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).map(({ type, value }) => [type, value])) : null;
+  const h = parts ? Number(parts.hour) : date.getHours();
   const ap = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 || 12;
-  return `${p(date.getMonth() + 1)}/${p(date.getDate())}/${date.getFullYear()} ${p(h12)}:${p(date.getMinutes())}:${p(date.getSeconds())} ${ap}`;
+  const month = parts?.month ?? p(date.getMonth() + 1);
+  const day = parts?.day ?? p(date.getDate());
+  const year = parts?.year ?? date.getFullYear();
+  const minute = parts?.minute ?? p(date.getMinutes());
+  const second = parts?.second ?? p(date.getSeconds());
+  return `${month}/${day}/${year} ${p(h12)}:${minute}:${second} ${ap}`;
 }
 
 export async function numberData(client, termId, betTypeId, digits) {
