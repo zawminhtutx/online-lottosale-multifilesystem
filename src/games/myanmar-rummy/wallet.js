@@ -13,7 +13,9 @@ export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards
   }
   countLoneCardUnits([], loneCards); // validates selection without trusting client card details
   const selectableCards = Math.min(14, loneCards.faces.length * 2 + (loneCards.includeJokers ? 4 : 0));
-  const maxUnits = Math.floor(selectableCards / 2) * 3 + selectableCards % 2;
+  // Both indicator faces can add at most three owned physical cards (four units): the lower
+  // indicator itself is set aside, and each face/color has exactly two physical cards.
+  const maxUnits = Math.floor(selectableCards / 2) * 3 + selectableCards % 2 + 4;
   const noWinner = noWinnerFee(gameFee).fee;
   const reserve = BigInt(playerCount - 1) * (BigInt(gameFee) + BigInt(maxUnits) * BigInt(loneRate)) + BigInt(noWinner);
   if (reserve > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Rummy reserve exceeds safe range');

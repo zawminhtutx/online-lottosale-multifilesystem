@@ -135,7 +135,7 @@ players.post('/rounds/:roundId/actions', async (req, res) => {
     return applyRummyAction(tx, { roundId, userId: req.user.id, ...body });
   }); }
   catch (error) {
-    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','card_not_owned','cannot_return_drawn_discard','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
+    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_first_turn_only','card_not_owned','cannot_return_drawn_discard','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
     throw error;
   }
   const round = await readRummyRound(db, roundId);

@@ -43,5 +43,7 @@ export function dealRummyRound(playerCount, deck = shuffleRummyDeck()) {
     for (let seat = 0; seat < playerCount; seat += 1) hands[seat].push(deck[n * playerCount + seat]);
   }
   const rest = deck.slice(RUMMY_HAND_SIZE * playerCount);
-  return { hands, discard: [rest[0]], stock: rest.slice(1) };
+  // The upper indicator starts face up and can be taken only by the opening player. The lower
+  // indicator is set aside for the whole round and is never part of the drawable stock.
+  return { hands, discard: [rest[0]], lowerIndicator: rest[1], stock: rest.slice(2) };
 }

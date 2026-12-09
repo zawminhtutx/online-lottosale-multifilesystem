@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRummyDeck, dealRummyRound, shuffleRummyDeck } from '../src/games/myanmar-rummy/cards.js';
 import { rummyMeldInterpretations, suggestRummyDeclaration, validateRummyDeclaration } from '../src/games/myanmar-rummy/melds.js';
-import { DEFAULT_LONE_CARDS, countLoneCardUnits, isLoneCard, settleLoneCardUnits, validateLoneCardRate, validateLoneCardSelection } from '../src/games/myanmar-rummy/lone-cards.js';
+import { DEFAULT_LONE_CARDS, countIndicatorLoneUnits, countLoneCardUnits, isLoneCard, settleLoneCardUnits, validateLoneCardRate, validateLoneCardSelection } from '../src/games/myanmar-rummy/lone-cards.js';
 import { noWinnerFee, wrongShowCompensation, wrongShowGameFee } from '../src/games/myanmar-rummy/compensation.js';
 import { previewWinnerSettlement, previewWrongShowSettlement } from '../src/games/myanmar-rummy/settlement-preview.js';
 
@@ -40,6 +40,21 @@ test('လုံးဖဲ pairs count three, singles one, and joker pairs require
   assert.equal(countLoneCardUnits(['joker:0', 'joker:2'], DEFAULT_LONE_CARDS), 2);
   assert.equal(countLoneCardUnits(['joker:0', 'joker:1', 'joker:2', 'joker:3'], DEFAULT_LONE_CARDS), 6);
   assert.throws(() => countLoneCardUnits([s('A'), s('A')], DEFAULT_LONE_CARDS), RangeError);
+});
+
+test('exposed upper and lower indicators add lone units without double-counting one physical card', () => {
+  const byId = new Map(createRummyDeck().map((item) => [item.id, item]));
+  const upper = byId.get(s('7'));
+  const lower = byId.get(h('9'));
+  assert.equal(countIndicatorLoneUnits([card('7', 'spades', 1)], upper, lower), 1);
+  assert.equal(countIndicatorLoneUnits([card('9', 'hearts', 1)], upper, lower), 1);
+  assert.equal(countIndicatorLoneUnits([card('7', 'spades', 1), card('9', 'hearts', 1)], upper, lower), 3);
+  assert.equal(countIndicatorLoneUnits([s('7'), card('7', 'spades', 1), card('9', 'hearts', 1)], upper, lower), 4);
+  assert.equal(countIndicatorLoneUnits([s('7')], upper, byId.get(card('7', 'spades', 1))), 1);
+  assert.equal(countIndicatorLoneUnits(['joker:1'], byId.get('joker:0'), lower), 1);
+  assert.equal(countIndicatorLoneUnits(['joker:2'], byId.get('joker:0'), lower), 0);
+  assert.equal(countIndicatorLoneUnits([s('A')], byId.get(card('A', 'spades', 1)), lower) + countLoneCardUnits([s('A')], DEFAULT_LONE_CARDS), 2);
+  assert.throws(() => countIndicatorLoneUnits([s('7'), s('7')], upper, lower), RangeError);
 });
 
 test('wrong show adds game fee per opponent and settles လုံးဖဲ differences separately', () => {
@@ -105,8 +120,8 @@ test('108 unique cards deal 13 to three, four or five players', () => {
     const round = dealRummyRound(count, shuffleRummyDeck(deck));
     assert.ok(round.hands.every((hand) => hand.length === 13));
     assert.equal(round.discard.length, 1);
-    assert.equal(round.stock.length, 108 - 13 * count - 1);
-    assert.equal(new Set([...round.hands.flat(), ...round.stock, ...round.discard].map((item) => item.id)).size, 108);
+    assert.equal(round.stock.length, 108 - 13 * count - 2);
+    assert.equal(new Set([...round.hands.flat(), ...round.stock, ...round.discard, round.lowerIndicator].map((item) => item.id)).size, 108);
   }
   assert.throws(() => dealRummyRound(2, deck), RangeError);
   assert.throws(() => dealRummyRound(6, deck), RangeError);

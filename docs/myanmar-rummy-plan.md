@@ -88,6 +88,13 @@ verification and outstanding decisions are required before enabling paid play.
   Snapshot the room's rate and rule when a round starts; changing them
   must not alter a live round. The earlier tentative per-count rate schedule is superseded by this
   per-card rate and three-unit pair rule.
+- **Upper and lower indicators:** after dealing, expose the upper and lower indicator cards. The
+  lower card stays out of play; the upper card may be taken only by the starting player on their
+  first action, and its indicator face remains visible afterward. Natural faces match both rank
+  and suit; jokers match color. One matching owned card adds one unit; two add three units, in
+  addition to configured လုံးဖဲ. A physical card is counted only once within the indicator
+  component even if both indicators have the same face. Cards drawn later count if held at
+  settlement. Reserve an additional maximum four indicator units per opponent before dealing.
 - **Correct declaration:** when one player wins, every other player pays the winner the room's
   pre-agreed game fee; လုံးဖဲ is settled separately pairwise around the table. Example: three
   players, game fee 10: each of the two losers pays the winner 10 points before လုံးဖဲ.

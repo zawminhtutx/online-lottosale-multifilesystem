@@ -52,6 +52,19 @@ export function countLoneCardUnits(cardIds, selection) {
   return [...counts.values()].reduce((total, count) => total + (count === 2 ? 3 : count), 0);
 }
 
+// The exposed indicator cards add their own units on top of the configured lone cards. Physical
+// ownership is counted once even if both indicators show the same face; jokers match by color.
+export function countIndicatorLoneUnits(cardIds, upperIndicator, lowerIndicator) {
+  const deck = new Map(createRummyDeck().map((card) => [card.id, card]));
+  if (!Array.isArray(cardIds) || cardIds.length > 14 || new Set(cardIds).size !== cardIds.length ||
+      cardIds.some((id) => !deck.has(id)) || !deck.has(upperIndicator?.id) || !deck.has(lowerIndicator?.id) ||
+      upperIndicator.id === lowerIndicator.id) throw new RangeError('Invalid indicator cards');
+  const key = (card) => card.joker ? `joker:${card.color}` : `${card.rank}:${card.suit}`;
+  const faces = new Set([key(deck.get(upperIndicator.id)), key(deck.get(lowerIndicator.id))]);
+  const count = cardIds.filter((id) => faces.has(key(deck.get(id)))).length;
+  return count + Math.floor(count / 2);
+}
+
 // One rate per လုံးဖဲ unit; pair equivalence and payment direction require separate confirmation.
 export function validateLoneCardRate(pointsPerUnit, { maxPoints } = {}) {
   if (!Number.isSafeInteger(maxPoints) || maxPoints < 0) throw new RangeError('Admin rate ceiling is required');

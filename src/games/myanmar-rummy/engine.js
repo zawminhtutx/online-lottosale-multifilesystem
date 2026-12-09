@@ -18,6 +18,7 @@ export function newRummyRound({ players, rules, deck, now = Date.now() }) {
     deadlineMs: null, rules: structuredClone(rules),
     hands: Object.fromEntries(players.map((id, index) => [id, dealt.hands[index]])),
     stock: dealt.stock, discard: dealt.discard, muck: [], eliminated: [], winnerId: null,
+    upperIndicator: structuredClone(dealt.discard[0]), lowerIndicator: structuredClone(dealt.lowerIndicator),
   };
 }
 
@@ -39,6 +40,10 @@ function nextPlayer(state, userId) {
 export function drawRummyCard(previous, { userId, source, revision, now = Date.now() }) {
   requireTurn(previous, userId, 'turn_draw', revision, now);
   if (!['stock', 'discard'].includes(source)) throw new Error('invalid_source');
+  // Only the first player, on the first action of the round, can take the original face-up card.
+  if (source === 'discard' && (previous.revision !== 0 || previous.players[0] !== userId)) {
+    throw new Error('discard_first_turn_only');
+  }
   const state = structuredClone(previous);
   if (source === 'stock' && state.stock.length === 0) {
     state.phase = 'scoring_pending';
@@ -129,5 +134,7 @@ export function viewRummyRound(state, userId, now = Date.now()) {
     discardTop: structuredClone(state.discard.at(-1) ?? null), discardCount: state.discard.length,
     handCounts: Object.fromEntries(state.players.map((id) => [id, state.hands[id].length])),
     eliminated: [...state.eliminated], winnerId: state.winnerId,
+    indicators: state.upperIndicator && state.lowerIndicator
+      ? { upper: structuredClone(state.upperIndicator), lower: structuredClone(state.lowerIndicator) } : null,
   };
 }

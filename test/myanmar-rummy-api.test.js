@@ -60,6 +60,10 @@ test('rummy API uses authenticated participants, server policy and private views
     await db.execute("INSERT INTO settings(key,value) VALUES ('myanmar_rummy_money_ready','1')");
     const started = await api(users[1], `/rooms/${roomId}/start`, 'POST', {});
     assert.equal(started.status, 201);
+    assert.equal(started.body.stockCount, 67);
+    assert.equal(started.body.discardTop.id, started.body.indicators.upper.id);
+    assert.notEqual(started.body.indicators.upper.id, started.body.indicators.lower.id);
+    assert.ok(!started.body.myHand.some((card) => card.id === started.body.indicators.lower.id));
     assert.equal((await api(users[0], `/rooms-admin/${roomId}/close`, 'POST', {})).status, 400);
     const table = await api(users[2], `/rooms/${roomId}/table`);
     assert.equal(table.body.game.myHand.length, 13);
@@ -102,10 +106,32 @@ test('rummy API uses authenticated participants, server policy and private views
     assert.equal(restartedTable.body.game.myHand.length, 13);
     assert.equal(restartedTable.body.lastResult.kind, 'wrong_show');
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), 3);
-    assert.equal(Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total), 280);
+    assert.equal(Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total), 256);
     assert.equal((await api(users[1], `/rounds/${roundId}/actions`, 'POST', { revision: 1,
       action: { type: 'declare', discardId: ids[0], groups: [ids.slice(1)] } })).status, 400);
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), 3);
+    const nextId = restartedTable.body.game.id;
+    const firstView = (await api(users[1], `/rooms/${roomId}/table`)).body.game;
+    const openCardId = firstView.discardTop.id;
+    const openDraw = await api(users[1], `/rounds/${nextId}/actions`, 'POST', { revision: 0,
+      action: { type: 'draw', source: 'discard' } });
+    assert.equal(openDraw.status, 200);
+    assert.ok(openDraw.body.view.myHand.some((card) => card.id === openCardId));
+    assert.equal(openDraw.body.view.indicators.upper.id, openCardId);
+    const nextTurn = await api(users[1], `/rounds/${nextId}/actions`, 'POST', { revision: 1,
+      action: { type: 'discard', cardId: openDraw.body.view.myHand[0].id } });
+    assert.equal(nextTurn.status, 200);
+    const forbiddenDraw = await api(users[2], `/rounds/${nextId}/actions`, 'POST', { revision: 2,
+      action: { type: 'draw', source: 'discard' } });
+    assert.equal(forbiddenDraw.status, 400);
+    assert.equal(forbiddenDraw.body.error, 'discard_first_turn_only');
+    const nextView = (await api(users[2], `/rooms/${roomId}/table`)).body.game;
+    assert.equal(nextView.revision, 2);
+    assert.equal(nextView.myHand.length, 13);
+    const allowedDraw = await api(users[2], `/rounds/${nextId}/actions`, 'POST', { revision: 2,
+      action: { type: 'draw', source: 'stock' } });
+    assert.equal(allowedDraw.status, 200);
+    assert.equal(allowedDraw.body.view.myHand.length, 14);
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));
     db.close();

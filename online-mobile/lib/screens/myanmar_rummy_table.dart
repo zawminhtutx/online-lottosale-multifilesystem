@@ -23,7 +23,10 @@ class MyanmarRummyTable extends StatelessWidget {
     final opponents = (game['players'] as List? ?? const []).where((id) => id != userId).toList();
     final turn = game['turnUserId'];
     final canDraw = game['phase'] == 'turn_draw' && turn == userId;
+    final players = game['players'] as List? ?? const [];
+    final canTakeFirstOpen = canDraw && game['revision'] == 0 && players.isNotEmpty && players.first == userId;
     final counts = game['handCounts'] as Map? ?? const {};
+    final indicators = game['indicators'] as Map?;
     return Container(
       decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff244d46), Color(0xff101f24)])),
       child: Padding(padding: const EdgeInsets.fromLTRB(12, 46, 12, 8), child: LayoutBuilder(
@@ -45,14 +48,21 @@ class MyanmarRummyTable extends StatelessWidget {
                     if (seconds != null) _Chip('${turn == userId ? 'သင့်အလှည့်' : 'အချိန်'} ${seconds}s'),
                   ]),
                   const SizedBox(height: 8),
+                  if (indicators != null) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    _Indicator(label: 'အထက်ဖဲ', card: indicators['upper'] as Map?, height: cardHeight * .52),
+                    const SizedBox(width: 12),
+                    _Indicator(label: 'အောက်ဖဲ', card: indicators['lower'] as Map?, height: cardHeight * .52),
+                  ]),
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
                       (game['stockCount'] as num? ?? 0) > 0,
                       onTap: () => onDraw('stock'), height: cardHeight * .72),
                     const SizedBox(width: 20),
-                    _Pile(label: 'ဖွင့်ဖဲ', card: game['discardTop'] as Map?, enabled: canDraw && game['discardTop'] != null,
+                    _Pile(label: 'ဖွင့်ဖဲ', card: game['discardTop'] as Map?, enabled: canTakeFirstOpen && game['discardTop'] != null,
                       onTap: () => onDraw('discard'), height: cardHeight * .72),
                   ]),
+                  const Text('ဖွင့်ဖဲကို ပွဲစသူ ပထမအလှည့်တွင်သာ ယူနိုင်သည်',
+                    textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 9)),
                 ])),
               )),
             for (var i = 0; i < opponents.length && i < 4; i++)
@@ -68,6 +78,18 @@ class MyanmarRummyTable extends StatelessWidget {
       )),
     );
   }
+}
+
+class _Indicator extends StatelessWidget {
+  const _Indicator({required this.label, required this.card, required this.height});
+  final String label;
+  final Map? card;
+  final double height;
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: [
+    Text(label, style: const TextStyle(color: Color(0xffffdc91), fontSize: 10, fontWeight: FontWeight.bold)),
+    const SizedBox(width: 4), _Card(card: card, height: height),
+  ]));
 }
 
 class _Chip extends StatelessWidget {

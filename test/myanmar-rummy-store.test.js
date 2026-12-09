@@ -46,7 +46,7 @@ test('round persistence rejects competing revisions and keeps a single active ro
     const reservations = state.players.map((userId) => ({ userId, required: 10 }));
     const estimate = estimateRummyReserve({ playerCount: 3, gameFee: 10, loneRate: 1,
       loneCards: { faces: [{ rank: '7', suit: 'diamonds' }, { rank: 'A', suit: 'spades' }], includeJokers: true } });
-    assert.deepEqual(estimate, { reserve: 45, maxLoneUnits: 12, noWinnerFee: 1 });
+    assert.deepEqual(estimate, { reserve: 53, maxLoneUnits: 16, noWinnerFee: 1 });
     assert.throws(() => estimateRummyReserve({ playerCount: 3, gameFee: Number.MAX_SAFE_INTEGER, loneRate: 1,
       loneCards: { faces: [], includeJokers: true } }), RangeError);
     await assert.rejects(inspectRummyWallets(db, reservations), /game_point_wallet_unavailable/);
@@ -90,7 +90,7 @@ test('round persistence rejects competing revisions and keeps a single active ro
     const started = await start();
     assert.equal(started.state.rules.gameFee, 10);
     assert.equal((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM myanmar_rummy_reservations WHERE round_id = ?', args: [started.roundId] })).rows[0].n, 3);
-    assert.deepEqual((await db.execute('SELECT balance FROM game_point_wallets ORDER BY user_id')).rows.map((row) => Number(row.balance)), [61, 61, 61]);
+    assert.deepEqual((await db.execute('SELECT balance FROM game_point_wallets ORDER BY user_id')).rows.map((row) => Number(row.balance)), [53, 53, 53]);
     await assert.rejects(start()); // an active round cannot take the hold twice
     assert.equal((await db.execute('SELECT COUNT(*) AS n FROM game_point_transactions')).rows[0].n, 3);
     assert.equal((await withTransaction((tx) => leaveRummyRoom(tx, { roomId, userId: Number(user2.id) }))).grace, true);
@@ -103,8 +103,12 @@ test('round persistence rejects competing revisions and keeps a single active ro
     const byId = new Map(allCards.map((card) => [card.id, card]));
     const discardId = id('diamonds', '7');
     const owned = [...groups.flat(), discardId];
-    const pool = allCards.filter((card) => !owned.includes(card.id));
+    const lowerId = id('clubs', '2');
+    const upperId = discardId;
+    const pool = allCards.filter((card) => !owned.includes(card.id) && card.id !== lowerId);
     const scoring = structuredClone(started.state);
+    scoring.upperIndicator = byId.get(upperId);
+    scoring.lowerIndicator = byId.get(lowerId);
     scoring.hands = { [actor.id]: groups.flat().map((key) => byId.get(key)),
       [Number(user2.id)]: pool.splice(0, 13), [Number(user3.id)]: pool.splice(0, 13) };
     scoring.discard = [pool.shift()];
@@ -120,12 +124,12 @@ test('round persistence rejects competing revisions and keeps a single active ro
     await db.execute(`CREATE TRIGGER rummy_test_failed_payout BEFORE INSERT ON game_point_transactions
       WHEN NEW.user_id = ${Number(user3.id)} AND NEW.type = 'win' BEGIN SELECT RAISE(ABORT, 'simulated payout failure'); END`);
     await assert.rejects(settle(), /simulated payout failure/);
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 183);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 159);
     assert.equal((await readRummyRound(db, started.roundId)).state.phase, 'scoring_pending');
     await db.execute('DROP TRIGGER rummy_test_failed_payout');
     const outcome = await settle();
     assert.equal(outcome.replay, false);
-    assert.equal(outcome.settlement.loneUnits.find((row) => row.userId === actor.id).units, 2);
+    assert.equal(outcome.settlement.loneUnits.find((row) => row.userId === actor.id).units, 3);
     assert.equal(outcome.settlement.balances.reduce((sum, row) => sum + row.delta, 0), 0);
     assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 300);
     assert.equal((await settle()).replay, true);
@@ -151,12 +155,12 @@ test('round persistence rejects competing revisions and keeps a single active ro
     await assert.rejects(settleWrong(), /simulated fee failure/);
     assert.equal((await readRummyRound(db, second.roundId)).state.phase, 'scoring_pending');
     assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 0);
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 183);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 159);
     await db.execute('DROP TRIGGER rummy_test_failed_fee');
     const wrongOutcome = await settleWrong();
     assert.equal(wrongOutcome.settlement.feePerPlayer, 1);
     assert.equal(wrongOutcome.settlement.gameFeeTransfers.length, 2);
-    assert.equal(wrongOutcome.settlement.loneUnits.find((row) => row.userId === actor.id).units, 2);
+    assert.equal(wrongOutcome.settlement.loneUnits.find((row) => row.userId === actor.id).units, 3);
     assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 297);
     assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 3);
     assert.equal((await settleWrong()).replay, true);
@@ -279,10 +283,27 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.equal(ownResult.phase, 'settled');
     assert.equal(ownResult.settlement.offenderId, actor.id);
     assert.equal(ownResult.hands[actor.id].length, 14);
-    assert.equal(ownResult.settlement.loneUnits.find((row) => row.userId === actor.id).units, 2);
+    assert.equal(ownResult.settlement.loneUnits.find((row) => row.userId === actor.id).units, 3);
     assert.deepEqual(ownResult.settlement.gameFeeTransfers.map(({ from, to, points }) => ({ from, to, points })), [
       { from: actor.id, to: Number(user2.id), points: 10 }, { from: actor.id, to: Number(user3.id), points: 10 },
     ]);
+    // An already active production round has no indicator metadata. It must still settle under
+    // the original rules and conserve all 108 cards after the server upgrade.
+    await db.execute('UPDATE game_point_wallets SET balance=100');
+    const legacyRound = await start();
+    const legacy = structuredClone(legacyRound.state);
+    legacy.stock.push(legacy.lowerIndicator);
+    delete legacy.upperIndicator;
+    delete legacy.lowerIndicator;
+    legacy.revision = 1;
+    await withTransaction((tx) => writeRummyRound(tx, legacyRound.roundId, 0, legacy));
+    const legacyDraw = await withTransaction((tx) => applyRummyAction(tx, { roundId: legacyRound.roundId, userId: actor.id,
+      action: { type: 'draw', source: 'stock' }, revision: 1, now: 1001 }));
+    assert.equal(legacyDraw.view.indicators, null);
+    const legacyCards = legacyDraw.view.myHand.map((card) => card.id);
+    const legacyShow = await withTransaction((tx) => applyRummyAction(tx, { roundId: legacyRound.roundId, userId: actor.id,
+      action: { type: 'declare', discardId: legacyCards[0], groups: [legacyCards.slice(1)] }, revision: 2, now: 1002 }));
+    assert.equal(legacyShow.settlement.kind, 'wrong_show');
   } finally {
     db.close();
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows file handles */ }

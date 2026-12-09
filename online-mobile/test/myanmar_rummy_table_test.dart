@@ -42,10 +42,12 @@ void main() {
     final draws = <String>[];
     final selections = <String>[];
     const game = {
-      'players': [1, 2, 3], 'turnUserId': 1, 'phase': 'turn_draw',
+      'players': [1, 2, 3], 'turnUserId': 1, 'phase': 'turn_draw', 'revision': 0,
       'myHand': [{'id': 'd0:spades:A', 'rank': 'A', 'suit': 'spades'}, {'id': 'joker:0', 'joker': true, 'color': 'red'}],
       'handCounts': {'1': 13, '2': 13, '3': 13}, 'stockCount': 68,
       'discardTop': {'id': 'd0:hearts:4', 'rank': '4', 'suit': 'hearts'},
+      'indicators': {'upper': {'id': 'd0:spades:7', 'rank': '7', 'suit': 'spades'},
+        'lower': {'id': 'd0:hearts:9', 'rank': '9', 'suit': 'hearts'}},
     };
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
       game: game, userId: 1, members: const [{'id': 2, 'name': 'Ko Ko'}, {'id': 3, 'name': 'Mya'}],
@@ -57,11 +59,32 @@ void main() {
     expect(find.text('13 ချပ်'), findsNWidgets(2));
     expect(find.text('A\n♠'), findsOneWidget);
     expect(find.text('JOKER'), findsOneWidget);
+    expect(find.text('အထက်ဖဲ'), findsOneWidget);
+    expect(find.text('အောက်ဖဲ'), findsOneWidget);
+    expect(find.text('7\n♠'), findsOneWidget);
+    expect(find.text('9\n♥'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 68')));
     await tester.tap(find.byKey(const ValueKey('pile-ဖွင့်ဖဲ')));
     await tester.tap(find.byKey(const ValueKey('card-d0:spades:A')));
     expect(draws, ['stock', 'discard']);
     expect(selections, ['d0:spades:A']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('open pile is disabled after the first turn', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final draws = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: const {'players': [1, 2, 3], 'turnUserId': 2, 'phase': 'turn_draw', 'revision': 2,
+        'myHand': [], 'stockCount': 60, 'discardTop': {'id': 'd0:hearts:4', 'rank': '4', 'suit': 'hearts'}},
+      userId: 2, members: const [], selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
+    ))));
+    await tester.tap(find.byKey(const ValueKey('pile-ဖွင့်ဖဲ')));
+    await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 60')));
+    expect(draws, ['stock']);
     expect(tester.takeException(), isNull);
   });
 }

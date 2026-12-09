@@ -5,11 +5,11 @@ import { newRummyRound, drawRummyCard, discardRummyCard, declareRummy, advanceRu
 
 const rules = { requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
 const create = () => newRummyRound({ players: [1, 2, 3], rules, turnMs: 10000, deck: createRummyDeck(), now: 1000 });
-const allCards = (state) => [...Object.values(state.hands).flat(), ...state.stock, ...state.discard, ...state.muck];
+const allCards = (state) => [...Object.values(state.hands).flat(), ...state.stock, ...state.discard, ...state.muck, state.lowerIndicator];
 
 test('draw and discard enforce turn and revision without a turn deadline', () => {
   const state = create();
-  assert.equal(state.stock.length, 68);
+  assert.equal(state.stock.length, 67);
   assert.throws(() => drawRummyCard(state, { userId: 2, source: 'stock', revision: 0, now: 2000 }), /invalid_turn/);
   assert.equal(state.deadlineMs, null);
   const afterDraw = drawRummyCard(state, { userId: 1, source: 'stock', revision: 0, now: 1100000 });
@@ -41,6 +41,21 @@ test('discard pile draw exposes only the current top and cannot duplicate a card
   assert.equal(new Set(allCards(drawn).map((card) => card.id)).size, 108);
 });
 
+test('only the first player may take the initial open card on the first turn', () => {
+  const state = create();
+  const firstDraw = drawRummyCard(state, { userId: 1, source: 'discard', revision: 0, now: 2000 });
+  assert.equal(firstDraw.hands[1].at(-1).id, state.upperIndicator.id);
+  assert.equal(viewRummyRound(firstDraw, 2).indicators.upper.id, state.upperIndicator.id);
+  assert.equal(viewRummyRound(firstDraw, 2).indicators.lower.id, state.lowerIndicator.id);
+  assert.ok(!firstDraw.stock.some((card) => card.id === state.lowerIndicator.id));
+  const afterFirst = discardRummyCard(firstDraw, { userId: 1, cardId: firstDraw.hands[1][0].id, revision: 1, now: 2001 });
+  assert.throws(() => drawRummyCard(afterFirst, { userId: 2, source: 'discard', revision: 2, now: 2002 }), /discard_first_turn_only/);
+  const stockInstead = drawRummyCard(state, { userId: 1, source: 'stock', revision: 0, now: 2000 });
+  const next = discardRummyCard(stockInstead, { userId: 1, cardId: stockInstead.hands[1][0].id, revision: 1, now: 2001 });
+  assert.throws(() => drawRummyCard(next, { userId: 2, source: 'discard', revision: 2, now: 2002 }), /discard_first_turn_only/);
+  assert.equal(drawRummyCard(next, { userId: 2, source: 'stock', revision: 2, now: 2002 }).phase, 'turn_discard');
+});
+
 test('malformed declarations are rejected; a genuine wrong show ends the round', () => {
   const drawn = drawRummyCard(create(), { userId: 1, source: 'stock', revision: 0, now: 2000 });
   const ids = drawn.hands[1].map((card) => card.id);
@@ -70,7 +85,7 @@ test('valid declaration moves the face-down discard to private muck and waits fo
   const all = allCards(state);
   const byId = new Map(all.map((card) => [card.id, card]));
   const owned = [...groups.flat(), discardId];
-  const pool = all.filter((card) => !owned.includes(card.id));
+  const pool = all.filter((card) => !owned.includes(card.id) && card.id !== state.lowerIndicator.id);
   state.hands = { 1: owned.map((key) => byId.get(key)), 2: pool.splice(0, 13), 3: pool.splice(0, 13) };
   state.discard = [pool.shift()];
   state.stock = pool;

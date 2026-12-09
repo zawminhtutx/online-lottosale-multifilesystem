@@ -2,7 +2,7 @@ import { all, one } from '../../db.js';
 import { badRequest, notFound } from '../../errors.js';
 import { applyGamePoints, gamePointsEnabled } from '../../services/game-points.js';
 import { creditShanHouseFee } from '../../services/shan-house-wallet.js';
-import { countLoneCardUnits } from './lone-cards.js';
+import { countIndicatorLoneUnits, countLoneCardUnits } from './lone-cards.js';
 import { validateRummyDeclaration } from './melds.js';
 import { previewWinnerSettlement, previewWrongShowSettlement } from './settlement-preview.js';
 import { noWinnerFee } from './compensation.js';
@@ -49,7 +49,7 @@ async function settleRound(tx, roundId, kind) {
     throw badRequest('ဤပွဲအတွက် ငွေရှင်းစည်းမျဉ်း မသတ်မှတ်ရသေးပါ');
   }
   const cardIds = [...state.players.flatMap((userId) => state.hands[userId] ?? []),
-    ...state.stock, ...state.discard, ...state.muck].map((card) => card?.id);
+    ...state.stock, ...state.discard, ...state.muck, ...(state.lowerIndicator ? [state.lowerIndicator] : [])].map((card) => card?.id);
   const expectedCards = new Set(createRummyDeck().map((card) => card.id));
   const validHands = state.players.every((userId) => state.hands[userId]?.length === 13 ||
     (kind === 'abandonment' && userId === state.turnUserId && state.hands[userId]?.length === 14));
@@ -64,9 +64,13 @@ async function settleRound(tx, roundId, kind) {
     if (declaration.status !== (kind === 'normal_win' ? 'valid' : 'wrong_show')) throw new Error('rummy_invalid_persisted_declaration');
   }
 
-  const players = state.players.map((userId) => ({ userId,
-    units: countLoneCardUnits([...state.hands[userId].map((card) => card.id),
-      ...(['normal_win', 'wrong_show'].includes(kind) && userId === declarer ? [discardId] : [])], state.rules.loneCards) }));
+  if (Boolean(state.upperIndicator) !== Boolean(state.lowerIndicator)) throw new Error('rummy_incomplete_indicators');
+  const players = state.players.map((userId) => {
+    const owned = [...state.hands[userId].map((card) => card.id),
+      ...(['normal_win', 'wrong_show'].includes(kind) && userId === declarer ? [discardId] : [])];
+    return { userId, units: countLoneCardUnits(owned, state.rules.loneCards) +
+      (state.upperIndicator ? countIndicatorLoneUnits(owned, state.upperIndicator, state.lowerIndicator) : 0) };
+  });
   const preview = kind === 'no_winner' ? { gameFeeTransfers: [], loneTransfers: [],
     balances: players.map(({ userId }) => ({ userId, delta: 0 })) } : kind === 'normal_win'
     ? previewWinnerSettlement({ players, winnerId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate, hadWrongShow: false })
