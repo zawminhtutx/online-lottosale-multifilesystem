@@ -20,6 +20,7 @@ import gameRoom from './pages/game-room.js';
 import gameRooms from './pages/game-rooms.js';
 import big2, { big2Settings } from './pages/big2.js';
 import russian, { russianSettings } from './pages/russian.js';
+import rummyRooms, { rummySettings } from './pages/myanmar-rummy.js';
 import gamePointVouchers from './pages/game-point-vouchers.js';
 
 // The admin only opens master accounts. A master runs its own book and its own tree: files, terms,
@@ -75,6 +76,8 @@ startApp({
     [/^\/russian$/, onlyFor(['admin'], russian)],
     [/^\/big2-settings$/, onlyFor(['admin'], big2Settings)],
     [/^\/russian-settings$/, onlyFor(['admin'], russianSettings)],
+    [/^\/myanmar-rummy$/, onlyFor(['admin'], rummyRooms)],
+    [/^\/myanmar-rummy-settings$/, onlyFor(['admin'], rummySettings)],
     // Game point cards are printed money: the admin prints them, and so does a master the admin has
     // switched on (users.point_card_access). The server refuses everyone else.
     [/^\/game-point-vouchers$/, onlyFor(['admin', 'master'], gamePointVouchers)],
@@ -100,10 +103,12 @@ startApp({
         { href: '#/game-rooms', label: 'ကစားခန်းများ', active: (p) => p === '/game-rooms' },
         { href: '#/big2', label: 'ဘစ်ဂျူး (Big 2)', active: (p) => p === '/big2' },
         { href: '#/russian', label: 'ရာရှင် (၁၃ ချပ်)', active: (p) => p === '/russian' },
+        { href: '#/myanmar-rummy', label: 'ပိုကာ (၁၃ ချပ်ပိတ်)', active: (p) => p === '/myanmar-rummy' },
       ] },
     { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
     { href: '#/big2-settings', icon: '⚙', label: 'ဘစ်ဂျူး Settings', active: (p) => p === '/big2-settings', visible: adminNav },
     { href: '#/russian-settings', icon: '⚙', label: 'ရာရှင် Settings', active: (p) => p === '/russian-settings', visible: adminNav },
+    { href: '#/myanmar-rummy-settings', icon: '⚙', label: 'ပိုကာ Settings', active: (p) => p === '/myanmar-rummy-settings', visible: adminNav },
     { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: sellsPointCards },
     { href: '#/profile', icon: '👤', label: 'Profile', active: (p) => p === '/profile' },
   ],

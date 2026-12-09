@@ -1,0 +1,67 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:online_lotto_mobile/screens/myanmar_rummy_table.dart';
+import 'package:online_lotto_mobile/screens/myanmar_rummy_table_screen.dart';
+import 'package:online_lotto_mobile/screens/myanmar_rummy_rooms_screen.dart';
+import 'package:online_lotto_mobile/screens/myanmar_rummy_declare_dialog.dart';
+
+void main() {
+  test('room and table screens can be constructed', () {
+    expect(const MyanmarRummyRoomsScreen(), isA<Widget>());
+    expect(const MyanmarRummyTableScreen(roomId: 1), isA<Widget>());
+  });
+  testWidgets('manual show requires exactly one discard and thirteen grouped cards', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final cards = List.generate(14, (i) => {'id': 'card$i', 'rank': '${i + 1}', 'suit': 'spades'});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyDeclareDialog(cards: cards))));
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('meld-submit'))).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('meld-card-card0')));
+    for (var group = 0, card = 1; group < 4; group++) {
+      await tester.tap(find.byKey(ValueKey('meld-target-$group')));
+      await tester.pump();
+      final size = group == 0 ? 4 : 3;
+      for (var n = 0; n < size; n++, card++) {
+        await tester.tap(find.byKey(ValueKey('meld-card-card$card')));
+        await tester.pump();
+      }
+    }
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('meld-submit'))).onPressed, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('meld-submit')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('မှားပိတ်လျှင် ပွဲဆုံးပြီး'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('shows private hand, opponent counts and turn-gated draw piles', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final draws = <String>[];
+    final selections = <String>[];
+    const game = {
+      'players': [1, 2, 3], 'turnUserId': 1, 'phase': 'turn_draw',
+      'myHand': [{'id': 'd0:spades:A', 'rank': 'A', 'suit': 'spades'}, {'id': 'joker:0', 'joker': true, 'color': 'red'}],
+      'handCounts': {'1': 13, '2': 13, '3': 13}, 'stockCount': 68,
+      'discardTop': {'id': 'd0:hearts:4', 'rank': '4', 'suit': 'hearts'},
+    };
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: game, userId: 1, members: const [{'id': 2, 'name': 'Ko Ko'}, {'id': 3, 'name': 'Mya'}],
+      selectedId: null, onSelect: selections.add, onDraw: draws.add, onReorder: (_, _) {},
+      gameFee: 10, loneRate: 1, seconds: 20,
+    ))));
+    expect(find.text('ဂိမ်းကြေး 10'), findsOneWidget);
+    expect(find.text('Ko Ko'), findsOneWidget);
+    expect(find.text('13 ချပ်'), findsNWidgets(2));
+    expect(find.text('A\n♠'), findsOneWidget);
+    expect(find.text('JOKER'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 68')));
+    await tester.tap(find.byKey(const ValueKey('pile-ဖွင့်ဖဲ')));
+    await tester.tap(find.byKey(const ValueKey('card-d0:spades:A')));
+    expect(draws, ['stock', 'discard']);
+    expect(selections, ['d0:spades:A']);
+    expect(tester.takeException(), isNull);
+  });
+}

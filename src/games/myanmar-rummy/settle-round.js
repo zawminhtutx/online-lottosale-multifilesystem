@@ -1,0 +1,108 @@
+import { all, one } from '../../db.js';
+import { badRequest, notFound } from '../../errors.js';
+import { applyGamePoints, gamePointsEnabled } from '../../services/game-points.js';
+import { creditShanHouseFee } from '../../services/shan-house-wallet.js';
+import { countLoneCardUnits } from './lone-cards.js';
+import { validateRummyDeclaration } from './melds.js';
+import { previewWinnerSettlement, previewWrongShowSettlement } from './settlement-preview.js';
+import { noWinnerFee } from './compensation.js';
+import { readRummyRound, writeRummyRound } from './store.js';
+import { createRummyDeck } from './cards.js';
+
+// Internal prototype only. The caller owns one write transaction covering this whole function.
+// No HTTP route or worker invokes these settlement prototypes.
+export async function settleRummyNormalWin(tx, roundId) {
+  return settleRound(tx, roundId, 'normal_win');
+}
+
+export async function settleRummyWrongShow(tx, roundId) {
+  return settleRound(tx, roundId, 'wrong_show');
+}
+
+export async function settleRummyNoWinner(tx, roundId) {
+  return settleRound(tx, roundId, 'no_winner');
+}
+
+export async function settleRummyAbandonment(tx, roundId) {
+  return settleRound(tx, roundId, 'abandonment');
+}
+
+async function settleRound(tx, roundId, kind) {
+  const enabled = await one(tx, "SELECT value FROM settings WHERE key = 'myanmar_rummy_money_ready'");
+  if (enabled?.value !== '1' || !await gamePointsEnabled(tx)) throw badRequest('ပိုကာ ငွေရှင်းစနစ် မဖွင့်ရသေးပါ');
+  const round = await readRummyRound(tx, roundId);
+  if (!round) throw notFound('Round not found');
+  const state = round.state;
+  if (state.phase === 'settled' && state.settlement?.kind === kind) {
+    return { replay: true, settlement: state.settlement };
+  }
+  const declarer = kind === 'normal_win' ? state.winnerId : kind === 'wrong_show' ? state.wrongShowBy : kind === 'abandonment' ? state.abandonedBy : null;
+  if (state.phase !== 'scoring_pending' ||
+      (['normal_win', 'wrong_show'].includes(kind) && (!state.players.includes(declarer) || state.muck.length !== 1)) ||
+      (kind === 'abandonment' && (!state.players.includes(declarer) || state.reason !== 'abandonment' ||
+        state.winnerId !== null || state.muck.length !== 0 || state.eliminated.length !== 0)) ||
+      (kind === 'no_winner' && (state.reason !== 'stock_exhausted' || state.stock.length !== 0 ||
+        state.muck.length !== 0 || state.eliminated.length !== 0 || state.winnerId !== null)) ||
+      (kind === 'normal_win' && state.eliminated.length !== 0) ||
+      (kind === 'wrong_show' && (state.reason !== 'wrong_show' || state.winnerId !== null ||
+        state.eliminated.length !== 1 || state.eliminated[0] !== declarer))) {
+    throw badRequest('ဤပွဲအတွက် ငွေရှင်းစည်းမျဉ်း မသတ်မှတ်ရသေးပါ');
+  }
+  const cardIds = [...state.players.flatMap((userId) => state.hands[userId] ?? []),
+    ...state.stock, ...state.discard, ...state.muck].map((card) => card?.id);
+  const expectedCards = new Set(createRummyDeck().map((card) => card.id));
+  const validHands = state.players.every((userId) => state.hands[userId]?.length === 13 ||
+    (kind === 'abandonment' && userId === state.turnUserId && state.hands[userId]?.length === 14));
+  if (!validHands || cardIds.length !== 108 ||
+      new Set(cardIds).size !== 108 || cardIds.some((id) => !expectedCards.has(id))) {
+    throw new Error('rummy_card_conservation_failed');
+  }
+  const discardId = state.muck[0]?.id;
+  if (kind === 'normal_win' || kind === 'wrong_show') {
+    const declaration = validateRummyDeclaration({ handIds: [...state.hands[declarer].map((card) => card.id), discardId],
+      discardId, groups: kind === 'normal_win' ? state.winningGroups : state.wrongShowGroups, rules: state.rules });
+    if (declaration.status !== (kind === 'normal_win' ? 'valid' : 'wrong_show')) throw new Error('rummy_invalid_persisted_declaration');
+  }
+
+  const players = state.players.map((userId) => ({ userId,
+    units: countLoneCardUnits([...state.hands[userId].map((card) => card.id),
+      ...(['normal_win', 'wrong_show'].includes(kind) && userId === declarer ? [discardId] : [])], state.rules.loneCards) }));
+  const preview = kind === 'no_winner' ? { gameFeeTransfers: [], loneTransfers: [],
+    balances: players.map(({ userId }) => ({ userId, delta: 0 })) } : kind === 'normal_win'
+    ? previewWinnerSettlement({ players, winnerId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate, hadWrongShow: false })
+    : previewWrongShowSettlement({ players, offenderId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate });
+  const fee = kind === 'normal_win' ? 0 : noWinnerFee(state.rules.gameFee).fee;
+  if (fee && !await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'")) {
+    throw new Error('rummy_house_ledger_unavailable');
+  }
+  const holds = await all(tx, 'SELECT user_id, points FROM myanmar_rummy_reservations WHERE round_id = ?', [roundId]);
+  const reserved = new Map(holds.map((row) => [Number(row.user_id), Number(row.points)]));
+  if (reserved.size !== players.length || players.some((player) => !reserved.has(player.userId))) {
+    throw new Error('rummy_reservations_incomplete');
+  }
+  for (const { userId, delta } of preview.balances) {
+    const amount = reserved.get(userId) + delta - fee;
+    if (!Number.isSafeInteger(amount) || amount < 0) {
+      throw new Error('rummy_insufficient_reserved_points');
+    }
+  }
+  const next = structuredClone(state);
+  next.phase = 'settled';
+  next.revision += 1;
+  next.deadlineMs = null;
+  next.settlement = { kind, ...(kind === 'normal_win' ? { winnerId: declarer } : ['wrong_show', 'abandonment'].includes(kind) ? { offenderId: declarer } : {}),
+    loneUnits: players, feePerPlayer: fee, ...preview };
+  // CAS happens before wallet writes but remains in the same transaction, so any failure rolls it
+  // and every credit back together. Duplicate callers see the settled record, never pay twice.
+  await writeRummyRound(tx, roundId, state.revision, next);
+  for (const { userId, delta } of preview.balances) {
+    const amount = reserved.get(userId) + delta - fee;
+    if (amount > 0) await applyGamePoints(tx, userId, amount, 'win', {
+      requestId: `rummy_settle_${roundId}_${userId}`,
+      note: `ပိုကာ round ${roundId}: release and settlement`,
+    });
+    if (fee) await creditShanHouseFee(tx, { amount: fee, requestId: `rummy_fee_${roundId}_user_${userId}`,
+      note: `ပိုကာ round ${roundId}: no-winner fee` });
+  }
+  return { replay: false, settlement: next.settlement };
+}

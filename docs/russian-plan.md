@@ -1,5 +1,8 @@
 # ရာရှင် (Russian / 13-card poker) — architecture and build plan
 
+> Multi-game expansion: see [ပိုကာ / Myanmar 13-Card Rummy plan](myanmar-rummy-plan.md). That
+> document adds a separate turn-based game alongside ရာရှင်; this document remains the Russian plan.
+
 The house's **third** game, after ရှမ်းကိုးမီး (`docs/shan-rules.md`) and ဘစ်ဂျူး (`docs/big2-rules.md`).
 Like Big 2 it is its own game and shares no game code with either of them: it shares only the **game
 point wallet** a player buys points into (`docs/game-point-cards.md`) and the **house ledger** the

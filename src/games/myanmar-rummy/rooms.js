@@ -1,0 +1,92 @@
+import { z } from 'zod';
+import { one } from '../../db.js';
+import { badRequest, forbidden, notFound } from '../../errors.js';
+import { validateLoneCardRate, validateLoneCardSelection } from './lone-cards.js';
+import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
+
+// No HTTP route exposes these functions yet. The caller owns the write transaction and supplies
+// an authenticated actor and server-loaded admin policy; room creators never supply their policy.
+const integer = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const face = z.object({ rank: z.string(), suit: z.string() }).strict();
+export const settingsSchema = z.object({
+  gameFee: integer, loneRate: integer,
+  loneCards: z.object({ faces: z.array(face).max(52), includeJokers: z.boolean() }).strict(),
+  // Accepted for compatibility with locally created prototype rooms; ignored by the game.
+  turnSeconds: z.number().int().min(5).max(300).optional(),
+  requirePure: z.boolean(), allowAllJokers: z.boolean(),
+  maxJokersPerMeld: z.number().int().min(0).max(4), allowDiscardDrawn: z.boolean(),
+}).strict();
+export const policySchema = z.object({
+  maxGameFee: integer, maxLoneRate: integer,
+  loneCards: z.object({ allowedFaces: z.array(face).max(52), allowJokers: z.boolean() }).strict(),
+}).strict();
+
+export function validateRummyRoomSettings(settings, adminPolicy) {
+  const data = settingsSchema.parse(settings);
+  const policy = policySchema.parse(adminPolicy);
+  if (data.gameFee > policy.maxGameFee) throw badRequest('ဂိမ်းကြေး သတ်မှတ်ချက်ထက် များနေပါသည်');
+  validateLoneCardRate(data.loneRate, { maxPoints: policy.maxLoneRate });
+  validateLoneCardSelection(data.loneCards, policy.loneCards);
+  return data;
+}
+
+const roomSchema = z.object({
+  name: z.string().trim().min(1).max(60), kind: z.enum(['private', 'public']),
+  seats: z.number().int().min(3).max(5), settings: settingsSchema,
+}).strict();
+
+export async function createRummyRoom(tx, { actor, room, adminPolicy }) {
+  if (!actor || !Number.isSafeInteger(actor.id) || actor.id <= 0) throw forbidden('Authentication required');
+  const data = roomSchema.parse(room);
+  if (data.kind === 'public' && actor.role !== 'admin') throw forbidden('Admin only');
+  if (data.kind === 'private' && !['user', 'agent', 'master'].includes(actor.role)) throw forbidden('Player only');
+  const settings = validateRummyRoomSettings(data.settings, adminPolicy);
+  if (data.kind === 'private' && await one(tx, `SELECT m.room_id FROM myanmar_rummy_members m
+    JOIN myanmar_rummy_rooms r ON r.id = m.room_id WHERE m.user_id = ? AND r.status = 'open'`, [actor.id])) {
+    throw badRequest('အခြားပိုကာစားပွဲတွင် ထိုင်ထားပြီးဖြစ်သည်');
+  }
+  const created = await one(tx, `INSERT INTO myanmar_rummy_rooms(owner_id, kind, name, seats, settings_json)
+    VALUES (?, ?, ?, ?, ?) RETURNING id, owner_id, kind, name, seats, status`,
+  [actor.id, data.kind, data.name, data.seats, JSON.stringify(settings)]);
+  if (data.kind === 'private') await tx.execute({ sql: 'INSERT INTO myanmar_rummy_members(room_id,user_id) VALUES (?,?)', args: [created.id, actor.id] });
+  return { ...created, settings };
+}
+
+export async function joinRummyRoom(tx, { roomId, userId }) {
+  const room = await one(tx, "SELECT id, seats, status FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
+  if (!room) throw notFound('Room not found');
+  if (await one(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) return { joined: true, replay: true };
+  if (await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id = ?
+    AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')`, [roomId])) throw badRequest('ပွဲကစားနေစဉ် ဝင်၍မရပါ');
+  if (await one(tx, `SELECT m.room_id FROM myanmar_rummy_members m JOIN myanmar_rummy_rooms r ON r.id = m.room_id
+    WHERE m.user_id = ? AND r.status = 'open'`, [userId])) throw badRequest('အခြားပိုကာစားပွဲတွင် ထိုင်ထားပြီးဖြစ်သည်');
+  const count = await one(tx, 'SELECT COUNT(*) AS n FROM myanmar_rummy_members WHERE room_id = ?', [roomId]);
+  if (Number(count.n) >= Number(room.seats)) throw badRequest('စားပွဲပြည့်နေပါသည်');
+  await tx.execute({ sql: 'INSERT INTO myanmar_rummy_members(room_id,user_id) VALUES (?,?)', args: [roomId, userId] });
+  return { joined: true, replay: false };
+}
+
+export async function leaveRummyRoom(tx, { roomId, userId }) {
+  const room = await one(tx, "SELECT id, owner_id, kind FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
+  if (!room) throw notFound('Room not found');
+  if (!await one(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) throw forbidden('Not a room member');
+  const active = await one(tx, `SELECT id,phase FROM myanmar_rummy_rounds WHERE room_id = ?
+    AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')`, [roomId]);
+  if (active) {
+    // Retain the seat and reservation for the three-minute reconnect grace period.
+    // A leave records the departure time, but never revives a presence that already expired.
+    if (['turn_draw', 'turn_discard'].includes(active.phase)) {
+      const now = Date.now();
+      await tx.execute({ sql: `UPDATE myanmar_rummy_presence SET last_seen_ms=?
+        WHERE round_id=? AND user_id=? AND last_seen_ms>?`, args: [now, active.id, userId, now - RUMMY_DISCONNECT_GRACE_MS] });
+    }
+    return { left: true, closed: false, grace: true };
+  }
+  if (room.kind === 'private' && Number(room.owner_id) === userId) {
+    await tx.execute({ sql: "UPDATE myanmar_rummy_rooms SET status = 'closed' WHERE id = ?", args: [roomId] });
+    await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id = ?', args: [roomId] });
+    return { left: true, closed: true };
+  }
+  await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  return { left: true, closed: false };
+}

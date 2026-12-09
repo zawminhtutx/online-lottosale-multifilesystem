@@ -1,0 +1,47 @@
+import { randomInt } from 'node:crypto';
+
+export const RUMMY_RANKS = Object.freeze(['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']);
+export const RUMMY_SUITS = Object.freeze(['diamonds', 'clubs', 'hearts', 'spades']);
+export const RUMMY_HAND_SIZE = 13;
+
+// IDs distinguish the two physical copies of a face and all four printed jokers.
+export function createRummyDeck() {
+  const cards = [];
+  for (let deck = 0; deck < 2; deck += 1) {
+    for (const suit of RUMMY_SUITS) for (const rank of RUMMY_RANKS) {
+      cards.push({ id: `d${deck}:${suit}:${rank}`, rank, suit, joker: false });
+    }
+  }
+  for (let i = 0; i < 4; i += 1) cards.push({ id: `joker:${i}`, joker: true, color: i < 2 ? 'red' : 'black' });
+  return cards;
+}
+
+export function shuffleRummyDeck(cards = createRummyDeck()) {
+  const shuffled = [...cards];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+export function dealRummyRound(playerCount, deck = shuffleRummyDeck()) {
+  if (!Number.isInteger(playerCount) || playerCount < 3 || playerCount > 5) {
+    throw new RangeError('ပိုကာ requires three to five players');
+  }
+  const expected = new Map(createRummyDeck().map((card) => [card.id, card]));
+  if (!Array.isArray(deck) || deck.length !== 108 || new Set(deck.map((card) => card?.id)).size !== 108 ||
+      deck.some((card) => {
+        const original = expected.get(card.id);
+        return !original || card.joker !== original.joker || card.rank !== original.rank ||
+          card.suit !== original.suit || card.color !== original.color;
+      })) {
+    throw new RangeError('Invalid 108-card deck');
+  }
+  const hands = Array.from({ length: playerCount }, () => []);
+  for (let n = 0; n < RUMMY_HAND_SIZE; n += 1) {
+    for (let seat = 0; seat < playerCount; seat += 1) hands[seat].push(deck[n * playerCount + seat]);
+  }
+  const rest = deck.slice(RUMMY_HAND_SIZE * playerCount);
+  return { hands, discard: [rest[0]], stock: rest.slice(1) };
+}

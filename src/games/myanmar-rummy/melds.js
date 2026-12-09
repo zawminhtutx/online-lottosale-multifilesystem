@@ -1,0 +1,143 @@
+import { createRummyDeck, RUMMY_RANKS, RUMMY_SUITS } from './cards.js';
+
+const canonical = new Map(createRummyDeck().map((card) => [card.id, card]));
+const face = (card) => `${card.rank}:${card.suit}`;
+const combinations = (items, count, start = 0) => {
+  if (count === 0) return [[]];
+  const result = [];
+  for (let i = start; i <= items.length - count; i += 1) {
+    for (const tail of combinations(items, count - 1, i + 1)) result.push([items[i], ...tail]);
+  }
+  return result;
+};
+
+// A caller must supply explicit joker policy; these are not defaults for a live room.
+function assertRules(rules) {
+  if (!rules || typeof rules.requirePure !== 'boolean' || typeof rules.allowAllJokers !== 'boolean' ||
+      !Number.isInteger(rules.maxJokersPerMeld) || rules.maxJokersPerMeld < 0 || rules.maxJokersPerMeld > 4) {
+    throw new RangeError('Explicit rummy joker and pure-sequence rules are required');
+  }
+}
+
+// Returns every feasible interpretation, because one joker can represent different faces.
+// Natural cards are looked up by physical ID in the server-owned deck, never trusted from the client.
+export function rummyMeldInterpretations(cardIds, rules) {
+  assertRules(rules);
+  if (!Array.isArray(cardIds) || cardIds.length < 3 || cardIds.length > 5 ||
+      new Set(cardIds).size !== cardIds.length || cardIds.some((id) => !canonical.has(id))) return [];
+  const cards = cardIds.map((id) => canonical.get(id));
+  const natural = cards.filter((card) => !card.joker);
+  const wildCount = cards.length - natural.length;
+  if (wildCount > rules.maxJokersPerMeld || (!natural.length && !rules.allowAllJokers)) return [];
+  const naturalFaces = natural.map(face);
+  if (new Set(naturalFaces).size !== naturalFaces.length) return [];
+  const results = [];
+
+  if (cards.length <= 4) {
+    for (const rank of natural.length ? [natural[0].rank] : RUMMY_RANKS) {
+      if (natural.some((card) => card.rank !== rank) || new Set(natural.map((card) => card.suit)).size !== natural.length) continue;
+      const available = RUMMY_SUITS.filter((suit) => !natural.some((card) => card.suit === suit));
+      for (const suits of combinations(available, wildCount)) {
+        results.push({ type: 'set', pure: false, naturalFaces, representedFaces: suits.map((suit) => `${rank}:${suit}`) });
+      }
+    }
+  }
+
+  const rankLines = [['A', ...RUMMY_RANKS.slice(0, -1)], RUMMY_RANKS];
+  for (const suit of RUMMY_SUITS) {
+    if (natural.some((card) => card.suit !== suit)) continue;
+    for (const line of rankLines) for (let start = 0; start <= line.length - cards.length; start += 1) {
+      const ranks = line.slice(start, start + cards.length);
+      if (natural.some((card) => !ranks.includes(card.rank))) continue;
+      const missing = ranks.filter((rank) => !natural.some((card) => card.rank === rank));
+      if (missing.length !== wildCount) continue;
+      results.push({ type: 'run', pure: wildCount === 0, naturalFaces,
+        representedFaces: missing.map((rank) => `${rank}:${suit}`) });
+    }
+  }
+  return results;
+}
+
+// Declaration malformed (wrong owner/card IDs/shape) is distinct from a genuine wrong show.
+export function validateRummyDeclaration({ handIds, discardId, groups, rules }) {
+  assertRules(rules);
+  if (!Array.isArray(handIds) || handIds.length !== 14 || new Set(handIds).size !== 14 ||
+      handIds.some((id) => !canonical.has(id)) || !handIds.includes(discardId) || !Array.isArray(groups) ||
+      groups.some((group) => !Array.isArray(group))) {
+    return { status: 'malformed' };
+  }
+  const submitted = groups.flat();
+  const remaining = new Set(handIds.filter((id) => id !== discardId));
+  if (submitted.length !== 13 || new Set(submitted).size !== 13 || submitted.some((id) => !remaining.has(id))) {
+    return { status: 'malformed' };
+  }
+  const choices = groups.map((group) => rummyMeldInterpretations(group, rules));
+  const visit = (index, pure, naturals, represented, chosen) => {
+    if (index === choices.length) return !rules.requirePure || pure ? chosen : null;
+    for (const choice of choices[index]) {
+      if (choice.naturalFaces.some((item) => represented.has(item)) ||
+          choice.representedFaces.some((item) => naturals.has(item))) continue;
+      const result = visit(index + 1, pure || choice.pure,
+        new Set([...naturals, ...choice.naturalFaces]), new Set([...represented, ...choice.representedFaces]), [...chosen, choice]);
+      if (result) return result;
+    }
+    return null;
+  };
+  const melds = visit(0, false, new Set(), new Set(), []);
+  return melds ? { status: 'valid', melds } : { status: 'wrong_show' };
+}
+
+// Finds a verified declaration without changing a hand or touching money. The caller must supply
+// the server-owned 14-card hand; an exhausted budget is not reported as "no valid arrangement".
+export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000 } = {}) {
+  assertRules(rules);
+  if (!Array.isArray(handIds) || handIds.length !== 14 || new Set(handIds).size !== 14 ||
+      handIds.some((id) => !canonical.has(id)) || !Number.isSafeInteger(maxStates) || maxStates < 1) {
+    throw new RangeError('Invalid hand or search limit');
+  }
+  const byCard = Array.from({ length: 14 }, () => []);
+  const combinationsOfIndices = (size, start = 0, chosen = []) => {
+    if (!size) {
+      const mask = chosen.reduce((value, index) => value | (1 << index), 0);
+      const ids = chosen.map((index) => handIds[index]);
+      for (const meld of rummyMeldInterpretations(ids, rules)) {
+        const entry = { mask, ids, meld };
+        for (const index of chosen) byCard[index].push(entry);
+      }
+      return;
+    }
+    for (let i = start; i <= handIds.length - size; i += 1) combinationsOfIndices(size - 1, i + 1, [...chosen, i]);
+  };
+  for (const size of [3, 4, 5]) combinationsOfIndices(size);
+  let states = 0;
+  let limited = false;
+  for (let discard = 0; discard < handIds.length; discard += 1) {
+    const memo = new Set();
+    const visit = (remaining, pure, naturals, represented, groups) => {
+      if (!remaining) return !rules.requirePure || pure ? groups : null;
+      if (++states > maxStates) { limited = true; return null; }
+      const key = `${remaining}|${pure ? 1 : 0}|${[...naturals].sort().join(',')}|${[...represented].sort().join(',')}`;
+      if (memo.has(key)) return null;
+      const first = Math.clz32(remaining & -remaining) ^ 31;
+      for (const { mask, ids, meld } of byCard[first]) {
+        if ((mask & remaining) !== mask || meld.naturalFaces.some((value) => represented.has(value)) ||
+            meld.representedFaces.some((value) => naturals.has(value))) continue;
+        const result = visit(remaining ^ mask, pure || meld.pure,
+          new Set([...naturals, ...meld.naturalFaces]), new Set([...represented, ...meld.representedFaces]), [...groups, ids]);
+        if (result || limited) return result;
+      }
+      memo.add(key);
+      return null;
+    };
+    const groups = visit(((1 << 14) - 1) ^ (1 << discard), false, new Set(), new Set(), []);
+    if (groups) {
+      const discardId = handIds[discard];
+      if (validateRummyDeclaration({ handIds, discardId, groups, rules }).status !== 'valid') {
+        throw new Error('suggestion_validation_failed');
+      }
+      return { status: 'found', discardId, groups };
+    }
+    if (limited) return { status: 'search_limit' };
+  }
+  return { status: 'not_found' };
+}

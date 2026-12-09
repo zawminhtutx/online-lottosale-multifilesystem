@@ -9,6 +9,7 @@ import 'online_players_screen.dart';
 import 'big2_rooms_screen.dart';
 import 'russian_rooms_screen.dart';
 import 'shan_rooms_screen.dart';
+import 'myanmar_rummy_rooms_screen.dart';
 
 class GameSelectionScreen extends StatefulWidget {
   const GameSelectionScreen({super.key});
@@ -114,6 +115,11 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
           title: const Text('ရာရှင်'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _open(const RussianRoomsScreen()),
+        )),
+        Card(color: const Color(0xfff1e5fa), child: ListTile(
+          leading: const CircleAvatar(backgroundColor: Color(0xff7842a1), child: Icon(Icons.style, color: Colors.white)),
+          title: const Text('ပိုကာ'), trailing: const Icon(Icons.chevron_right),
+          onTap: () => _open(const MyanmarRummyRoomsScreen()),
         )),
       ],
     ),
