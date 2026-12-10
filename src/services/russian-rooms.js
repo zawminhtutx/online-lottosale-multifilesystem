@@ -4,6 +4,7 @@ import { MAX_PLAYERS, MIN_PLAYERS } from './russian-cards.js';
 import { assertRussianStakes, russianRates, russianSettings, russianTimes } from './russian-settings.js';
 import { fillRussianBotSeats, russianBotIds } from './russian-bot.js';
 import { russianMaximumLoss } from './russian-scoring.js';
+import { resetRussianGameForEmptyPublicRoom } from './russian-game.js';
 
 // ရာရှင် tables. Two kinds, as both other games' rooms have:
 //
@@ -180,13 +181,20 @@ export async function joinRussianRoom(tx, roomId, userId) {
 }
 
 export async function leaveRussianRoom(tx, roomId, userId) {
-  const seat = await one(tx, `SELECT m.user_id FROM russian_room_members m JOIN russian_rooms r ON r.id = m.room_id
-    WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, userId]);
-  if (!seat) throw notFound('Room not found');
-  // Walking out while the cards are out is allowed: whatever the seat had arranged stands, and the
-  // house finishes the arrangement for it at the lock if it never did (services/russian-game.js).
-  // Nothing is owed either way — there is no money in this game yet.
+  const room = await one(tx, `SELECT r.id, r.kind FROM russian_rooms r
+    JOIN russian_room_members m ON m.room_id = r.id
+    WHERE r.id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, userId]);
+  if (!room) throw notFound('Room not found');
+  // A private room keeps its in-flight hand if someone leaves. A public house room cancels an
+  // arranging hand only when its last real player leaves; the held points are returned in that
+  // case, and the room stays open for the next player (services/russian-game.js).
   await tx.execute({ sql: 'DELETE FROM russian_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  if (room.kind === 'public') {
+    const bots = await russianBotIds(tx);
+    const people = await one(tx, `SELECT COUNT(*) AS n FROM russian_room_members
+      WHERE room_id = ? AND user_id NOT IN (${bots.map(() => '?').join(',')})`, [roomId, ...bots]);
+    if (Number(people.n) === 0) await resetRussianGameForEmptyPublicRoom(tx, roomId);
+  }
   await fillRussianBotSeats(tx, roomId);
   return { ok: true };
 }

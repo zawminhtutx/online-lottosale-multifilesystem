@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../widgets/playing_card.dart';
 import 'shan_seats.dart' show shanPlayerName, shanSeatPosition, shanPointLabel;
 
 /// Renders the server's private player view. Actions are supplied by the screen;
@@ -28,39 +32,48 @@ class MyanmarRummyTable extends StatelessWidget {
     final counts = game['handCounts'] as Map? ?? const {};
     final indicators = game['indicators'] as Map?;
     return Container(
-      decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff244d46), Color(0xff101f24)])),
+      decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff442533), Color(0xff160f18)])),
       child: Padding(padding: const EdgeInsets.fromLTRB(12, 46, 12, 8), child: LayoutBuilder(
         builder: (context, constraints) {
-          final cardHeight = (constraints.maxHeight * .3).clamp(46.0, 94.0);
+          final cardHeight = math.min(constraints.maxHeight * .30,
+            constraints.maxWidth * .74 / 13 / .69).clamp(48.0, 94.0).toDouble();
+          final pileHeight = (constraints.maxHeight * .23).clamp(48.0, 70.0).toDouble();
           return Stack(children: [
-            Positioned.fill(left: constraints.maxWidth * .13, right: constraints.maxWidth * .13,
+            Positioned.fill(left: constraints.maxWidth * .12, right: constraints.maxWidth * .12,
+              top: 5, bottom: cardHeight * .62,
               child: Container(decoration: BoxDecoration(
-                gradient: const RadialGradient(colors: [Color(0xff168160), Color(0xff07563f), Color(0xff06372f)]),
-                borderRadius: BorderRadius.all(Radius.elliptical(constraints.maxWidth / 2, constraints.maxHeight / 2)),
-                border: Border.all(color: const Color(0xffa8753e), width: 7),
-                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 14, offset: Offset(0, 5))],
-              ), child: Padding(padding: EdgeInsets.only(bottom: cardHeight * .7),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: [Color(0xff416eb8), Color(0xff315999), Color(0xff203e73)]),
+                borderRadius: BorderRadius.circular(48),
+                border: Border.all(color: const Color(0xff9b684d), width: 7),
+                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16, offset: Offset(0, 5))],
+              ), child: Padding(padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
                   Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
                     const _Chip('ပိုကာ • ၁၃ ချပ်ပိတ်'),
                     if (gameFee != null) _Chip('ဂိမ်းကြေး ${shanPointLabel(gameFee!)}'),
                     if (loneRate != null) _Chip('လုံးဖဲ ${shanPointLabel(loneRate!)}'),
                     if (seconds != null) _Chip('${turn == userId ? 'သင့်အလှည့်' : 'အချိန်'} ${seconds}s'),
                   ]),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   if (indicators != null) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _Indicator(label: 'အထက်ဖဲ', card: indicators['upper'] as Map?, height: cardHeight * .52),
-                    const SizedBox(width: 12),
-                    _Indicator(label: 'အောက်ဖဲ', card: indicators['lower'] as Map?, height: cardHeight * .52),
+                    _Indicator(label: 'အထက်ဖဲ', card: indicators['upper'] as Map?, height: pileHeight * .48),
+                    const SizedBox(width: 10),
+                    _Indicator(label: 'အောက်ဖဲ', card: indicators['lower'] as Map?, height: pileHeight * .48),
                   ]),
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
-                      (game['stockCount'] as num? ?? 0) > 0,
-                      onTap: () => onDraw('stock'), height: cardHeight * .72),
-                    const SizedBox(width: 20),
-                    _Pile(label: 'ဖွင့်ဖဲ', card: game['discardTop'] as Map?, enabled: canTakeFirstOpen && game['discardTop'] != null,
-                      onTap: () => onDraw('discard'), height: cardHeight * .72),
-                  ]),
+                  const SizedBox(height: 5),
+                  Container(
+                    width: math.min(230.0, constraints.maxWidth * .46).toDouble(),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: const Color(0x33202e52), borderRadius: BorderRadius.circular(14)),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                      _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
+                        (game['stockCount'] as num? ?? 0) > 0,
+                        onTap: () => onDraw('stock'), height: pileHeight),
+                      _Pile(label: 'ဖွင့်ဖဲ', card: game['discardTop'] as Map?, enabled: canTakeFirstOpen && game['discardTop'] != null,
+                        onTap: () => onDraw('discard'), height: pileHeight),
+                    ]),
+                  ),
                   const Text('ဖွင့်ဖဲကို ပွဲစသူ ပထမအလှည့်တွင်သာ ယူနိုင်သည်',
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 9)),
                 ])),
@@ -69,10 +82,12 @@ class MyanmarRummyTable extends StatelessWidget {
               Align(alignment: shanSeatPosition(i), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),
                 count: (counts['${opponents[i]}'] as num?)?.toInt(), active: turn == opponents[i])),
-            Align(alignment: Alignment.bottomCenter, child: SizedBox(height: cardHeight + 12,
-              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(crossAxisAlignment: CrossAxisAlignment.end,
-                children: [for (final card in mine) _DraggableCard(card: card, height: cardHeight,
-                  selected: card['id'] == selectedId, onSelect: onSelect, onReorder: onReorder)])))),
+            Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 12,
+              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [for (final card in mine) _DraggableCard(card: card, height: cardHeight,
+                    selected: card['id'] == selectedId, onSelect: onSelect, onReorder: onReorder)]))))),
           ]);
         },
       )),
@@ -108,6 +123,7 @@ class _Seat extends StatelessWidget {
   final bool active;
   @override
   Widget build(BuildContext context) => SizedBox(width: 78, child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (count != null && count! > 0) PlayingCardView(card: null, height: 30),
     CircleAvatar(radius: 17, backgroundColor: active ? Colors.lightGreenAccent : const Color(0xffd0a75f),
       child: Text(name.isEmpty ? '?' : name.characters.first, style: const TextStyle(color: Color(0xff142d29)))),
     Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10)),
@@ -153,16 +169,5 @@ class _Card extends StatelessWidget {
   final Map? card;
   final double height;
   @override
-  Widget build(BuildContext context) {
-    final joker = card?['joker'] == true;
-    final suit = switch (card?['suit']) { 'spades' => '♠', 'hearts' => '♥', 'diamonds' => '♦', 'clubs' => '♣', _ => '' };
-    final ink = suit == '♥' || suit == '♦' || (joker && card?['color'] == 'red') ? const Color(0xffbd313e) : const Color(0xff1c2633);
-    return Container(width: height * .69, height: height, decoration: BoxDecoration(
-      color: card == null ? const Color(0xff313d81) : const Color(0xfffffdf3), borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: card == null ? const Color(0xffd9b773) : Colors.white, width: 2),
-      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3, offset: Offset(1, 2))]),
-      child: card == null ? const Center(child: Icon(Icons.diamond_outlined, color: Color(0xffffdb9c)))
-        : Center(child: Text(joker ? 'JOKER' : '${card!['rank']}\n$suit', textAlign: TextAlign.center,
-          style: TextStyle(color: ink, fontSize: joker ? height * .12 : height * .23, fontWeight: FontWeight.bold))));
-  }
+  Widget build(BuildContext context) => PlayingCardView(card: card, height: height);
 }

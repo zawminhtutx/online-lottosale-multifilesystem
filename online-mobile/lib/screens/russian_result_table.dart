@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../widgets/playing_card.dart';
 import 'shan_seats.dart' show shanPointLabel;
 
 /// Server-settled amounts: delta is before the house fee; net is what the
@@ -28,14 +30,8 @@ class RussianResultTable extends StatelessWidget {
       final b = seats.firstWhere((row) => row['user_id'] == pair['b']);
       Widget cards(Map seat, String tier) {
         final list = (seat[tier] as List? ?? const []).cast<Map>();
-        const suits = {'spades': '♠', 'hearts': '♥', 'diamonds': '♦', 'clubs': '♣'};
-        return Wrap(spacing: 5, runSpacing: 5, children: list.map((card) {
-          final suit = '${card['suit']}';
-          return Container(padding: const EdgeInsets.all(7), decoration: BoxDecoration(
-            color: Colors.white, border: Border.all(color: Colors.black26), borderRadius: BorderRadius.circular(5)),
-            child: Text('${card['rank']}${suits[suit] ?? suit}', style: TextStyle(fontSize: 22,
-              fontWeight: FontWeight.bold, color: suit == 'hearts' || suit == 'diamonds' ? Colors.red : Colors.black)));
-        }).toList());
+        return Wrap(spacing: 5, runSpacing: 5, children: list.map((card) =>
+          PlayingCardView(card: card, height: 62)).toList());
       }
       showDialog<void>(context: context, builder: (context) => AlertDialog(
         title: Text('${name(pair['a'])}  နှင့်  ${name(pair['b'])}'),

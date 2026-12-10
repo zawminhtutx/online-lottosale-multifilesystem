@@ -174,6 +174,7 @@ players.get('/rooms/:roomId/table', async (req, res) => {
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
   const game = room.game_id ? await russianGameRow(db, room.game_id) : null;
   const last = await one(db, `SELECT id FROM russian_games WHERE room_id = ? AND status = 'settled'
+    AND COALESCE(json_extract(private_state, '$.cancelled'), 0) = 0
     ORDER BY id DESC LIMIT 1`, [roomId]);
   res.json({
     room,

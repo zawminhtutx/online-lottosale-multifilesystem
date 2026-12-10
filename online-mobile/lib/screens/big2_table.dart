@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/playing_card.dart';
 import 'big2_plays.dart' show big2CardValue;
 import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, shanSeatPosition;
 
@@ -10,8 +11,6 @@ import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, 
 //
 // Nothing here talks to the server. The screen around it polls, plays and passes
 // (big2_table_screen.dart).
-
-const _suitSymbol = {'spades': '♠', 'hearts': '♥', 'diamonds': '♦', 'clubs': '♣'};
 
 class Big2Table extends StatelessWidget {
   const Big2Table({
@@ -256,18 +255,11 @@ class Big2Table extends StatelessWidget {
     if (count <= 0) return const SizedBox.shrink();
     final show = count > 5 ? 5 : count;
     return SizedBox(
-      width: height * .5 + show * 7,
+      width: height * .69 + show * 7,
       height: height,
       child: Stack(children: [
         for (var i = 0; i < show; i += 1)
-          Positioned(left: i * 7, child: Container(
-            width: height * .5, height: height,
-            decoration: BoxDecoration(
-              color: const Color(0xff313d81),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xffd9b773), width: 1.5),
-            ),
-          )),
+          Positioned(left: i * 7, child: PlayingCardBack(height: height)),
         if (count > show) Positioned(right: 0, bottom: 0, child: Text('$count',
           style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.bold))),
       ]),
@@ -275,26 +267,6 @@ class Big2Table extends StatelessWidget {
   }
 
   Widget _card(Map card, {required double height, bool lifted = false}) {
-    final suit = _suitSymbol['${card['suit']}'] ?? '';
-    final red = suit == '♥' || suit == '♦';
-    final ink = red ? const Color(0xffbd313e) : const Color(0xff1c2633);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 110),
-      transform: Matrix4.translationValues(0, lifted ? -12 : 0, 0),
-      width: height * .68,
-      height: height,
-      decoration: BoxDecoration(
-        color: const Color(0xfffffdf3),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: lifted ? const Color(0xffffdc91) : Colors.white, width: lifted ? 3 : 2),
-        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3, offset: Offset(1, 2))],
-      ),
-      child: Stack(children: [
-        Positioned(left: 3, top: 1, child: Text('${card['rank']}\n$suit',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: ink, fontSize: height * .17, height: .95, fontWeight: FontWeight.bold))),
-        Center(child: Text(suit, style: TextStyle(color: ink, fontSize: height * .36))),
-      ]),
-    );
+    return PlayingCardView(card: card, height: height, lifted: lifted);
   }
 }

@@ -7,7 +7,9 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
+import '../widgets/playing_card.dart';
 import 'card_shuffle_animation.dart';
+import 'russian_deal_animation.dart';
 import 'russian_arrange.dart';
 import 'russian_table.dart';
 import 'russian_result_table.dart';
@@ -44,6 +46,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   bool _closed = false;
   bool _confirmingLeave = false;
   bool _shuffling = true;
+  int? _dealingGameId;
   bool _soundEnabled = true;
   bool _warnFoul = true;
 
@@ -118,6 +121,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       _cue(game);
       setState(() {
         table = data;
+        if (_dealingGameId != null && _dealingGameId != currentId) _dealingGameId = null;
         if (resultId == null || _result?['id'] != resultId) _result = null;
         if (resultId == null) _showResult = false;
         error = null;
@@ -189,11 +193,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           for (final row in russianTiers) ...[
             Text(row.label, style: const TextStyle(fontWeight: FontWeight.bold)),
             Wrap(spacing: 5, runSpacing: 5, children: ((seat[row.tier] as List?) ?? const []).cast<Map>().map((card) =>
-              Container(padding: const EdgeInsets.all(7), decoration: BoxDecoration(color: Colors.white,
-                border: Border.all(color: Colors.black26), borderRadius: BorderRadius.circular(5)),
-                child: Text('${card['rank']}${russianSuitSymbol[card['suit']] ?? ''}',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold,
-                    color: russianRedSuit(card['suit']) ? Colors.red : Colors.black)))).toList()),
+              PlayingCardView(card: card, height: 62)).toList()),
             const SizedBox(height: 10),
           ],
         ])),
@@ -205,6 +205,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   void _cue(Map? game) {
     final id = (game?['id'] as num?)?.toInt();
     final status = game?['status'] as String?;
+    if (id != null && id != _gameSeen) {
+      _dealingGameId = id;
+      _shuffling = false;
+    }
     if (!_soundEnabled) { _gameSeen = id; _statusSeen = status; return; }
     if (id != null && id != _gameSeen) {
       unawaited(SoundService.instance.dealCards());        // a game has just been dealt
@@ -516,6 +520,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
               sound: _soundEnabled,
               onDone: () { if (mounted) setState(() => _shuffling = false); },
             ),
+            if (_dealingGameId != null && game != null)
+              RussianDealAnimation(
+                key: ValueKey(_dealingGameId),
+                seatUserIds: ((game['seats'] as List?) ?? const []).cast<Map>().map((seat) => seat['user_id']).toList(),
+                userId: me,
+                onDone: () {
+                  if (mounted && _dealingGameId == game['id']) setState(() => _dealingGameId = null);
+                },
+              ),
             if (game?['status'] == 'showdown' && _showResult) Positioned.fill(child: ColoredBox(
               color: Colors.black54,
               child: _result == null

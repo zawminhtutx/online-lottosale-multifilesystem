@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
+
+import '../widgets/playing_card.dart';
 import 'shan_seats.dart';
 
 /// The table only renders information supplied by the player's game view.
@@ -231,8 +233,6 @@ class _PlayingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final suit = switch (card?['suit']) { 'spades' => '♠', 'hearts' => '♥', 'diamonds' => '♦', 'clubs' => '♣', _ => '' };
-    final ink = suit == '♥' || suit == '♦' ? const Color(0xffbd313e) : const Color(0xff1c2633);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1), duration: Duration(milliseconds: 550 + delay * 300),
       builder: (context, value, child) {
@@ -245,19 +245,7 @@ class _PlayingCard extends StatelessWidget {
           ]),
         ));
       },
-      child: Container(
-        width: height * .69, height: height,
-        decoration: BoxDecoration(color: card == null ? const Color(0xff313d81) : const Color(0xfffffdf3), borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: card == null ? const Color(0xffd9b773) : Colors.white, width: 2),
-          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3, offset: Offset(1, 2))]),
-        child: card == null
-          ? const Center(child: Icon(Icons.diamond_outlined, color: Color(0xffffdb9c), size: 26))
-          : Stack(children: [
-              Positioned(left: 3, top: 1, child: Text('${card!['rank']}\n$suit', textAlign: TextAlign.center,
-                style: TextStyle(color: ink, fontSize: height * .16, height: .95, fontWeight: FontWeight.bold))),
-              Center(child: Text(suit, style: TextStyle(color: ink, fontSize: height * .38))),
-            ]),
-      ),
+      child: PlayingCardView(card: card, height: height),
     );
   }
 }

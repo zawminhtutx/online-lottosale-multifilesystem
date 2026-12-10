@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/playing_card.dart';
 import 'russian_arrange.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
@@ -96,7 +97,7 @@ class RussianTable extends StatelessWidget {
                     ? Center(child: _waiting())
                     : _revealed
                         ? _showdown(railCard)
-                        : _lanes(),
+                        : _arrangeBackdrop(),
               ),
             ),
           ),
@@ -110,14 +111,78 @@ class RussianTable extends StatelessWidget {
                 child: _seat(_others[i], backs: !_revealed, height: (railCard * .62).clamp(20.0, 36.0)),
               ),
 
-          // The cards still in hand, along the bottom edge of the felt where a player's own cards
-          // are at every table in the house.
+          // Card arrangement gets its own dimmed panel, like the game this table is based on.
+          // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
           if (game != null && !_revealed)
-            Align(alignment: Alignment.bottomCenter, child: _rail(railCard)),
+            Positioned.fill(child: _arrangePanel(constraints.maxWidth, constraints.maxHeight)),
         ]);
       }),
     ),
   );
+
+  Widget _arrangeBackdrop() => Center(child: Column(
+    mainAxisSize: MainAxisSize.min,
+    children: const [
+      Icon(Icons.style, color: Color(0x55ffdc91), size: 30),
+      SizedBox(height: 6),
+      Text('ဖဲ ၃ ဆင့် စီပါ', style: TextStyle(color: Color(0x88ffffff), fontSize: 12)),
+    ],
+  ));
+
+  Widget _arrangePanel(double width, double height) {
+    final panelHeight = height * .94;
+    final railCard = (panelHeight * .15).clamp(26.0, 40.0);
+    final dealer = game?['dealer_user_id'];
+    return ColoredBox(
+      color: const Color(0xc9000808),
+      child: Center(child: Container(
+        width: width * .88,
+        height: panelHeight,
+        padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
+        decoration: BoxDecoration(
+          color: const Color(0xff172522),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: const Color(0xffbd765e), width: 1.5),
+          boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 18, spreadRadius: 2)],
+        ),
+        child: Column(children: [
+          Row(children: [
+            const Icon(Icons.style, color: Color(0xffffdc91), size: 17),
+            const SizedBox(width: 5),
+            const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('ဖဲစီရန်', style: TextStyle(
+                color: Color(0xffffdc91), fontSize: 12, fontWeight: FontWeight.bold, height: 1.05)),
+              Text('ဖိဆွဲပြီး အပေါ်၊ အောက် ဆင့်ရွှေ့ပါ', style: TextStyle(
+                color: Colors.white54, fontSize: 8, height: 1.1)),
+            ]),
+            const Spacer(),
+            Flexible(child: Text(
+              dealer == null ? 'ရာရှင် • အချင်းချင်း' : 'ဒိုင် • ${shanPlayerName(members, dealer, userId: userId)}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 9))),
+            if (_rates != null) ...[
+              const SizedBox(width: 5),
+              _chip('${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}'),
+            ],
+            if (seconds != null) _chip('${seconds}s', warn: seconds! <= 10),
+          ]),
+          const SizedBox(height: 3),
+          for (final row in russianTiers)
+            Expanded(child: LayoutBuilder(builder: (context, box) =>
+              _lane(row.tier, row.size, row.label, (box.maxHeight - 3).clamp(24.0, 44.0)))),
+          if (check != null) _verdict(),
+          const Divider(height: 6, color: Color(0x55ffdc91)),
+          Row(children: [
+            const Text('လက်ထဲဖဲ', style: TextStyle(
+              color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
+            const Spacer(),
+            Text('${arrangement.rail.length} ချပ်', style: const TextStyle(color: Colors.white54, fontSize: 9)),
+          ]),
+          SizedBox(height: railCard + 6, child: _rail(railCard)),
+        ]),
+      )),
+    );
+  }
 
   Widget _waiting() => Column(mainAxisSize: MainAxisSize.min, children: [
     const CircleAvatar(radius: 21, backgroundImage: AssetImage('assets/shan/dealer.png')),
@@ -127,34 +192,6 @@ class RussianTable extends StatelessWidget {
     const Text('ပွဲ စောင့်ဆိုင်းနေသည် — ပွဲစမည် ကို နှိပ်ပါ',
       style: TextStyle(color: Colors.white70, fontSize: 11)),
   ]);
-
-  // ---------------------------------------------------------------- the head of the table
-
-  // Who is dealing and what the table is, on one line across the top of the felt — the same row of
-  // chips the other two tables wear (shan_table.dart, big2_table.dart).
-  Widget _header() {
-    final dealer = game?['dealer_user_id'];
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      const CircleAvatar(radius: 13, backgroundImage: AssetImage('assets/shan/dealer.png')),
-      const SizedBox(width: 6),
-      Flexible(child: Text(
-        dealer == null
-            ? 'ရာရှင် • အချင်းချင်း'
-            : 'ဒိုင် • ${shanPlayerName(members, dealer, userId: userId)}',
-        maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Color(0xffffdc91), fontSize: 11.5, fontWeight: FontWeight.bold))),
-      // What a tier is worth, front to back. One chip, because the three figures belong together
-      // and a player reads them as one rate (services/russian-scoring.js).
-      if (_rates != null) ...[
-        const SizedBox(width: 6),
-        _chip('${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}'),
-      ],
-      if (seconds != null) ...[
-        const SizedBox(width: 6),
-        _chip('${seconds}s', warn: seconds! <= 10),
-      ],
-    ]);
-  }
 
   Widget _chip(String text, {bool warn = false}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
@@ -168,22 +205,9 @@ class RussianTable extends StatelessWidget {
       fontSize: 10, fontWeight: FontWeight.bold)),
   );
 
-  // ---------------------------------------------------------------- arranging
+  // ---------------------------------------------------------------- three-tier arrangement
 
-  // The three hands share whatever the felt has left once the head of the table and the verdict
-  // line have taken theirs, and each lane sizes its cards to the share it got. Nothing here is
-  // worked out in advance, so three lanes can never add up to more than the table they are on —
-  // which is how a small phone on its side is kept from overflowing.
-  Widget _lanes() => Column(children: [
-    _header(),
-    const SizedBox(height: 2),
-    for (final row in russianTiers)
-      Expanded(child: LayoutBuilder(builder: (context, box) =>
-        _lane(row.tier, row.size, row.label, (box.maxHeight - 9).clamp(18.0, 46.0)))),
-    if (check != null) _verdict(),
-  ]);
-
-  // One of the three hands, as a lane across the felt. Tapping it drops whatever is lifted into it;
+  // One of the three hands in the overlay. Tapping it drops whatever is lifted into it;
   // tapping a card in it sends that card back to the rail. While cards are lifted, the lanes that
   // have room say how many they would take, so a tap is never a guess.
   Widget _lane(String tier, int size, String label, double card) {
@@ -204,13 +228,15 @@ class RussianTable extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 1.5),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: taking > 0 ? const Color(0x4412543f) : const Color(0x2606372f),
+          color: candidates.isNotEmpty
+              ? const Color(0x667a3d39)
+              : taking > 0 ? const Color(0x4412543f) : const Color(0x2606372f),
           borderRadius: BorderRadius.circular(9),
           border: Border.all(
-            color: taking > 0
-                ? const Color(0xffffdc91)
-                : russianTierTone(full: full, foul: _foul && full),
-            width: taking > 0 ? 1.8 : (full ? 1.6 : 1)),
+            color: candidates.isNotEmpty
+                ? const Color(0xffff9b85)
+                : taking > 0 ? const Color(0xffffdc91) : russianTierTone(full: full, foul: _foul && full),
+            width: candidates.isNotEmpty || taking > 0 ? 1.8 : (full ? 1.6 : 1)),
         ),
         child: Row(children: [
           SizedBox(width: 48, child: FittedBox(
@@ -355,18 +381,11 @@ class RussianTable extends StatelessWidget {
 
   // Somebody else's thirteen, backs only: a count can be seen and the cards cannot.
   Widget _backs({required double height}) => SizedBox(
-    width: height * .5 + 28,
+    width: height * .69 + 28,
     height: height,
     child: Stack(children: [
       for (var i = 0; i < 5; i += 1)
-        Positioned(left: i * 7, child: Container(
-          width: height * .5, height: height,
-          decoration: BoxDecoration(
-            color: const Color(0xff313d81),
-            borderRadius: BorderRadius.circular(3.5),
-            border: Border.all(color: const Color(0xffd9b773), width: 1.2),
-          ),
-        )),
+        Positioned(left: i * 7, child: PlayingCardBack(height: height)),
       Positioned(right: 0, bottom: 0, child: Text('$russianHandSize',
         style: const TextStyle(color: Color(0xffffdc91), fontSize: 8.5, fontWeight: FontWeight.bold))),
     ]),
@@ -496,27 +515,6 @@ class RussianTable extends StatelessWidget {
   }
 
   Widget _face(RussianCard card, {required double height, bool lifted = false}) {
-    final suit = russianSuitSymbol['${card['suit']}'] ?? '';
-    final ink = russianRedSuit(card['suit']) ? const Color(0xffbd313e) : const Color(0xff1c2633);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 110),
-      transform: Matrix4.translationValues(0, lifted ? -11 : 0, 0),
-      width: height * .66,
-      height: height,
-      decoration: BoxDecoration(
-        color: const Color(0xfffffdf3),
-        borderRadius: BorderRadius.circular(4.5),
-        border: Border.all(color: lifted ? const Color(0xffffdc91) : Colors.white, width: lifted ? 2.5 : 1.4),
-        boxShadow: [BoxShadow(
-          color: lifted ? const Color(0x66ffdc91) : Colors.black38,
-          blurRadius: lifted ? 5 : 2, offset: const Offset(1, 1))],
-      ),
-      child: Stack(children: [
-        Positioned(left: 1.5, top: -1, child: Text('${card['rank']}\n$suit',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: ink, fontSize: height * .22, height: .95, fontWeight: FontWeight.bold))),
-        Center(child: Text(suit, style: TextStyle(color: ink, fontSize: height * .36))),
-      ]),
-    );
+    return PlayingCardView(card: card, height: height, lifted: lifted);
   }
 }

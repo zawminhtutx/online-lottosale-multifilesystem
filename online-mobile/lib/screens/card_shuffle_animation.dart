@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../widgets/playing_card.dart';
 import '../services/sound_service.dart';
 
 // The bot dealer working the deck, over the felt, as a player comes to the table — both tables use
@@ -130,16 +131,7 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
       offset: Offset(side * 52 * out, -i * 1.3 - 10 * out),
       child: Transform.rotate(
         angle: side * .3 * out,
-        child: Container(
-          width: 38, height: 54,
-          decoration: BoxDecoration(
-            color: const Color(0xff313d81),
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: const Color(0xffd9b773), width: 1.6),
-            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3, offset: Offset(1, 2))],
-          ),
-          child: const Center(child: Icon(Icons.diamond_outlined, color: Color(0xffffdb9c), size: 18)),
-        ),
+        child: const PlayingCardBack(height: 54),
       ),
     );
   }

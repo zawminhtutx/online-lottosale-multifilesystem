@@ -196,6 +196,35 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
   return game;
 }
 
+// A public house table stays open when its last real player leaves. If the hand is still being
+// arranged, cancel it and return every hold; if it has already reached showdown, its settlement
+// has already been paid, so simply end the reveal window. The caller refills the vacant seats with
+// bots in the same transaction, leaving the room ready for the next player to start a fresh game.
+export async function resetRussianGameForEmptyPublicRoom(tx, roomId) {
+  const game = await one(tx, `SELECT id, status, private_state FROM russian_games
+    WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId]);
+  if (!game) return { reset: false };
+  if (game.status === 'arranging') {
+    const seats = await all(tx, 'SELECT user_id, reserved FROM russian_game_seats WHERE game_id = ?', [game.id]);
+    const bots = await russianBotIds(tx);
+    for (const seat of seats) {
+      const amount = Number(seat.reserved ?? 0);
+      if (amount > 0) await applyGamePoints(tx, Number(seat.user_id), amount, 'refund',
+        { note: `ရာရှင် game ${game.id}: all players left before showdown; hold returned` });
+      if (bots.includes(Number(seat.user_id))) await returnRussianBot(tx, { gameId: game.id, userId: Number(seat.user_id) });
+    }
+    const state = JSON.parse(game.private_state);
+    state.cancelled = true;
+    state.cancelReason = 'all_players_left';
+    await tx.execute({ sql: `UPDATE russian_games SET private_state = ?, status = 'settled',
+      settled_at = datetime('now') WHERE id = ? AND status = 'arranging'`, args: [JSON.stringify(state), game.id] });
+    return { reset: true, cancelled: true };
+  }
+  await tx.execute({ sql: `UPDATE russian_games SET status = 'settled', settled_at = datetime('now')
+    WHERE id = ? AND status = 'showdown'`, args: [game.id] });
+  return { reset: true, cancelled: false };
+}
+
 // ---------------------------------------------------------------- arranging
 
 async function loadArranging(tx, gameId) {
@@ -433,6 +462,7 @@ export async function russianGameRow(tx, gameId) {
 export async function russianGameResult(tx, gameId) {
   const game = await russianGameRow(tx, gameId);
   if (!game || game.status === 'arranging') return null;
+  if (parse(game.private_state)?.cancelled) return null;
   const rules = parse(game.rules_json) ?? {};
   const seats = (await russianGameSeats(tx, gameId)).map((row) => {
     const arrangement = Object.fromEntries(TIERS.map(({ tier }) => [tier, parse(row[`${tier}_json`])]));
