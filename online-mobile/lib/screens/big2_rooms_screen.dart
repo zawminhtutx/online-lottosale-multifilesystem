@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import 'big2_table_screen.dart';
+import 'room_rules_gate.dart';
 
 // ဘစ်ဂျူး (Big 2) tables. One list: the tables this player is sitting at and the tables they could
 // walk into, since a table seats two to four and waiting for invitations would leave most of them
@@ -119,6 +120,12 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   }
 
   Future<void> _open(Map room) async {
+    if (room['kind'] == 'public') {
+      final accepted = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => const RoomRulesGate(game: 'ဘစ်ဂျူး (Big 2)'),
+      ));
+      if (accepted != true || !mounted) return;
+    }
     if (room['joined'] != true) {
       try {
         await Api.instance.post('/big2/rooms/${room['id']}/join', {});

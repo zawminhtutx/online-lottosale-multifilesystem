@@ -83,7 +83,7 @@ class ShanTable extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
-          colors: [Color(0xff244d46), Color(0xff101f24)],
+          colors: [Color(0xff12345c), Color(0xff071522)],
         ),
       ),
       child: Padding(
@@ -103,9 +103,9 @@ class ShanTable extends StatelessWidget {
                     decoration: BoxDecoration(
                       gradient: const RadialGradient(
                         colors: [
-                          Color(0xff168160),
-                          Color(0xff07563f),
-                          Color(0xff06372f),
+                          Color(0xff3689cc),
+                          Color(0xff1763a5),
+                          Color(0xff104578),
                         ],
                       ),
                       borderRadius: BorderRadius.all(
@@ -115,7 +115,7 @@ class ShanTable extends StatelessWidget {
                         ),
                       ),
                       border: Border.all(
-                        color: const Color(0xffa8753e),
+                        color: const Color(0xffdfb76d),
                         width: 7,
                       ),
                       boxShadow: const [

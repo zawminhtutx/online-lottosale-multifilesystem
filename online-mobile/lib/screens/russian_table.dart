@@ -34,6 +34,7 @@ class RussianTable extends StatelessWidget {
     this.onShowSeat,
     this.check,
     this.seconds,
+    this.myPoints,
     this.showFoulWarning = true,
   });
 
@@ -55,6 +56,7 @@ class RussianTable extends StatelessWidget {
   /// The server's reading of this seat's own draft: the labels and the foul verdict.
   final Map? check;
   final int? seconds;
+  final int? myPoints;
   final bool showFoulWarning;
 
   bool get _revealed => game != null && game!['status'] != 'arranging';
@@ -80,7 +82,7 @@ class RussianTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: const BoxDecoration(
-      gradient: RadialGradient(colors: [Color(0xff244d46), Color(0xff101f24)]),
+      gradient: RadialGradient(colors: [Color(0xff12345c), Color(0xff071522)]),
     ),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(10, 38, 10, 6),
@@ -102,9 +104,9 @@ class RussianTable extends StatelessWidget {
                   decoration: BoxDecoration(
                     gradient: const RadialGradient(
                       colors: [
-                        Color(0xff168160),
-                        Color(0xff07563f),
-                        Color(0xff06372f),
+                        Color(0xff3689cc),
+                        Color(0xff1763a5),
+                        Color(0xff104578),
                       ],
                     ),
                     borderRadius: BorderRadius.all(
@@ -114,7 +116,7 @@ class RussianTable extends StatelessWidget {
                       ),
                     ),
                     border: Border.all(
-                      color: const Color(0xffa8753e),
+                      color: const Color(0xffdfb76d),
                       width: 7,
                     ),
                     boxShadow: const [
@@ -242,6 +244,10 @@ class RussianTable extends StatelessWidget {
                     _chip(
                       '${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}',
                     ),
+                  ],
+                  if (myPoints != null) ...[
+                    const SizedBox(width: 5),
+                    _chip('သင် ${shanPointLabel(myPoints!)} point'),
                   ],
                   if (seconds != null)
                     _chip('${seconds}s', warn: seconds! <= 10),
@@ -663,6 +669,9 @@ class RussianTable extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
+          if (seat['bot'] != true)
+            Text('${shanPointLabel(_memberPoints(seat['user_id']))} point',
+              style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.bold)),
           if (seat['auto_arranged'] == true)
             const Text(
               'အော်တို စီ',
@@ -671,6 +680,15 @@ class RussianTable extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  int _memberPoints(Object? id) {
+    for (final member in members) {
+      if (member is Map && member['id'] == id && member['points'] is num) {
+        return (member['points'] as num).toInt();
+      }
+    }
+    return 0;
   }
 
   // Somebody else's thirteen, backs only: a count can be seen and the cards cannot.

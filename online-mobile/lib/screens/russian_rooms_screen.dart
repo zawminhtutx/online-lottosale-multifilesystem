@@ -8,6 +8,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import 'russian_table_screen.dart';
 import 'russian_rules.dart';
+import 'room_rules_gate.dart';
 
 // ရာရှင် (Russian / 13-card poker) tables. One list: the tables this player is sitting at and the
 // tables they could walk into, since a table seats two to four and waiting for invitations would
@@ -183,6 +184,12 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   }
 
   Future<void> _open(Map room) async {
+    if (room['kind'] == 'public') {
+      final accepted = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => const RoomRulesGate(game: 'ရာရှင်'),
+      ));
+      if (accepted != true || !mounted) return;
+    }
     if (room['joined'] != true) {
       try {
         await Api.instance.post('/russian/rooms/${room['id']}/join', {});

@@ -48,7 +48,7 @@ class Big2Table extends StatelessWidget {
     final seats = players.where((player) => player['user_id'] != userId).toList();
 
     return Container(
-      decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff244d46), Color(0xff101f24)])),
+      decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff12345c), Color(0xff071522)])),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 46, 12, 8),
         child: LayoutBuilder(builder: (context, constraints) {
@@ -58,9 +58,9 @@ class Big2Table extends StatelessWidget {
             // The felt itself, with what is on the table in the middle of it.
             Positioned.fill(left: constraints.maxWidth * .13, right: constraints.maxWidth * .13, child: Container(
               decoration: BoxDecoration(
-                gradient: const RadialGradient(colors: [Color(0xff168160), Color(0xff07563f), Color(0xff06372f)]),
+                gradient: const RadialGradient(colors: [Color(0xff3689cc), Color(0xff1763a5), Color(0xff104578)]),
                 borderRadius: BorderRadius.all(Radius.elliptical(constraints.maxWidth / 2, constraints.maxHeight / 2)),
-                border: Border.all(color: const Color(0xffa8753e), width: 7),
+                border: Border.all(color: const Color(0xffdfb76d), width: 7),
                 boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 14, offset: Offset(0, 5))],
               ),
               child: Padding(
@@ -178,6 +178,10 @@ class Big2Table extends StatelessWidget {
         Text(shanPlayerName(members, player['user_id'], userId: userId),
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+        Container(margin: const EdgeInsets.only(top: 2), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          decoration: BoxDecoration(color: const Color(0xdd071d35), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x88ffdc91))),
+          child: Text('${shanPointLabel(shanPlayerPoints(members, player['user_id']) ?? 0)} point',
+            style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.bold))),
         // What that seat has in its wallet, so the table can be read for what it is worth to
         // everybody at it, not only for the cards.
         Text('${shanPointLabel(shanPlayerPoints(members, player['user_id']) ?? 0)} point',

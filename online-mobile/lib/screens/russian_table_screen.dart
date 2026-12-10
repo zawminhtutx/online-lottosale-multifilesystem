@@ -613,6 +613,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                     child: RussianTable(
                       game: game,
                       members: _members,
+                      myPoints: (table?['my_points'] as num?)?.toInt(),
                       userId: me,
                       arrangement: _draft ?? RussianArrangement(hand: const []),
                       lifted: _lifted,

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { all, db, one, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
+import { gamePointBalance, gamePointBalances } from '../services/game-points.js';
 import { RANK_ORDER, SUIT_ORDER } from '../services/russian-cards.js';
 import { russianEnabled, russianRoomTerms, russianSettings, saveRussianSettings } from '../services/russian-settings.js';
 import {
@@ -168,6 +169,8 @@ players.get('/rooms/:roomId/table', async (req, res) => {
 
   const members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM russian_room_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
+  const balances = await gamePointBalances(db, members.map((member) => member.id));
+  const memberPoints = members.map((member) => ({ ...member, points: balances.get(member.id) ?? 0 }));
   const game = room.game_id ? await russianGameRow(db, room.game_id) : null;
   const last = await one(db, `SELECT id FROM russian_games WHERE room_id = ? AND status = 'settled'
     AND COALESCE(json_extract(private_state, '$.cancelled'), 0) = 0
@@ -175,7 +178,8 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   res.json({
     room,
     joined: Boolean(seated),
-    members,
+    members: memberPoints,
+    my_points: await gamePointBalance(db, req.user.id),
     game: game
       ? publicRussianGame(game, JSON.parse(game.private_state), await russianGameSeats(db, game.id), req.user.id)
       : null,
