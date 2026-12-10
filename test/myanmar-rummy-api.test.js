@@ -44,6 +44,7 @@ test('rummy API uses authenticated participants, server policy and private views
     const settings = (await api(users[0], '/settings')).body;
     settings.enabled = true; settings.policy.maxGameFee = 100; settings.policy.maxLoneRate = 10;
     assert.equal((await api(users[0], '/settings', 'PUT', settings)).status, 200);
+    assert.equal((await api(users[1], '/features')).body.indicator_cards, true);
     const roomSettings = { gameFee: 10, loneRate: 1, loneCards: { faces: [{ rank: '7', suit: 'diamonds' }], includeJokers: true },
       turnSeconds: 30, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
     const created = await api(users[1], '/rooms', 'POST', { name: 'test', seats: 3, settings: roomSettings });

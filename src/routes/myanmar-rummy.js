@@ -63,7 +63,7 @@ players.use(async (_req, _res, next) => {
   if (!settings.enabled) return next(notFound());
   next();
 });
-players.get('/features', async (_req, res) => res.json({ enabled: true, policy: (await readRummySettings(db)).policy }));
+players.get('/features', async (_req, res) => res.json({ enabled: true, indicator_cards: true, policy: (await readRummySettings(db)).policy }));
 players.get('/rooms', async (req, res) => {
   const rooms = await all(db, `SELECT r.id,r.name,r.kind,r.seats,r.owner_id,r.settings_json,
     COUNT(m.user_id) AS player_count, MAX(CASE WHEN m.user_id=? THEN 1 ELSE 0 END) AS joined
