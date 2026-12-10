@@ -69,14 +69,19 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   void initState() {
     super.initState();
     // Thirteen cards into three hands wants the long side of the phone, as both other tables do.
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     _load();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
       // Three seconds while arranging, one during the showdown: see the note above.
       final showdown = (table?['game'] as Map?)?['status'] == 'showdown';
       if (showdown || DateTime.now().second % 3 == 0) _load(quiet: true);
     });
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() {}); });
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -96,11 +101,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   int? get _seconds {
     final game = _game;
     if (game == null) return null;
-    final until = game['status'] == 'arranging' ? game['arrange_deadline_ms'] : game['showdown_until_ms'];
+    final until = game['status'] == 'arranging'
+        ? game['arrange_deadline_ms']
+        : game['showdown_until_ms'];
     final now = game['server_now_ms'];
     if (until is! num || now is! num) return null;
     // The server's figure, less however long this screen has had it.
-    final drift = DateTime.now().millisecondsSinceEpoch - (_readAtMs ?? DateTime.now().millisecondsSinceEpoch);
+    final drift =
+        DateTime.now().millisecondsSinceEpoch -
+        (_readAtMs ?? DateTime.now().millisecondsSinceEpoch);
     return (((until - now - drift) / 1000).ceil()).clamp(0, 999);
   }
 
@@ -109,19 +118,26 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   Future<void> _load({bool quiet = false}) async {
     if (busy || (quiet && ModalRoute.of(context)?.isCurrent != true)) return;
     try {
-      final data = await Api.instance.get('/russian/rooms/${widget.roomId}/table') as Map;
+      final data =
+          await Api.instance.get('/russian/rooms/${widget.roomId}/table')
+              as Map;
       if (!mounted) return;
       _readAtMs = DateTime.now().millisecondsSinceEpoch;
       final game = data['game'] as Map?;
       final currentId = (game?['id'] as num?)?.toInt();
-      final resultId = game?['status'] == 'showdown' ? (game?['id'] as num?)?.toInt() : null;
-      if (resultId != null && _result?['id'] != resultId && _loadingResult != resultId) {
+      final resultId = game?['status'] == 'showdown'
+          ? (game?['id'] as num?)?.toInt()
+          : null;
+      if (resultId != null &&
+          _result?['id'] != resultId &&
+          _loadingResult != resultId) {
         unawaited(_loadResult(resultId));
       }
       _cue(game);
       setState(() {
         table = data;
-        if (_dealingGameId != null && _dealingGameId != currentId) _dealingGameId = null;
+        if (_dealingGameId != null && _dealingGameId != currentId)
+          _dealingGameId = null;
         if (resultId == null || _result?['id'] != resultId) _result = null;
         if (resultId == null) _showResult = false;
         error = null;
@@ -134,7 +150,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           _check = null;
           _lifted.clear();
         } else {
-          final hand = (game['my_cards'] as List? ?? const []).cast<RussianCard>().toList();
+          final hand = (game['my_cards'] as List? ?? const [])
+              .cast<RussianCard>()
+              .toList();
           if (_orderGame != currentId) {
             _orderGame = currentId;
             _railOrder = [...hand];
@@ -144,18 +162,26 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           // The server's copy of the draft is the one that counts. It is only taken over the
           // player's own work when they have not touched anything since the last send, so a card
           // moved a moment ago is never snatched back by a poll.
-          final theirs = RussianArrangement.fromDraft(hand, game['my_draft'] as Map?);
+          final theirs = RussianArrangement.fromDraft(
+            hand,
+            game['my_draft'] as Map?,
+          );
           if (_draft == null || _sent == null || _draft!.sameAs(_sent!)) {
             _draft = theirs;
             _sent = theirs.copy();
             _check = game['my_check'] as Map?;
-            _lifted.removeWhere((key) => !hand.any((card) => russianCardKey(card) == key));
+            _lifted.removeWhere(
+              (key) => !hand.any((card) => russianCardKey(card) == key),
+            );
           }
         }
       });
     } catch (e) {
       if (!mounted) return;
-      if (e is ApiException && e.status == 404) { _leaveClosedTable(); return; }
+      if (e is ApiException && e.status == 404) {
+        _leaveClosedTable();
+        return;
+      }
       setState(() => error = '$e');
     }
   }
@@ -163,7 +189,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   Future<void> _loadResult(int gameId) async {
     _loadingResult = gameId;
     try {
-      final result = await Api.instance.get('/russian/games/$gameId/result') as Map;
+      final result =
+          await Api.instance.get('/russian/games/$gameId/result') as Map;
       if (mounted && _game?['id'] == gameId && _game?['status'] == 'showdown') {
         setState(() => _result = result);
       }
@@ -178,27 +205,58 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     final id = _game?['id'];
     if (id == null || busy) return;
     await _act(() async {
-      final reply = await Api.instance.post('/russian/games/$id/result/close', {}) as Map;
+      final reply =
+          await Api.instance.post('/russian/games/$id/result/close', {}) as Map;
       if (reply['started'] != true && reply['message'] != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('နောက်ပွဲ မစနိုင်ပါ: ${reply['message']}')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('နောက်ပွဲ မစနိုင်ပါ: ${reply['message']}')),
+        );
       }
     });
   }
 
   void _showHand(Map seat) {
-    showDialog<void>(context: context, builder: (context) => AlertDialog(
-      title: Text(shanPlayerName(_members, seat['user_id'], userId: context.read<Session>().user?['id'])),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final row in russianTiers) ...[
-            Text(row.label, style: const TextStyle(fontWeight: FontWeight.bold)),
-            Wrap(spacing: 5, runSpacing: 5, children: ((seat[row.tier] as List?) ?? const []).cast<Map>().map((card) =>
-              PlayingCardView(card: card, height: 62)).toList()),
-            const SizedBox(height: 10),
-          ],
-        ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ပိတ်မည်'))],
-    ));
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          shanPlayerName(
+            _members,
+            seat['user_id'],
+            userId: context.read<Session>().user?['id'],
+          ),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final row in russianTiers) ...[
+                Text(
+                  row.label,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: ((seat[row.tier] as List?) ?? const [])
+                      .cast<Map>()
+                      .map((card) => PlayingCardView(card: card, height: 62))
+                      .toList(),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('ပိတ်မည်'),
+          ),
+        ],
+      ),
+    );
   }
 
   // The table's sounds, from the difference between this read and the last.
@@ -209,11 +267,19 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       _dealingGameId = id;
       _shuffling = false;
     }
-    if (!_soundEnabled) { _gameSeen = id; _statusSeen = status; return; }
+    if (!_soundEnabled) {
+      _gameSeen = id;
+      _statusSeen = status;
+      return;
+    }
     if (id != null && id != _gameSeen) {
-      unawaited(SoundService.instance.dealCards());        // a game has just been dealt
-    } else if (id != null && status == 'showdown' && _statusSeen == 'arranging') {
-      unawaited(SoundService.instance.chips());            // the table has been called
+      unawaited(
+        SoundService.instance.dealCards(),
+      ); // a game has just been dealt
+    } else if (id != null &&
+        status == 'showdown' &&
+        _statusSeen == 'arranging') {
+      unawaited(SoundService.instance.chips()); // the table has been called
     }
     _gameSeen = id;
     _statusSeen = status;
@@ -224,7 +290,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     _closed = true;
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
     navigator.popUntil((entry) => entry == route || entry.isFirst);
     if (navigator.canPop()) navigator.pop();
   }
@@ -259,7 +327,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   void _place(String tier) {
     final draft = _draft;
     if (draft == null || _lifted.isEmpty) return;
-    final cards = draft.rail.where((card) => _lifted.contains(russianCardKey(card))).toList();
+    final cards = draft.rail
+        .where((card) => _lifted.contains(russianCardKey(card)))
+        .toList();
     setState(() {
       final moved = draft.place(tier, cards);
       if (moved > 0) _suggested = null;
@@ -278,7 +348,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   void _dropCard(RussianCard card, String tier) {
     final draft = _draft;
     if (draft == null) return;
-    setState(() { draft.place(tier, [card]); _lifted.remove(russianCardKey(card)); _suggested = null; });
+    setState(() {
+      draft.place(tier, [card]);
+      _lifted.remove(russianCardKey(card));
+      _suggested = null;
+    });
     _sendDraft();
   }
 
@@ -313,22 +387,44 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   Future<void> _placeSelected() async {
     final draft = _draft;
     if (draft == null) return;
-    final selected = draft.rail.where((card) => _lifted.contains(russianCardKey(card))).length;
+    final selected = draft.rail
+        .where((card) => _lifted.contains(russianCardKey(card)))
+        .length;
     if (selected == 3) {
       if (draft.roomIn('top') >= 3) {
         _place('top');
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အပေါ် row တွင် နေရာမလုံလောက်ပါ')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('အပေါ် row တွင် နေရာမလုံလောက်ပါ')),
+        );
       }
       return;
     }
     if (selected != 5 || !mounted) return;
-    final tier = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text('ဘယ် row မှာ တင်မလဲ'),
-      actions: [TextButton(onPressed: draft.roomIn('middle') >= 5 ? () => Navigator.pop(context, 'middle') : null, child: const Text('အလယ်')),
-        TextButton(onPressed: draft.roomIn('bottom') >= 5 ? () => Navigator.pop(context, 'bottom') : null, child: const Text('အောက်')),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('မလုပ်တော့ပါ'))],
-    ));
+    final tier = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('ဘယ် row မှာ တင်မလဲ'),
+        actions: [
+          TextButton(
+            onPressed: draft.roomIn('middle') >= 5
+                ? () => Navigator.pop(context, 'middle')
+                : null,
+            child: const Text('အလယ်'),
+          ),
+          TextButton(
+            onPressed: draft.roomIn('bottom') >= 5
+                ? () => Navigator.pop(context, 'bottom')
+                : null,
+            child: const Text('အောက်'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('မလုပ်တော့ပါ'),
+          ),
+        ],
+      ),
+    );
     if (tier != null) _place(tier);
   }
 
@@ -337,8 +433,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   // the labels and the ဖဲပျက် verdict the felt shows.
   void _sendDraft({bool submit = false}) {
     _debounce?.cancel();
-    if (submit) { unawaited(_postDraft(submit: true)); return; }
-    _debounce = Timer(const Duration(milliseconds: 400), () => unawaited(_postDraft()));
+    if (submit) {
+      unawaited(_postDraft(submit: true));
+      return;
+    }
+    _debounce = Timer(
+      const Duration(milliseconds: 400),
+      () => unawaited(_postDraft()),
+    );
   }
 
   Future<void> _postDraft({bool submit = false}) async {
@@ -346,8 +448,12 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     final draft = _draft;
     if (game == null || draft == null || game['status'] != 'arranging') return;
     try {
-      final answer = await Api.instance.post('/russian/games/${game['id']}/arrange',
-        draft.toBody(submit: submit)) as Map;
+      final answer =
+          await Api.instance.post(
+                '/russian/games/${game['id']}/arrange',
+                draft.toBody(submit: submit),
+              )
+              as Map;
       if (!mounted) return;
       setState(() {
         _check = answer['check'] as Map?;
@@ -355,7 +461,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       });
       if (submit) await _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -370,7 +479,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       setState(() {
         draft.clear();
         for (final row in russianTiers) {
-          draft.place(row.tier, ((best[row.tier] as List?) ?? const []).cast<RussianCard>());
+          draft.place(
+            row.tier,
+            ((best[row.tier] as List?) ?? const []).cast<RussianCard>(),
+          );
         }
         _suggested = null;
         _lifted.clear();
@@ -380,11 +492,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       return;
     }
     await _act(() async {
-      final best = await Api.instance.get('/russian/games/${game['id']}/suggest') as Map;
+      final best =
+          await Api.instance.get('/russian/games/${game['id']}/suggest') as Map;
       if (!mounted) return;
       setState(() {
         draft.clear();
-        _railOrder = [for (final row in russianTiers) ...((best[row.tier] as List?) ?? const []).cast<RussianCard>()];
+        _railOrder = [
+          for (final row in russianTiers)
+            ...((best[row.tier] as List?) ?? const []).cast<RussianCard>(),
+        ];
         _suggested = best;
         _lifted.clear();
         _check = best['check'] as Map?;
@@ -400,10 +516,18 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('ဖဲပျက်နေပါသည်'),
-          content: Text('${_check?['message'] ?? 'ဖဲပျက်မည်'}\n\nဤအတိုင်း တင်မည်လား?'),
+          content: Text(
+            '${_check?['message'] ?? 'ဖဲပျက်မည်'}\n\nဤအတိုင်း တင်မည်လား?',
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ပြန်စီမည်')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဤအတိုင်း တင်မည်')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ပြန်စီမည်'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ဤအတိုင်း တင်မည်'),
+            ),
           ],
         ),
       );
@@ -421,8 +545,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         title: const Text('စားပွဲမှ ထွက်မည်လား?'),
         content: const Text('ဤရာရှင်စားပွဲမှ ထွက်လိုပါသလား။'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('မထွက်တော့ပါ')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ထွက်မည်')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('မထွက်တော့ပါ'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('ထွက်မည်'),
+          ),
         ],
       ),
     );
@@ -448,97 +578,173 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     if (table == null) {
       return Scaffold(
         backgroundColor: const Color(0xff101f24),
-        body: Center(child: error == null
-            ? const CircularProgressIndicator()
-            : Text('ရယူ၍မရပါ: $error', style: const TextStyle(color: Colors.white70))),
+        body: Center(
+          child: error == null
+              ? const CircularProgressIndicator()
+              : Text(
+                  'ရယူ၍မရပါ: $error',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+        ),
       );
     }
     final room = table!['room'] as Map;
     final game = _game;
     final me = context.watch<Session>().user?['id'];
-    final atTable = ((room['people_count'] as num?)?.toInt() ?? 0) + ((room['bot_count'] as num?)?.toInt() ?? 0);
-    final canStart = game == null && atTable >= 2 && room['joined'] == true;
+    final atTable =
+        ((room['people_count'] as num?)?.toInt() ?? 0) +
+        ((room['bot_count'] as num?)?.toInt() ?? 0);
+    final canStart = game == null && atTable >= 2 && table!['joined'] == true;
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) { if (!didPop && !busy) _leave(); },
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !busy) _leave();
+      },
       child: Scaffold(
         backgroundColor: const Color(0xff101f24),
         endDrawer: _drawer(room, me),
-        body: Column(children: [
-          Expanded(child: Stack(children: [
-            Positioned.fill(child: RussianTable(
-              game: game,
-              members: _members,
-              userId: me,
-              arrangement: _draft ?? RussianArrangement(hand: const []),
-              lifted: _lifted,
-              onLiftCard: _lift,
-              onPlaceTier: _place,
-              onTakeBack: _takeBack,
-              railOrder: _railOrder,
-              onDropCard: _dropCard,
-              onReorderCard: _reorderCard,
-              onShowSeat: _showHand,
-              check: _check,
-              seconds: _seconds,
-              showFoulWarning: _warnFoul,
-            )),
-            Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: Row(children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: OutlinedButton.icon(
-                  onPressed: busy ? null : _leave,
-                  icon: const Icon(Icons.logout, size: 15),
-                  label: const Text('ထွက်မည်'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xffffc9a3),
-                    side: const BorderSide(color: Color(0x66ffc9a3)),
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
-                    minimumSize: Size.zero,
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        body: Column(
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: RussianTable(
+                      game: game,
+                      members: _members,
+                      userId: me,
+                      arrangement: _draft ?? RussianArrangement(hand: const []),
+                      lifted: _lifted,
+                      onLiftCard: _lift,
+                      onPlaceTier: _place,
+                      onTakeBack: _takeBack,
+                      railOrder: _railOrder,
+                      onDropCard: _dropCard,
+                      onReorderCard: _reorderCard,
+                      onShowSeat: _showHand,
+                      check: _check,
+                      seconds: _seconds,
+                      showFoulWarning: _warnFoul,
+                    ),
                   ),
-                ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(
+                      child: Row(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: OutlinedButton.icon(
+                              onPressed: busy ? null : _leave,
+                              icon: const Icon(Icons.logout, size: 15),
+                              label: const Text('ထွက်မည်'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xffffc9a3),
+                                side: const BorderSide(
+                                  color: Color(0x66ffc9a3),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 1,
+                                ),
+                                minimumSize: Size.zero,
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (error != null)
+                            const Icon(
+                              Icons.cloud_off,
+                              color: Colors.orangeAccent,
+                              size: 17,
+                            ),
+                          IconButton(
+                            onPressed: () =>
+                                setState(() => _soundEnabled = !_soundEnabled),
+                            icon: Icon(
+                              _soundEnabled
+                                  ? Icons.volume_up
+                                  : Icons.volume_off,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            tooltip: _soundEnabled
+                                ? 'အသံပိတ်မည်'
+                                : 'အသံဖွင့်မည်',
+                          ),
+                          Builder(
+                            builder: (context) => IconButton(
+                              onPressed: () =>
+                                  Scaffold.of(context).openEndDrawer(),
+                              icon: const Icon(
+                                Icons.info_outline,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // The dealer working the deck as the player comes to the table.
+                  if (_shuffling)
+                    CardShuffleAnimation(
+                      sound: _soundEnabled,
+                      onDone: () {
+                        if (mounted) setState(() => _shuffling = false);
+                      },
+                    ),
+                  if (_dealingGameId != null && game != null)
+                    RussianDealAnimation(
+                      key: ValueKey(_dealingGameId),
+                      seatUserIds: ((game['seats'] as List?) ?? const [])
+                          .cast<Map>()
+                          .map((seat) => seat['user_id'])
+                          .toList(),
+                      userId: me,
+                      onDone: () {
+                        if (mounted && _dealingGameId == game['id'])
+                          setState(() => _dealingGameId = null);
+                      },
+                    ),
+                  if (game?['status'] == 'showdown' && _showResult)
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: Colors.black54,
+                        child: _result == null
+                            ? const Center(child: CircularProgressIndicator())
+                            : RussianResultTable(
+                                result: _result!,
+                                seconds: _seconds ?? 10,
+                                onClose: () =>
+                                    setState(() => _showResult = false),
+                                onCloseAndStart: busy ? null : _closeResult,
+                              ),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Expanded(child: Text('${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-              if (error != null) const Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 17),
-              IconButton(
-                onPressed: () => setState(() => _soundEnabled = !_soundEnabled),
-                icon: Icon(_soundEnabled ? Icons.volume_up : Icons.volume_off, color: Colors.white, size: 20),
-                tooltip: _soundEnabled ? 'အသံပိတ်မည်' : 'အသံဖွင့်မည်'),
-              Builder(builder: (context) => IconButton(
-                onPressed: () => Scaffold.of(context).openEndDrawer(),
-                icon: const Icon(Icons.info_outline, color: Colors.white, size: 20))),
-            ]))),
-            // The dealer working the deck as the player comes to the table.
-            if (_shuffling) CardShuffleAnimation(
-              sound: _soundEnabled,
-              onDone: () { if (mounted) setState(() => _shuffling = false); },
             ),
-            if (_dealingGameId != null && game != null)
-              RussianDealAnimation(
-                key: ValueKey(_dealingGameId),
-                seatUserIds: ((game['seats'] as List?) ?? const []).cast<Map>().map((seat) => seat['user_id']).toList(),
-                userId: me,
-                onDone: () {
-                  if (mounted && _dealingGameId == game['id']) setState(() => _dealingGameId = null);
-                },
-              ),
-            if (game?['status'] == 'showdown' && _showResult) Positioned.fill(child: ColoredBox(
-              color: Colors.black54,
-              child: _result == null
-                ? const Center(child: CircularProgressIndicator())
-                : RussianResultTable(result: _result!, seconds: _seconds ?? 10,
-                    onClose: () => setState(() => _showResult = false),
-                    onCloseAndStart: busy ? null : _closeResult),
-            )),
-          ])),
-          _bar(room, game, canStart: canStart),
-        ]),
+            _bar(room, game, canStart: canStart),
+          ],
+        ),
       ),
     );
   }
@@ -548,82 +754,146 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     final draft = _draft;
     final submitted = game?['my_submitted'] == true;
     final arranging = game?['status'] == 'arranging';
-    final selectedRail = draft?.rail.where((card) => _lifted.contains(russianCardKey(card))).length ?? 0;
-    final selectedPlaced = draft?.placed.any((card) => _lifted.contains(russianCardKey(card))) ?? false;
+    final selectedRail =
+        draft?.rail
+            .where((card) => _lifted.contains(russianCardKey(card)))
+            .length ??
+        0;
+    final selectedPlaced =
+        draft?.placed.any((card) => _lifted.contains(russianCardKey(card))) ??
+        false;
     return Container(
       width: double.infinity,
       color: const Color(0xff0b171b),
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-      child: SafeArea(top: false, child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-        SizedBox(width: 190, child: Text(
-          game == null
-              ? (canStart
-                  ? 'ပွဲစနိုင်ပါပြီ'
-                  : 'ကစားသမား စောင့်ဆိုင်းနေသည်')
-              : !arranging
-                  ? _myResult()
-                  : submitted
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 190,
+                child: Text(
+                  game == null
+                      ? (canStart
+                            ? 'ပွဲစနိုင်ပါပြီ'
+                            : 'ကစားသမား စောင့်ဆိုင်းနေသည်')
+                      : !arranging
+                      ? _myResult()
+                      : submitted
                       ? 'တင်ပြီးပါပြီ — အခြားသူများ စောင့်ဆိုင်းနေသည် (ပြောင်းလိုပါက ပြန်တင်နိုင်သည်)'
                       : 'ဖဲရွေးပြီး အပေါ်/အလယ်/အောက် ကို နှိပ်ပါ',
-          style: const TextStyle(color: Colors.white70, fontSize: 11))),
-        const SizedBox(width: 6),
-        if (canStart)
-          FilledButton.icon(
-            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${widget.roomId}/start', {})),
-            icon: const Icon(Icons.play_arrow, size: 17),
-            label: const Text('ပွဲစမည်'),
+                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+              ),
+              const SizedBox(width: 6),
+              if (canStart)
+                FilledButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => _act(
+                          () => Api.instance.post(
+                            '/russian/rooms/${widget.roomId}/start',
+                            {},
+                          ),
+                        ),
+                  icon: const Icon(Icons.play_arrow, size: 17),
+                  label: const Text('ပွဲစမည်'),
+                ),
+              if (game?['status'] == 'showdown' && !_showResult)
+                FilledButton(
+                  onPressed: _result == null
+                      ? null
+                      : () => setState(() => _showResult = true),
+                  child: Text(
+                    _result == null ? 'စာရင်းယူနေသည်…' : 'စာရင်းရှင်း',
+                  ),
+                ),
+              if (arranging) ...[
+                OutlinedButton(
+                  onPressed: busy ? null : _suggest,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xffbfe6c9),
+                    side: const BorderSide(color: Color(0x66bfe6c9)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 2,
+                    ),
+                    minimumSize: Size.zero,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(_suggested == null ? 'ဖဲစီပေး' : 'စားပွဲပေါ်တင်'),
+                ),
+                const SizedBox(width: 5),
+                if (selectedRail == 3 || selectedRail == 5) ...[
+                  OutlinedButton(
+                    onPressed: busy ? null : _placeSelected,
+                    child: Text('$selectedRail ချပ်တင်'),
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                if (selectedPlaced) ...[
+                  OutlinedButton(
+                    onPressed: busy ? null : _clearSelection,
+                    child: const Text('ရွေးထားသည် ရှင်း'),
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                OutlinedButton(
+                  onPressed:
+                      busy ||
+                          draft == null ||
+                          (draft.placedCount == 0 && _suggested == null)
+                      ? null
+                      : () {
+                          setState(() {
+                            draft.clear();
+                            _lifted.clear();
+                            _suggested = null;
+                            _railOrder = [...draft.hand];
+                          });
+                          _sendDraft();
+                        },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xffffdc91),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 2,
+                    ),
+                    minimumSize: Size.zero,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('ပြန်စီ'),
+                ),
+                const SizedBox(width: 5),
+                FilledButton(
+                  onPressed: busy || draft == null || !draft.complete
+                      ? null
+                      : _submit,
+                  child: Text(
+                    submitted
+                        ? 'ပြန်တင်မည်'
+                        : 'တင်မည် (${draft?.placedCount ?? 0}/$russianHandSize)',
+                  ),
+                ),
+              ],
+            ],
           ),
-        if (game?['status'] == 'showdown' && !_showResult)
-          FilledButton(onPressed: _result == null ? null : () => setState(() => _showResult = true),
-            child: Text(_result == null ? 'စာရင်းယူနေသည်…' : 'စာရင်းရှင်း')),
-        if (arranging) ...[
-          OutlinedButton(
-            onPressed: busy ? null : _suggest,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xffbfe6c9),
-              side: const BorderSide(color: Color(0x66bfe6c9)),
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-              minimumSize: Size.zero, visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(_suggested == null ? 'ဖဲစီပေး' : 'စားပွဲပေါ်တင်'),
-          ),
-          const SizedBox(width: 5),
-          if (selectedRail == 3 || selectedRail == 5) ...[
-            OutlinedButton(onPressed: busy ? null : _placeSelected, child: Text('$selectedRail ချပ်တင်')),
-            const SizedBox(width: 5),
-          ],
-          if (selectedPlaced) ...[
-            OutlinedButton(onPressed: busy ? null : _clearSelection, child: const Text('ရွေးထားသည် ရှင်း')),
-            const SizedBox(width: 5),
-          ],
-          OutlinedButton(
-            onPressed: busy || draft == null || (draft.placedCount == 0 && _suggested == null)
-                ? null
-                : () { setState(() { draft.clear(); _lifted.clear(); _suggested = null; _railOrder = [...draft.hand]; }); _sendDraft(); },
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xffffdc91),
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-              minimumSize: Size.zero, visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: const Text('ပြန်စီ'),
-          ),
-          const SizedBox(width: 5),
-          FilledButton(
-            onPressed: busy || draft == null || !draft.complete ? null : _submit,
-            child: Text(submitted ? 'ပြန်တင်မည်' : 'တင်မည် (${draft?.placedCount ?? 0}/$russianHandSize)'),
-          ),
-        ],
-      ]))),
+        ),
+      ),
     );
   }
 
   // What the game that has just been turned over did to this player, in one line under the felt.
   String _myResult() {
     final me = context.read<Session>().user?['id'];
-    final seat = ((_game?['seats'] as List?) ?? const []).cast<Map>()
-        .where((row) => row['user_id'] == me).firstOrNull;
+    final seat = ((_game?['seats'] as List?) ?? const [])
+        .cast<Map>()
+        .where((row) => row['user_id'] == me)
+        .firstOrNull;
     final delta = seat?['delta'] as num?;
     if (delta == null) return 'ဖဲဖွင့်ပြီ — နောက်ပွဲ စောင့်ပါ';
     final fee = (seat?['fee'] as num?)?.toInt() ?? 0;
@@ -635,84 +905,162 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
 
   Widget _drawer(Map room, Object? me) => Drawer(
     width: 330,
-    child: SafeArea(child: ListView(children: [
-      ListTile(
-        title: Text('${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
-          style: const TextStyle(fontWeight: FontWeight.w800)),
-        subtitle: Text('${room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ'}'
-            ' · ကစားသမား ${room['people_count']}/${room['seats']}'
-            '${((room['bot_count'] as num?)?.toInt() ?? 0) > 0 ? ' · Bot ${room['bot_count']}' : ''}'),
+    child: SafeArea(
+      child: ListView(
+        children: [
+          ListTile(
+            title: Text(
+              '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            subtitle: Text(
+              '${room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ'}'
+              ' · ကစားသမား ${room['people_count']}/${room['seats']}'
+              '${((room['bot_count'] as num?)?.toInt() ?? 0) > 0 ? ' · Bot ${room['bot_count']}' : ''}',
+            ),
+          ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: RussianRules(
+              suitTiebreak: _game == null
+                  ? null
+                  : (_game?['rules'] as Map?)?['suit_tiebreak'] == true,
+              wheel: (_game?['rules'] as Map?)?['wheel'] as String?,
+            ),
+          ),
+          const ListTile(
+            dense: true,
+            title: Text('ပတ်လည်ရှင်း'),
+            subtitle: Text('ကစားသမား အားလုံး အချင်းချင်း နှိုင်းယှဉ်မည်'),
+          ),
+          ListTile(
+            dense: true,
+            title: Text('ဖဲစီချိန် ${room['arrange_seconds']} စက္ကန့်'),
+            subtitle: const Text(
+              'ချိန်ပြည့်ပါက မတင်ရသေးသူကို ကွန်ပျူတာက စီပေးမည် — ဖဲပျက် မဖြစ်ပါ',
+            ),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            value: _warnFoul,
+            onChanged: (value) => setState(() => _warnFoul = value),
+            title: const Text('ဖဲပျက် သတိပေးချက်'),
+            subtitle: const Text('ဖဲစီနေစဉ် ဖဲပျက်မည်ကို အရောင်ဖြင့် ပြမည်'),
+          ),
+          const Divider(height: 1),
+          const ListTile(
+            dense: true,
+            title: Text(
+              'ထိုင်ထားသူများ',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          for (final member in _members.cast<Map>())
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.person_outline),
+              title: Text(shanPlayerName(_members, member['id'], userId: me)),
+              trailing: member['id'] == room['owner_id']
+                  ? const Text('ဖွင့်ထားသူ')
+                  : null,
+            ),
+          const Divider(height: 1),
+          // What the table is played for, which is the room's own figure and not the house's: at a
+          // table a player opened, everybody settles by whatever that player set (docs/russian-plan.md).
+          const ListTile(
+            dense: true,
+            title: Text(
+              'ငွေရှင်းစံနှုန်း',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+          for (final tier in const [
+            ('top_rate', 'အပေါ် ၃ ချပ်'),
+            ('middle_rate', 'အလယ် ၅ ချပ်'),
+            ('bottom_rate', 'အောက် ၅ ချပ်'),
+          ])
+            ListTile(
+              dense: true,
+              title: Text(
+                '${tier.$2} — ${shanPointLabel((room[tier.$1] as num?) ?? 0)} point',
+              ),
+              subtitle: const Text('ဤတန်း နိုင်သူ ရမည့် ပွိုင့်'),
+            ),
+          ListTile(
+            dense: true,
+            title: Text(
+              'အဆ — ထိပ်သုံး ${room['top_trips_times']} ဆ'
+              ' · လေးချပ် ${room['quads_times']} ဆ'
+              ' · စထရိတ်ဖလပ် ${room['straight_flush_times']} ဆ',
+            ),
+            subtitle: const Text(
+              'နိုင်သူ၏ ဖဲ ဤပုံစံ ဖြစ်ပါက အဆ တိုးပြီး ရမည် — ရှုံးသူ၏ ဖဲ ကောင်းနေလည်း မတိုးပါ',
+            ),
+          ),
+          ListTile(
+            dense: true,
+            title: Text(
+              'စားပွဲဝင်ရန် ${shanPointLabel((room['hold'] as num?) ?? 0)} point',
+            ),
+            subtitle: const Text(
+              'အဆိုးဆုံး ရှုံးနိုင်ခြေကို ဖဲဝေချိန် အရင် ထိန်းထားမည် — ကျန်ကို ပွဲပြီးချိန် ပြန်ပေးမည်',
+            ),
+          ),
+          if ((_game?['my_reserved'] as num?) != null &&
+              (_game!['my_reserved'] as num) > 0)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.lock_outline),
+              title: Text(
+                'ယခုပွဲအတွက် ထိန်းထားငွေ ${shanPointLabel(_game!['my_reserved'] as num)} point',
+              ),
+              subtitle: const Text(
+                'ပွဲပြီးသည်နှင့် ရှင်းပြီး ကျန်ကို ပြန်ရမည်',
+              ),
+            ),
+          const Divider(height: 1),
+          const ListTile(
+            dense: true,
+            leading: Icon(Icons.info_outline),
+            title: Text('ဖဲပျက်ပါက တန်း ၃ တန်း အကုန် ရှုံးမည်'),
+            subtitle: Text(
+              'ဖဲမပျက်သူ တိုင်းကို ပေးရမည်။ ၂ ဦးစလုံး ဖဲပျက်ပါက အချင်းချင်း မရှင်းပါ',
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('စားပွဲမှ ထွက်မည်'),
+            onTap: busy
+                ? null
+                : () {
+                    Navigator.of(context).pop();
+                    _leave();
+                  },
+          ),
+          if (room['owner_id'] == me && room['kind'] != 'public')
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text(
+                'စားပွဲ ဖျက်မည်',
+                style: TextStyle(color: Colors.red),
+              ),
+              onTap: busy
+                  ? null
+                  : () async {
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      await _act(
+                        () => Api.instance.post(
+                          '/russian/rooms/${widget.roomId}/close',
+                          {},
+                        ),
+                      );
+                      if (mounted) navigator.maybePop();
+                    },
+            ),
+        ],
       ),
-      const Divider(height: 1),
-      Padding(padding: const EdgeInsets.all(16), child: RussianRules(
-        suitTiebreak: _game == null ? null : (_game?['rules'] as Map?)?['suit_tiebreak'] == true,
-        wheel: (_game?['rules'] as Map?)?['wheel'] as String?,
-      )),
-      const ListTile(dense: true,
-        title: Text('ပတ်လည်ရှင်း'),
-        subtitle: Text('ကစားသမား အားလုံး အချင်းချင်း နှိုင်းယှဉ်မည်')),
-      ListTile(dense: true, title: Text('ဖဲစီချိန် ${room['arrange_seconds']} စက္ကန့်'),
-        subtitle: const Text('ချိန်ပြည့်ပါက မတင်ရသေးသူကို ကွန်ပျူတာက စီပေးမည် — ဖဲပျက် မဖြစ်ပါ')),
-      const Divider(height: 1),
-      SwitchListTile(
-        value: _warnFoul,
-        onChanged: (value) => setState(() => _warnFoul = value),
-        title: const Text('ဖဲပျက် သတိပေးချက်'),
-        subtitle: const Text('ဖဲစီနေစဉ် ဖဲပျက်မည်ကို အရောင်ဖြင့် ပြမည်'),
-      ),
-      const Divider(height: 1),
-      const ListTile(dense: true, title: Text('ထိုင်ထားသူများ', style: TextStyle(fontWeight: FontWeight.bold))),
-      for (final member in _members.cast<Map>())
-        ListTile(
-          dense: true,
-          leading: const Icon(Icons.person_outline),
-          title: Text(shanPlayerName(_members, member['id'], userId: me)),
-          trailing: member['id'] == room['owner_id'] ? const Text('ဖွင့်ထားသူ') : null,
-        ),
-      const Divider(height: 1),
-      // What the table is played for, which is the room's own figure and not the house's: at a
-      // table a player opened, everybody settles by whatever that player set (docs/russian-plan.md).
-      const ListTile(dense: true, title: Text('ငွေရှင်းစံနှုန်း', style: TextStyle(fontWeight: FontWeight.bold))),
-      for (final tier in const [
-        ('top_rate', 'အပေါ် ၃ ချပ်'), ('middle_rate', 'အလယ် ၅ ချပ်'), ('bottom_rate', 'အောက် ၅ ချပ်'),
-      ])
-        ListTile(dense: true,
-          title: Text('${tier.$2} — ${shanPointLabel((room[tier.$1] as num?) ?? 0)} point'),
-          subtitle: const Text('ဤတန်း နိုင်သူ ရမည့် ပွိုင့်')),
-      ListTile(dense: true,
-        title: Text('အဆ — ထိပ်သုံး ${room['top_trips_times']} ဆ'
-            ' · လေးချပ် ${room['quads_times']} ဆ'
-            ' · စထရိတ်ဖလပ် ${room['straight_flush_times']} ဆ'),
-        subtitle: const Text('နိုင်သူ၏ ဖဲ ဤပုံစံ ဖြစ်ပါက အဆ တိုးပြီး ရမည် — ရှုံးသူ၏ ဖဲ ကောင်းနေလည်း မတိုးပါ')),
-      ListTile(dense: true,
-        title: Text('စားပွဲဝင်ရန် ${shanPointLabel((room['hold'] as num?) ?? 0)} point'),
-        subtitle: const Text('အဆိုးဆုံး ရှုံးနိုင်ခြေကို ဖဲဝေချိန် အရင် ထိန်းထားမည် — ကျန်ကို ပွဲပြီးချိန် ပြန်ပေးမည်')),
-      if ((_game?['my_reserved'] as num?) != null && (_game!['my_reserved'] as num) > 0)
-        ListTile(dense: true,
-          leading: const Icon(Icons.lock_outline),
-          title: Text('ယခုပွဲအတွက် ထိန်းထားငွေ ${shanPointLabel(_game!['my_reserved'] as num)} point'),
-          subtitle: const Text('ပွဲပြီးသည်နှင့် ရှင်းပြီး ကျန်ကို ပြန်ရမည်')),
-      const Divider(height: 1),
-      const ListTile(dense: true,
-        leading: Icon(Icons.info_outline),
-        title: Text('ဖဲပျက်ပါက တန်း ၃ တန်း အကုန် ရှုံးမည်'),
-        subtitle: Text('ဖဲမပျက်သူ တိုင်းကို ပေးရမည်။ ၂ ဦးစလုံး ဖဲပျက်ပါက အချင်းချင်း မရှင်းပါ')),
-      ListTile(
-        leading: const Icon(Icons.logout),
-        title: const Text('စားပွဲမှ ထွက်မည်'),
-        onTap: busy ? null : () { Navigator.of(context).pop(); _leave(); },
-      ),
-      if (room['owner_id'] == me && room['kind'] != 'public')
-        ListTile(
-          leading: const Icon(Icons.delete_outline, color: Colors.red),
-          title: const Text('စားပွဲ ဖျက်မည်', style: TextStyle(color: Colors.red)),
-          onTap: busy ? null : () async {
-            final navigator = Navigator.of(context);
-            navigator.pop();
-            await _act(() => Api.instance.post('/russian/rooms/${widget.roomId}/close', {}));
-            if (mounted) navigator.maybePop();
-          },
-        ),
-    ])),
+    ),
   );
 }

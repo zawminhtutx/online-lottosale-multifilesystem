@@ -61,147 +61,272 @@ class RussianTable extends StatelessWidget {
   Map? get _rates {
     final rates = game?['rates'] as Map?;
     if (rates == null) return null;
-    final total = ['top', 'middle', 'bottom'].fold<int>(0, (sum, tier) => sum + ((rates[tier] as num?)?.toInt() ?? 0));
-    return total > 0 ? rates : null;   // a table played for nothing says nothing about rates
+    final total = [
+      'top',
+      'middle',
+      'bottom',
+    ].fold<int>(0, (sum, tier) => sum + ((rates[tier] as num?)?.toInt() ?? 0));
+    return total > 0
+        ? rates
+        : null; // a table played for nothing says nothing about rates
   }
+
   bool get _foul => showFoulWarning && check?['foul'] == true;
-  List<Map> get _others => ((game?['seats'] as List?) ?? const []).cast<Map>()
-      .where((seat) => seat['user_id'] != userId).toList();
+  List<Map> get _others => ((game?['seats'] as List?) ?? const [])
+      .cast<Map>()
+      .where((seat) => seat['user_id'] != userId)
+      .toList();
 
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff244d46), Color(0xff101f24)])),
+    decoration: const BoxDecoration(
+      gradient: RadialGradient(colors: [Color(0xff244d46), Color(0xff101f24)]),
+    ),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(10, 38, 10, 6),
-      child: LayoutBuilder(builder: (context, constraints) {
-        // Thirteen cards to place and thirteen to hold is twice what the other two tables carry, so
-        // the cards are sized off the room there is rather than fixed: the three lanes first, and
-        // the rail a little larger because it is what the player's finger goes to.
-        final railCard = (constraints.maxHeight * .19).clamp(28.0, 54.0);
-        return Stack(clipBehavior: Clip.none, children: [
-          // The felt itself, inside its brass rail.
-          Positioned.fill(
-            left: constraints.maxWidth * .1,
-            right: constraints.maxWidth * .1,
-            bottom: railCard * .45,
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: const RadialGradient(colors: [Color(0xff168160), Color(0xff07563f), Color(0xff06372f)]),
-                borderRadius: BorderRadius.all(Radius.elliptical(constraints.maxWidth / 2, constraints.maxHeight / 2)),
-                border: Border.all(color: const Color(0xffa8753e), width: 7),
-                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 14, offset: Offset(0, 5))],
-              ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(14, 6, 14, railCard * .7),
-                child: game == null
-                    ? Center(child: _waiting())
-                    : _revealed
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Thirteen cards to place and thirteen to hold is twice what the other two tables carry, so
+          // the cards are sized off the room there is rather than fixed: the three lanes first, and
+          // the rail a little larger because it is what the player's finger goes to.
+          final railCard = (constraints.maxHeight * .20).clamp(50.0, 70.0);
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // The felt itself, inside its brass rail.
+              Positioned.fill(
+                left: constraints.maxWidth * .1,
+                right: constraints.maxWidth * .1,
+                bottom: railCard * .45,
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: const RadialGradient(
+                      colors: [
+                        Color(0xff168160),
+                        Color(0xff07563f),
+                        Color(0xff06372f),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.all(
+                      Radius.elliptical(
+                        constraints.maxWidth / 2,
+                        constraints.maxHeight / 2,
+                      ),
+                    ),
+                    border: Border.all(
+                      color: const Color(0xffa8753e),
+                      width: 7,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black54,
+                        blurRadius: 14,
+                        offset: Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(14, 6, 14, railCard * .7),
+                    child: game == null
+                        ? Center(child: _waiting())
+                        : _revealed
                         ? _showdown(railCard)
                         : _arrangeBackdrop(),
-              ),
-            ),
-          ),
-
-          // The other players, round the top of the table, each with the back of their hand in
-          // front of them — thirteen cards nobody else sees until the table is called.
-          if (game != null)
-            for (var i = 0; i < _others.length && i < 3; i += 1)
-              Align(
-                alignment: russianSeatPosition(i, _others.length),
-                child: _seat(_others[i], backs: !_revealed, height: (railCard * .62).clamp(20.0, 36.0)),
+                  ),
+                ),
               ),
 
-          // Card arrangement gets its own dimmed panel, like the game this table is based on.
-          // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
-          if (game != null && !_revealed)
-            Positioned.fill(child: _arrangePanel(constraints.maxWidth, constraints.maxHeight)),
-        ]);
-      }),
+              // The other players, round the top of the table, each with the back of their hand in
+              // front of them — thirteen cards nobody else sees until the table is called.
+              if (game != null)
+                for (var i = 0; i < _others.length && i < 3; i += 1)
+                  Align(
+                    alignment: russianSeatPosition(i, _others.length),
+                    child: _seat(
+                      _others[i],
+                      backs: !_revealed,
+                      height: (railCard * .78).clamp(40.0, 58.0),
+                    ),
+                  ),
+
+              // Card arrangement gets its own dimmed panel, like the game this table is based on.
+              // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
+              if (game != null && !_revealed)
+                Positioned.fill(
+                  child: _arrangePanel(
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     ),
   );
 
-  Widget _arrangeBackdrop() => Center(child: Column(
-    mainAxisSize: MainAxisSize.min,
-    children: const [
-      Icon(Icons.style, color: Color(0x55ffdc91), size: 30),
-      SizedBox(height: 6),
-      Text('ဖဲ ၃ ဆင့် စီပါ', style: TextStyle(color: Color(0x88ffffff), fontSize: 12)),
-    ],
-  ));
+  Widget _arrangeBackdrop() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: const [
+        Icon(Icons.style, color: Color(0x55ffdc91), size: 30),
+        SizedBox(height: 6),
+        Text(
+          'ဖဲ ၃ ဆင့် စီပါ',
+          style: TextStyle(color: Color(0x88ffffff), fontSize: 12),
+        ),
+      ],
+    ),
+  );
 
   Widget _arrangePanel(double width, double height) {
     final panelHeight = height * .94;
-    final railCard = (panelHeight * .15).clamp(26.0, 40.0);
+    final railCard = (panelHeight * .22).clamp(58.0, 88.0);
     return ColoredBox(
       color: const Color(0xc9000808),
-      child: Center(child: Container(
-        width: width * .88,
-        height: panelHeight,
-        padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
-        decoration: BoxDecoration(
-          color: const Color(0xff172522),
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: const Color(0xffbd765e), width: 1.5),
-          boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 18, spreadRadius: 2)],
-        ),
-        child: Column(children: [
-          Row(children: [
-            const Icon(Icons.style, color: Color(0xffffdc91), size: 17),
-            const SizedBox(width: 5),
-            const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('ဖဲစီရန်', style: TextStyle(
-                color: Color(0xffffdc91), fontSize: 12, fontWeight: FontWeight.bold, height: 1.05)),
-              Text('ဖိဆွဲပြီး အပေါ်၊ အောက် ဆင့်ရွှေ့ပါ', style: TextStyle(
-                color: Colors.white54, fontSize: 8, height: 1.1)),
-            ]),
-            const Spacer(),
-            Flexible(child: Text(
-              'ရာရှင် • ပတ်လည်ရှင်း',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 9))),
-            if (_rates != null) ...[
-              const SizedBox(width: 5),
-              _chip('${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}'),
+      child: Center(
+        child: Container(
+          width: width * .88,
+          height: panelHeight,
+          padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
+          decoration: BoxDecoration(
+            color: const Color(0xff172522),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: const Color(0xffbd765e), width: 1.5),
+            boxShadow: const [
+              BoxShadow(color: Colors.black87, blurRadius: 18, spreadRadius: 2),
             ],
-            if (seconds != null) _chip('${seconds}s', warn: seconds! <= 10),
-          ]),
-          const SizedBox(height: 3),
-          for (final row in russianTiers)
-            Expanded(child: LayoutBuilder(builder: (context, box) =>
-              _lane(row.tier, row.size, row.label, (box.maxHeight - 3).clamp(24.0, 44.0)))),
-          if (check != null) _verdict(),
-          const Divider(height: 6, color: Color(0x55ffdc91)),
-          Row(children: [
-            const Text('လက်ထဲဖဲ', style: TextStyle(
-              color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)),
-            const Spacer(),
-            Text('${arrangement.rail.length} ချပ်', style: const TextStyle(color: Colors.white54, fontSize: 9)),
-          ]),
-          SizedBox(height: railCard + 6, child: _rail(railCard)),
-        ]),
-      )),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.style, color: Color(0xffffdc91), size: 17),
+                  const SizedBox(width: 5),
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ဖဲစီရန်',
+                        style: TextStyle(
+                          color: Color(0xffffdc91),
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          height: 1.05,
+                        ),
+                      ),
+                      Text(
+                        'ဖိဆွဲပြီး အပေါ်၊ အောက် ဆင့်ရွှေ့ပါ',
+                        style: TextStyle(
+                          color: Colors.white54,
+                          fontSize: 8,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Flexible(
+                    child: Text(
+                      'ရာရှင် • ပတ်လည်ရှင်း',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 9,
+                      ),
+                    ),
+                  ),
+                  if (_rates != null) ...[
+                    const SizedBox(width: 5),
+                    _chip(
+                      '${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}',
+                    ),
+                  ],
+                  if (seconds != null)
+                    _chip('${seconds}s', warn: seconds! <= 10),
+                ],
+              ),
+              const SizedBox(height: 3),
+              for (final row in russianTiers)
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) => _lane(
+                      row.tier,
+                      row.size,
+                      row.label,
+                      (box.maxHeight * .68).clamp(46.0, 68.0),
+                    ),
+                  ),
+                ),
+              if (check != null) _verdict(),
+              const Divider(height: 6, color: Color(0x55ffdc91)),
+              Row(
+                children: [
+                  const Text(
+                    'လက်ထဲဖဲ',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${arrangement.rail.length} ချပ်',
+                    style: const TextStyle(color: Colors.white54, fontSize: 9),
+                  ),
+                ],
+              ),
+              SizedBox(height: railCard + 6, child: _rail(railCard)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _waiting() => Column(mainAxisSize: MainAxisSize.min, children: [
-    const CircleAvatar(radius: 21, backgroundImage: AssetImage('assets/shan/dealer.png')),
-    const SizedBox(height: 6),
-    const Text('ရာရှင်', style: TextStyle(color: Color(0xffffdc91), fontSize: 15, fontWeight: FontWeight.bold)),
-    const SizedBox(height: 2),
-    const Text('ပွဲ စောင့်ဆိုင်းနေသည် — ပွဲစမည် ကို နှိပ်ပါ',
-      style: TextStyle(color: Colors.white70, fontSize: 11)),
-  ]);
+  Widget _waiting() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const CircleAvatar(
+        radius: 21,
+        backgroundImage: AssetImage('assets/shan/dealer.png'),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        'ရာရှင်',
+        style: TextStyle(
+          color: Color(0xffffdc91),
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 2),
+      const Text(
+        'ပွဲ စောင့်ဆိုင်းနေသည် — ပွဲစမည် ကို နှိပ်ပါ',
+        style: TextStyle(color: Colors.white70, fontSize: 11),
+      ),
+    ],
+  );
 
   Widget _chip(String text, {bool warn = false}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
     decoration: BoxDecoration(
       color: const Color(0xcc0d2420),
       borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: warn ? const Color(0xffff8a80) : const Color(0x66ffdc91)),
+      border: Border.all(
+        color: warn ? const Color(0xffff8a80) : const Color(0x66ffdc91),
+      ),
     ),
-    child: Text(text, style: TextStyle(
-      color: warn ? const Color(0xffff8a80) : const Color(0xffffdc91),
-      fontSize: 10, fontWeight: FontWeight.bold)),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: warn ? const Color(0xffff8a80) : const Color(0xffffdc91),
+        fontSize: 10,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
   );
 
   // ---------------------------------------------------------------- three-tier arrangement
@@ -213,68 +338,140 @@ class RussianTable extends StatelessWidget {
     final cards = arrangement.tiers[tier]!;
     final full = cards.length == size;
     final room = size - cards.length;
-    final taking = lifted.isEmpty ? 0 : (room < lifted.length ? room : lifted.length);
+    final taking = lifted.isEmpty
+        ? 0
+        : (room < lifted.length ? room : lifted.length);
     final hint = check == null
         ? null
-        : ((check!['tiers'] as List?) ?? const []).cast<Map>()
-            .firstWhere((row) => row['tier'] == tier, orElse: () => const {})['hand_label'];
+        : ((check!['tiers'] as List?) ?? const []).cast<Map>().firstWhere(
+            (row) => row['tier'] == tier,
+            orElse: () => const {},
+          )['hand_label'];
     return DragTarget<RussianCard>(
-      onWillAcceptWithDetails: (details) => arrangement.roomIn(tier) > 0 && arrangement.tierOf(details.data) != tier,
+      onWillAcceptWithDetails: (details) =>
+          arrangement.roomIn(tier) > 0 &&
+          arrangement.tierOf(details.data) != tier,
       onAcceptWithDetails: (details) => onDropCard?.call(details.data, tier),
       builder: (context, candidates, rejected) => GestureDetector(
-      onTap: taking > 0 ? () => onPlaceTier(tier) : null,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 1.5),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: candidates.isNotEmpty
-              ? const Color(0x667a3d39)
-              : taking > 0 ? const Color(0x4412543f) : const Color(0x2606372f),
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
+        onTap: taking > 0 ? () => onPlaceTier(tier) : null,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 1.5),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
             color: candidates.isNotEmpty
-                ? const Color(0xffff9b85)
-                : taking > 0 ? const Color(0xffffdc91) : russianTierTone(full: full, foul: _foul && full),
-            width: candidates.isNotEmpty || taking > 0 ? 1.8 : (full ? 1.6 : 1)),
-        ),
-        child: Row(children: [
-          SizedBox(width: 48, child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(label, style: TextStyle(
-                color: full ? const Color(0xff9effc9) : const Color(0xffffdc91),
-                fontSize: 10.5, height: 1.1, fontWeight: FontWeight.bold)),
-              Text('${cards.length}/$size',
-                style: const TextStyle(color: Colors.white54, fontSize: 9, height: 1.1)),
-            ]),
-          )),
-          for (final placed in cards) Padding(
-            padding: const EdgeInsets.only(right: 2.5),
-            child: LongPressDraggable<RussianCard>(
-              data: placed, feedback: Material(color: Colors.transparent, child: _card(placed, height: card * 1.3)),
-              childWhenDragging: Opacity(opacity: .35, child: _card(placed, height: card)),
-              child: GestureDetector(onTap: () => onTakeBack(placed),
-                child: _card(placed, height: card, lifted: lifted.contains(russianCardKey(placed))))),
-          ),
-          // The places still to fill, drawn as the ghost of a card so the lane keeps its shape.
-          for (var i = cards.length; i < size; i += 1) Container(
-            width: card * .66, height: card,
-            margin: const EdgeInsets.only(right: 2.5),
-            decoration: BoxDecoration(
-              color: const Color(0x1affffff),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: taking > i - cards.length ? const Color(0xaaffdc91) : const Color(0x33ffdc91)),
+                ? const Color(0x667a3d39)
+                : taking > 0
+                ? const Color(0x4412543f)
+                : const Color(0x2606372f),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: candidates.isNotEmpty
+                  ? const Color(0xffff9b85)
+                  : taking > 0
+                  ? const Color(0xffffdc91)
+                  : russianTierTone(full: full, foul: _foul && full),
+              width: candidates.isNotEmpty || taking > 0
+                  ? 1.8
+                  : (full ? 1.6 : 1),
             ),
           ),
-          const Spacer(),
-          if (taking > 0)
-            Text('+$taking', style: const TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold))
-          else if (hint is String && hint.isNotEmpty)
-            Text(hint, style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9.5, fontWeight: FontWeight.bold)),
-        ]),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 48,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: full
+                              ? const Color(0xff9effc9)
+                              : const Color(0xffffdc91),
+                          fontSize: 10.5,
+                          height: 1.1,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        '${cards.length}/$size',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 9,
+                          height: 1.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              for (final placed in cards)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2.5),
+                  child: LongPressDraggable<RussianCard>(
+                    data: placed,
+                    feedback: Material(
+                      color: Colors.transparent,
+                      child: _card(placed, height: card * 1.3),
+                    ),
+                    childWhenDragging: Opacity(
+                      opacity: .35,
+                      child: _card(placed, height: card),
+                    ),
+                    child: GestureDetector(
+                      onTap: () => onTakeBack(placed),
+                      child: _card(
+                        placed,
+                        height: card,
+                        lifted: lifted.contains(russianCardKey(placed)),
+                      ),
+                    ),
+                  ),
+                ),
+              // The places still to fill, drawn as the ghost of a card so the lane keeps its shape.
+              for (var i = cards.length; i < size; i += 1)
+                Container(
+                  width: card * .66,
+                  height: card,
+                  margin: const EdgeInsets.only(right: 2.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0x1affffff),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: taking > i - cards.length
+                          ? const Color(0xaaffdc91)
+                          : const Color(0x33ffdc91),
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              if (taking > 0)
+                Text(
+                  '+$taking',
+                  style: const TextStyle(
+                    color: Color(0xffffdc91),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                )
+              else if (hint is String && hint.isNotEmpty)
+                Text(
+                  hint,
+                  style: const TextStyle(
+                    color: Color(0xffbfe6c9),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
-    ));
+    );
   }
 
   // What the server said about the draft as it stands. A foul is a warning, never a refusal: a
@@ -284,18 +481,40 @@ class RussianTable extends StatelessWidget {
     final placed = check?['placed'] ?? 0;
     final tone = _foul
         ? const Color(0xffff8a80)
-        : complete ? const Color(0xff9effc9) : Colors.white54;
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Icon(_foul ? Icons.warning_amber : complete ? Icons.check_circle_outline : Icons.more_horiz,
-        size: 12, color: tone),
-      const SizedBox(width: 3),
-      Flexible(child: Text(
-        _foul
-            ? '${check?['message'] ?? 'ဖဲပျက်မည်'}'
-            : complete ? 'ဖဲမပျက်ပါ — တင်နိုင်ပါပြီ' : 'ဖဲ $placed/$russianHandSize ချပ် ထားပြီး',
-        maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: tone, fontSize: 10, fontWeight: _foul ? FontWeight.bold : FontWeight.normal))),
-    ]);
+        : complete
+        ? const Color(0xff9effc9)
+        : Colors.white54;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          _foul
+              ? Icons.warning_amber
+              : complete
+              ? Icons.check_circle_outline
+              : Icons.more_horiz,
+          size: 12,
+          color: tone,
+        ),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Text(
+            _foul
+                ? '${check?['message'] ?? 'ဖဲပျက်မည်'}'
+                : complete
+                ? 'ဖဲမပျက်ပါ — တင်နိုင်ပါပြီ'
+                : 'ဖဲ $placed/$russianHandSize ချပ် ထားပြီး',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: tone,
+              fontSize: 10,
+              fontWeight: _foul ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   // The cards still in hand, fanned along the bottom edge of the felt. Tapping one lifts it off the
@@ -303,13 +522,21 @@ class RussianTable extends StatelessWidget {
   // more tap.
   Widget _rail(double card) {
     final available = arrangement.rail.map(russianCardKey).toSet();
-    final cards = (railOrder ?? arrangement.hand).where((card) => available.contains(russianCardKey(card))).toList();
+    final cards = (railOrder ?? arrangement.hand)
+        .where((card) => available.contains(russianCardKey(card)))
+        .toList();
     if (cards.isEmpty) {
       return Container(
         height: card + 8,
         alignment: Alignment.center,
-        child: const Text('ဖဲ အကုန် ထားပြီးပါပြီ',
-          style: TextStyle(color: Color(0xff9effc9), fontSize: 11, fontWeight: FontWeight.bold)),
+        child: const Text(
+          'ဖဲ အကုန် ထားပြီးပါပြီ',
+          style: TextStyle(
+            color: Color(0xff9effc9),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       );
     }
     return SizedBox(
@@ -317,21 +544,42 @@ class RussianTable extends StatelessWidget {
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          for (final each in cards) Padding(
-            padding: const EdgeInsets.only(right: 2.5),
-            child: DragTarget<RussianCard>(
-              onWillAcceptWithDetails: (details) => !russianSameCard(details.data, each),
-              onAcceptWithDetails: (details) => onReorderCard?.call(details.data, each),
-              builder: (context, candidates, rejected) => LongPressDraggable<RussianCard>(
-                data: each, feedback: Material(color: Colors.transparent, child: _card(each, height: card * 1.3)),
-                childWhenDragging: Opacity(opacity: .35, child: _card(each, height: card)),
-                child: GestureDetector(onTap: () => onLiftCard(each),
-                  child: _card(each, height: card, lifted: lifted.contains(russianCardKey(each)), deal: true)),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (final each in cards)
+              Padding(
+                padding: const EdgeInsets.only(right: 2.5),
+                child: DragTarget<RussianCard>(
+                  onWillAcceptWithDetails: (details) =>
+                      !russianSameCard(details.data, each),
+                  onAcceptWithDetails: (details) =>
+                      onReorderCard?.call(details.data, each),
+                  builder: (context, candidates, rejected) =>
+                      LongPressDraggable<RussianCard>(
+                        data: each,
+                        feedback: Material(
+                          color: Colors.transparent,
+                          child: _card(each, height: card * 1.3),
+                        ),
+                        childWhenDragging: Opacity(
+                          opacity: .35,
+                          child: _card(each, height: card),
+                        ),
+                        child: GestureDetector(
+                          onTap: () => onLiftCard(each),
+                          child: _card(
+                            each,
+                            height: card,
+                            lifted: lifted.contains(russianCardKey(each)),
+                            deal: true,
+                          ),
+                        ),
+                      ),
+                ),
               ),
-            ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -339,52 +587,117 @@ class RussianTable extends StatelessWidget {
   // ---------------------------------------------------------------- the other seats
 
   Widget _seat(Map seat, {required bool backs, required double height}) {
-    final name = shanPlayerName(members, seat['user_id'], isBot: seat['bot'] == true, userId: userId);
+    final name = shanPlayerName(
+      members,
+      seat['user_id'],
+      isBot: seat['bot'] == true,
+      userId: userId,
+    );
     final ready = seat['submitted'] == true;
     final fouled = seat['fouled'] == true;
-    return SizedBox(width: 96, child: Column(mainAxisSize: MainAxisSize.min, children: [
-      if (backs) _backs(height: height),
-      Stack(clipBehavior: Clip.none, children: [
-        CircleAvatar(
-          radius: 15,
-          backgroundColor: fouled
-              ? const Color(0xff8d3a3a)
-              : ready ? const Color(0xff2f7d5f) : const Color(0xffd0a75f),
-          child: seat['bot'] == true
-              ? const Icon(Icons.smart_toy, size: 15, color: Color(0xff142d29))
-              : Text(name.characters.first.toUpperCase(),
-                  style: const TextStyle(color: Color(0xff142d29), fontWeight: FontWeight.bold)),
-        ),
-        // A tick as each seat finishes: at this table that is the whole of what anybody may know
-        // about another hand until the cards are turned over.
-        Positioned(right: -2, bottom: -2, child: Container(
-          padding: const EdgeInsets.all(1.5),
-          decoration: const BoxDecoration(color: Color(0xff0b171b), shape: BoxShape.circle),
-          child: Icon(
-            fouled ? Icons.close : ready ? Icons.check : Icons.hourglass_bottom,
-            size: 11,
-            color: fouled
-                ? const Color(0xffff8a80)
-                : ready ? const Color(0xff9effc9) : const Color(0xffffdc91)),
-        )),
-      ]),
-      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold)),
-      if (seat['auto_arranged'] == true) const Text('အော်တို စီ',
-        style: TextStyle(color: Colors.white38, fontSize: 8.5)),
-    ]));
+    return SizedBox(
+      width: 96,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (backs) _backs(height: height),
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: fouled
+                    ? const Color(0xff8d3a3a)
+                    : ready
+                    ? const Color(0xff2f7d5f)
+                    : const Color(0xffd0a75f),
+                child: seat['bot'] == true
+                    ? const Icon(
+                        Icons.smart_toy,
+                        size: 15,
+                        color: Color(0xff142d29),
+                      )
+                    : Text(
+                        name.characters.first.toUpperCase(),
+                        style: const TextStyle(
+                          color: Color(0xff142d29),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+              ),
+              // A tick as each seat finishes: at this table that is the whole of what anybody may know
+              // about another hand until the cards are turned over.
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: Container(
+                  padding: const EdgeInsets.all(1.5),
+                  decoration: const BoxDecoration(
+                    color: Color(0xff0b171b),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    fouled
+                        ? Icons.close
+                        : ready
+                        ? Icons.check
+                        : Icons.hourglass_bottom,
+                    size: 11,
+                    color: fouled
+                        ? const Color(0xffff8a80)
+                        : ready
+                        ? const Color(0xff9effc9)
+                        : const Color(0xffffdc91),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 9.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (seat['auto_arranged'] == true)
+            const Text(
+              'အော်တို စီ',
+              style: TextStyle(color: Colors.white38, fontSize: 8.5),
+            ),
+        ],
+      ),
+    );
   }
 
   // Somebody else's thirteen, backs only: a count can be seen and the cards cannot.
   Widget _backs({required double height}) => SizedBox(
     width: height * .69 + 28,
     height: height,
-    child: Stack(children: [
-      for (var i = 0; i < 5; i += 1)
-        Positioned(left: i * 7, child: PlayingCardBack(height: height)),
-      Positioned(right: 0, bottom: 0, child: Text('$russianHandSize',
-        style: const TextStyle(color: Color(0xffffdc91), fontSize: 8.5, fontWeight: FontWeight.bold))),
-    ]),
+    child: Stack(
+      children: [
+        for (var i = 0; i < 5; i += 1)
+          Positioned(
+            left: i * 7,
+            child: PlayingCardBack(height: height),
+          ),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Text(
+            '$russianHandSize',
+            style: const TextStyle(
+              color: Color(0xffffdc91),
+              fontSize: 8.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 
   // ---------------------------------------------------------------- the showdown
@@ -395,30 +708,58 @@ class RussianTable extends StatelessWidget {
   // (docs/russian-plan.md).
   Widget _showdown(double railCard) {
     final seats = ((game?['seats'] as List?) ?? const []).cast<Map>();
-    final card = (railCard * .62).clamp(19.0, 32.0);
-    return Column(children: [
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.visibility, size: 13, color: Color(0xffffdc91)),
-        const SizedBox(width: 4),
-        const Text('ဖဲဖွင့်ပြီ', style: TextStyle(color: Color(0xffffdc91), fontSize: 12, fontWeight: FontWeight.bold)),
-        if (game?['lock_reason'] == 'timeout') const Text(' · ချိန်ပြည့်သည်',
-          style: TextStyle(color: Colors.white70, fontSize: 10)),
-        // What the table was played for stays on the felt while the money is being read.
-        if (_rates != null) ...[
-          const SizedBox(width: 6),
-          _chip('${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}'),
-        ],
-        if (seconds != null) ...[const SizedBox(width: 6), _chip('${seconds}s')],
-      ]),
-      const SizedBox(height: 3),
-      Expanded(child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final seat in seats) GestureDetector(
-            onTap: () => onShowSeat?.call(seat), child: _showdownSeat(seat, card)),
-        ]),
-      )),
-    ]);
+    final card = (railCard * .82).clamp(46.0, 64.0);
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.visibility, size: 13, color: Color(0xffffdc91)),
+            const SizedBox(width: 4),
+            const Text(
+              'ဖဲဖွင့်ပြီ',
+              style: TextStyle(
+                color: Color(0xffffdc91),
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            if (game?['lock_reason'] == 'timeout')
+              const Text(
+                ' · ချိန်ပြည့်သည်',
+                style: TextStyle(color: Colors.white70, fontSize: 10),
+              ),
+            // What the table was played for stays on the felt while the money is being read.
+            if (_rates != null) ...[
+              const SizedBox(width: 6),
+              _chip(
+                '${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}',
+              ),
+            ],
+            if (seconds != null) ...[
+              const SizedBox(width: 6),
+              _chip('${seconds}s'),
+            ],
+          ],
+        ),
+        const SizedBox(height: 3),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final seat in seats)
+                  GestureDetector(
+                    onTap: () => onShowSeat?.call(seat),
+                    child: _showdownSeat(seat, card),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _showdownSeat(Map seat, double card) {
@@ -433,61 +774,126 @@ class RussianTable extends StatelessWidget {
         border: Border.all(
           color: fouled
               ? const Color(0xffff8a80)
-              : mine ? const Color(0xffffdc91) : const Color(0x33ffdc91),
-          width: mine ? 1.6 : 1),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text(shanPlayerName(members, seat['user_id'], isBot: seat['bot'] == true, userId: userId),
-            style: TextStyle(
-              color: mine ? const Color(0xffffdc91) : Colors.white,
-              fontSize: 10.5, fontWeight: FontWeight.bold)),
-          if (seat['auto_arranged'] == true) const Text(' · အော်တို',
-            style: TextStyle(color: Colors.white38, fontSize: 8.5)),
-          if (fouled) ...[
-            const SizedBox(width: 5),
-            const Text('ဖဲပျက်',
-              style: TextStyle(color: Color(0xffff8a80), fontSize: 9.5, fontWeight: FontWeight.bold)),
-          ],
-        ]),
-        // What the game came to for this seat, and what the house took of a win. A table played for
-        // nothing has nothing to say here.
-        if (seat['delta'] is num && _rates != null) Row(children: [
-          Text('${(seat['delta'] as num) >= 0 ? '+' : '−'}${shanPointLabel((seat['delta'] as num).abs())}',
-            style: TextStyle(
-              color: (seat['delta'] as num) > 0
-                  ? const Color(0xff9effc9)
-                  : (seat['delta'] as num) < 0 ? const Color(0xffff8a80) : Colors.white54,
-              fontSize: 11, fontWeight: FontWeight.w800)),
-          if ((seat['fee'] as num?) != null && (seat['fee'] as num) > 0) Text(
-            '  အကောက် ${shanPointLabel(seat['fee'] as num)}',
-            style: const TextStyle(color: Colors.white38, fontSize: 8.5)),
-        ]),
-        const SizedBox(height: 2),
-        for (final row in russianTiers) Padding(
-          padding: const EdgeInsets.only(bottom: 1.5),
-          child: Row(children: [
-            for (final each in ((seat[row.tier] as List?) ?? const []).cast<RussianCard>()) Padding(
-              padding: const EdgeInsets.only(right: 1.5),
-              child: _card(each, height: card),
-            ),
-            // The top hand is three cards where the others are five: the gap keeps the labels in a
-            // column so a panel can be read down rather than across.
-            for (var i = ((seat[row.tier] as List?) ?? const []).length; i < 5; i += 1)
-              SizedBox(width: card * .66 + 1.5),
-            const SizedBox(width: 4),
-            SizedBox(width: 78, child: Text('${(seat['categories'] as Map?)?[row.tier]?['label'] ?? ''}',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9, fontWeight: FontWeight.bold))),
-          ]),
+              : mine
+              ? const Color(0xffffdc91)
+              : const Color(0x33ffdc91),
+          width: mine ? 1.6 : 1,
         ),
-      ]),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                shanPlayerName(
+                  members,
+                  seat['user_id'],
+                  isBot: seat['bot'] == true,
+                  userId: userId,
+                ),
+                style: TextStyle(
+                  color: mine ? const Color(0xffffdc91) : Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (seat['auto_arranged'] == true)
+                const Text(
+                  ' · အော်တို',
+                  style: TextStyle(color: Colors.white38, fontSize: 8.5),
+                ),
+              if (fouled) ...[
+                const SizedBox(width: 5),
+                const Text(
+                  'ဖဲပျက်',
+                  style: TextStyle(
+                    color: Color(0xffff8a80),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          // What the game came to for this seat, and what the house took of a win. A table played for
+          // nothing has nothing to say here.
+          if (seat['delta'] is num && _rates != null)
+            Row(
+              children: [
+                Text(
+                  '${(seat['delta'] as num) >= 0 ? '+' : '−'}${shanPointLabel((seat['delta'] as num).abs())}',
+                  style: TextStyle(
+                    color: (seat['delta'] as num) > 0
+                        ? const Color(0xff9effc9)
+                        : (seat['delta'] as num) < 0
+                        ? const Color(0xffff8a80)
+                        : Colors.white54,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if ((seat['fee'] as num?) != null && (seat['fee'] as num) > 0)
+                  Text(
+                    '  အကောက် ${shanPointLabel(seat['fee'] as num)}',
+                    style: const TextStyle(
+                      color: Colors.white38,
+                      fontSize: 8.5,
+                    ),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 2),
+          for (final row in russianTiers)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 1.5),
+              child: Row(
+                children: [
+                  for (final each
+                      in ((seat[row.tier] as List?) ?? const [])
+                          .cast<RussianCard>())
+                    Padding(
+                      padding: const EdgeInsets.only(right: 1.5),
+                      child: _card(each, height: card),
+                    ),
+                  // The top hand is three cards where the others are five: the gap keeps the labels in a
+                  // column so a panel can be read down rather than across.
+                  for (
+                    var i = ((seat[row.tier] as List?) ?? const []).length;
+                    i < 5;
+                    i += 1
+                  )
+                    SizedBox(width: card * .66 + 1.5),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 78,
+                    child: Text(
+                      '${(seat['categories'] as Map?)?[row.tier]?['label'] ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xffbfe6c9),
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 
   // ---------------------------------------------------------------- one card
 
-  Widget _card(RussianCard card, {required double height, bool lifted = false, bool deal = false}) {
+  Widget _card(
+    RussianCard card, {
+    required double height,
+    bool lifted = false,
+    bool deal = false,
+  }) {
     final face = _face(card, height: height, lifted: lifted);
     if (!deal) return face;
     // Dealt in rather than simply appearing, as the other two tables deal theirs: each card drops
@@ -499,13 +905,20 @@ class RussianTable extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (context, value, child) => Opacity(
         opacity: value,
-        child: Transform.translate(offset: Offset(0, 26 * (1 - value)), child: child),
+        child: Transform.translate(
+          offset: Offset(0, 26 * (1 - value)),
+          child: child,
+        ),
       ),
       child: face,
     );
   }
 
-  Widget _face(RussianCard card, {required double height, bool lifted = false}) {
+  Widget _face(
+    RussianCard card, {
+    required double height,
+    bool lifted = false,
+  }) {
     return PlayingCardView(card: card, height: height, lifted: lifted);
   }
 }
