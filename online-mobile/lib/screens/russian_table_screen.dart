@@ -329,6 +329,39 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   void _place(String tier) {
     final draft = _draft;
     if (draft == null || _lifted.isEmpty) return;
+    final selectedPlaced = draft.placed
+        .where((card) => _lifted.contains(russianCardKey(card)))
+        .toList();
+    if (selectedPlaced.length == 1) {
+      final card = selectedPlaced.single;
+      final from = draft.tierOf(card)!;
+      if (from != tier) {
+        setState(() {
+          if (draft.roomIn(tier) == 0) {
+            // Tapping a full destination row swaps the selected card with its first card.
+            final displaced = draft.tiers[tier]!.first;
+            draft.lift(card);
+            draft.lift(displaced);
+            draft.place(tier, [card]);
+            draft.place(from, [displaced]);
+          } else {
+            draft.lift(card);
+            draft.place(tier, [card]);
+          }
+          _lifted.clear();
+          _suggested = null;
+        });
+        if (_soundEnabled) unawaited(SoundService.instance.cardDrop());
+        _sendDraft();
+      }
+      return;
+    }
+    if (selectedPlaced.length > 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ဖဲတန်းပြောင်းရန် တစ်ချပ်စီရွေးပါ')),
+      );
+      return;
+    }
     final cards = draft.rail
         .where((card) => _lifted.contains(russianCardKey(card)))
         .toList();
@@ -344,14 +377,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   }
 
   void _takeBack(RussianCard card) {
-    final draft = _draft;
-    if (draft == null) return;
-    setState(() {
-      draft.lift(card);
-      _lifted.add(russianCardKey(card));
-      _suggested = null;
-    });
-    _sendDraft();
+    _lift(card);
   }
 
   void _dropCard(RussianCard card, String tier) {

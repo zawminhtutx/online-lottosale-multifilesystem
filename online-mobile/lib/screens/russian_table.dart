@@ -8,11 +8,8 @@ import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 // the three games look like three tables of one house: an oval of felt inside a brass rail, the
 // other players sitting round it, with all seats compared against one another.
 //
-// What is different is the middle of the table. The other two games put a hand or two of cards
-// there; this one lays out the three hands the player is building — အပေါ် ၃ ချပ်, အလယ် ၅ ချပ်,
-// အောက် ၅ ချပ် — as three lanes on the felt, with the cards not yet placed along the bottom edge.
-// So the other seats are set round the TOP of the table rather than down both sides
-// (russianSeatPosition), facing the player across it.
+// The table center stays open for the clock and stakes. The player's three card rows sit near their
+// seat along the bottom edge, while opponents sit around the sides and far edge.
 //
 // Nothing here talks to the server, and nothing here knows a rule of poker: every label and every
 // ဖဲပျက် verdict it draws was handed to it (russian_table_screen.dart).
@@ -450,6 +447,9 @@ class RussianTable extends StatelessWidget {
     final taking = lifted.isEmpty
         ? 0
         : (room < lifted.length ? room : lifted.length);
+    final movingFromOtherTier = arrangement.placed.any(
+      (card) => lifted.contains(russianCardKey(card)) && arrangement.tierOf(card) != tier,
+    );
     final hint = check == null
         ? null
         : ((check!['tiers'] as List?) ?? const []).cast<Map>().firstWhere(
@@ -463,7 +463,7 @@ class RussianTable extends StatelessWidget {
               arrangement.tierOf(details.data) != null),
       onAcceptWithDetails: (details) => onDropCard?.call(details.data, tier),
       builder: (context, candidates, rejected) => GestureDetector(
-        onTap: taking > 0 ? () => onPlaceTier(tier) : null,
+        onTap: taking > 0 || movingFromOtherTier ? () => onPlaceTier(tier) : null,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 1.5),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
