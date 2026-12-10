@@ -23,7 +23,10 @@ class PlayingCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = height * .69;
+    // The reference card has a broad, uncluttered face: one rank/suit index at the top left and
+    // a single large suit mark in the middle. Keeping that layout at every size makes compressed
+    // hands easier to read on phones.
+    final width = height * .72;
     if (card == null) return PlayingCardBack(height: height);
     final suit = _suits['${card!['suit']}'] ?? '';
     final joker =
@@ -38,8 +41,8 @@ class PlayingCardView extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: const Color(0xfffffdf8),
-        borderRadius: BorderRadius.circular(height * .065),
+        color: const Color(0xfff5f5f3),
+        borderRadius: BorderRadius.circular(height * .045),
         border: Border.all(
           color: lifted ? const Color(0xffffc84d) : const Color(0xffb9b8b1),
           width: lifted ? 2.5 : 1.1,
@@ -55,17 +58,9 @@ class PlayingCardView extends StatelessWidget {
       child: Stack(
         children: [
           Positioned(
-            left: height * .055,
-            top: height * .035,
+            left: height * .075,
+            top: height * .055,
             child: _corner(rank, suit, ink, height),
-          ),
-          Positioned(
-            right: height * .055,
-            bottom: height * .035,
-            child: RotatedBox(
-              quarterTurns: 2,
-              child: _corner(rank, suit, ink, height),
-            ),
           ),
           Center(
             child: joker
@@ -75,7 +70,7 @@ class PlayingCardView extends StatelessWidget {
                       'JOKER',
                       style: TextStyle(
                         color: ink,
-                        fontSize: height * .16,
+                        fontSize: height * .17,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1,
                       ),
@@ -85,7 +80,7 @@ class PlayingCardView extends StatelessWidget {
                     suit,
                     style: TextStyle(
                       color: ink,
-                      fontSize: height * .57,
+                      fontSize: height * .62,
                       height: 1,
                       fontWeight: FontWeight.w700,
                     ),
@@ -103,8 +98,8 @@ class PlayingCardView extends StatelessWidget {
         rank,
         style: TextStyle(
           color: ink,
-          fontSize: height * .29,
-          height: .92,
+          fontSize: height * .32,
+          height: .9,
           fontWeight: FontWeight.w900,
         ),
       ),
@@ -113,7 +108,7 @@ class PlayingCardView extends StatelessWidget {
           suit,
           style: TextStyle(
             color: ink,
-            fontSize: height * .20,
+            fontSize: height * .23,
             height: .9,
             fontWeight: FontWeight.w800,
           ),
@@ -128,7 +123,7 @@ class PlayingCardBack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    width: height * .69,
+    width: height * .72,
     height: height,
     padding: EdgeInsets.all(height * .045),
     decoration: BoxDecoration(
