@@ -2,7 +2,6 @@ import { api } from '/common/js/api.js';
 import { confirmDialog, dateTime, field, h, input, money, mount, openModal, pageHeader, select, table, toast }
   from '/common/js/ui.js';
 
-const modes = [['all_pairs', 'ပတ်လည်ရှင်း'], ['vs_dealer', 'ဒိုင်နှင့်သာ ရှင်း']];
 const stakeFields = [
   ['top_rate', 'အပေါ်ဖဲ နှုန်း (point)', 0, 10000000],
   ['middle_rate', 'အလယ်ဖဲ နှုန်း (point)', 0, 10000000],
@@ -15,7 +14,6 @@ const settingFields = [
   ['seats', 'မူလ ထိုင်ခုံ', 2, 4],
   ['arrange_seconds', 'ဖဲစီချိန် (စက္ကန့်)', 30, 300],
   ['showdown_seconds', 'ရလဒ်ပြချိန် (စက္ကန့်)', 5, 120],
-  ['lock_after_seconds', 'ဒိုင်ဖမ်းနိုင်ချိန် (စက္ကန့်)', 5, 300],
   ...stakeFields,
   ['rate_max', 'ကစားသမားစားပွဲ နှုန်းအများဆုံး', 0, 10000000],
   ['times_max', 'ကစားသမားစားပွဲ အဆအများဆုံး', 1, 100],
@@ -30,11 +28,10 @@ function roomForm(room, settings) {
   const body = h('div', {},
     field('စားပွဲအမည်', input('name', { type: 'text', maxlength: 60, value: room?.name ?? '' })),
     field('ထိုင်ခုံ', select('seats', [[2, '၂ ဦး'], [3, '၃ ဦး'], [4, '၄ ဦး']], String(source.seats))),
-    field('ငွေရှင်းပုံ', select('mode', modes, source.mode)),
     field('ဖဲစီချိန် (စက္ကန့်)', numberInput('arrange_seconds', source.arrange_seconds, 30, 300)),
     ...stakeFields.map(([key, label, min, max]) => field(label, numberInput(key, source[key], min, max))));
   return { body, payload: (values) => ({
-    name: values.name.trim(), seats: Number(values.seats), mode: values.mode,
+    name: values.name.trim(), seats: Number(values.seats),
     arrange_seconds: Number(values.arrange_seconds),
     ...Object.fromEntries(stakeFields.map(([key]) => [key, Number(values[key])])),
   }) };
@@ -54,7 +51,6 @@ async function renderRussian(main, settingsOnly) {
   }
   const reload = () => renderRussian(main, settingsOnly);
   const enabled = h('input', { type: 'checkbox', checked: settings.enabled });
-  const mode = select('mode', modes, settings.mode);
   const wheel = select('wheel', [['low', 'A-2-3-4-5 အနိမ့်ဆုံး'], ['second_highest', 'A-2-3-4-5 ဒုတိယအမြင့်ဆုံး']], settings.wheel);
   const fields = Object.fromEntries(settingFields.map(([key, , min, max]) =>
     [key, numberInput(key, settings[key], min, max)]));
@@ -63,14 +59,14 @@ async function renderRussian(main, settingsOnly) {
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      await api.put('/russian/settings', { enabled: enabled.checked, mode: mode.value, wheel: wheel.value,
+      await api.put('/russian/settings', { enabled: enabled.checked, wheel: wheel.value,
         ...Object.fromEntries(settingFields.map(([key]) => [key, Number(fields[key].value)])) });
       toast('ရာရှင် settings သိမ်းပြီးပါပြီ', 'good');
       reload();
     } catch (error) { toast(`မသိမ်းနိုင်ပါ: ${error.message}`, 'bad'); button.disabled = false; }
   } }, h('h2', {}, 'ဂိမ်း Settings'),
   field('ကစားသမားများအတွက် ဖွင့်မည်', enabled),
-  field('မူလ ငွေရှင်းပုံ', mode), field('A-2-3-4-5 စည်းမျဉ်း', wheel),
+  field('ငွေရှင်းပုံ', h('span', {}, 'ပတ်လည်ရှင်း')), field('A-2-3-4-5 စည်းမျဉ်း', wheel),
   ...settingFields.map(([key, label]) => field(label, fields[key], key === 'fee_percent'
     ? 'အနိုင်ရသူ၏ အသားတင်နိုင်ငွေမှသာ ကောက်မည်။ House ledger ဖွင့်ထားရန် လိုသည်။' : undefined)),
   h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
@@ -100,7 +96,7 @@ async function renderRussian(main, settingsOnly) {
     { label: 'အမည်', render: (room) => room.name ?? '—' },
     { label: 'လူ / ထိုင်ခုံ', render: (room) => `${room.people_count}/${room.seats}` },
     { label: 'အပေါ် / အလယ် / အောက်', render: (room) => [room.top_rate, room.middle_rate, room.bottom_rate].map(money).join(' / ') },
-    { label: 'ငွေရှင်းပုံ', render: (room) => room.mode === 'vs_dealer' ? 'ဒိုင်နှင့်သာ' : 'ပတ်လည်ရှင်း' },
+    { label: 'ငွေရှင်းပုံ', render: () => 'ပတ်လည်ရှင်း' },
     { label: 'အခြေအနေ', render: (room) => room.playing ? 'ကစားနေသည်' : 'အလွတ်' },
     { label: 'ဖွင့်ချိန်', render: (room) => dateTime(room.created_at) },
     { label: '', render: (room) => h('div', { class: 'actions' },

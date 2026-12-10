@@ -4,7 +4,7 @@ import { MAX_PLAYERS, MIN_PLAYERS } from './russian-cards.js';
 import { assertRussianStakes, russianRates, russianSettings, russianTimes } from './russian-settings.js';
 import { fillRussianBotSeats, russianBotIds } from './russian-bot.js';
 import { russianMaximumLoss } from './russian-scoring.js';
-import { resetRussianGameForEmptyPublicRoom } from './russian-game.js';
+import { resetRussianGameForEmptyRoom } from './russian-game.js';
 
 // ရာရှင် tables. Two kinds, as both other games' rooms have:
 //
@@ -48,13 +48,6 @@ const shaped = (row) => {
       rates: russianRates(row),
       times: russianTimes(row),
     }),
-    dealer_hold: russianMaximumLoss({
-      players: Math.max(2, Number(row.seats)),
-      mode: row.mode,
-      isDealer: true,
-      rates: russianRates(row),
-      times: russianTimes(row),
-    }),
     bot_count: Number(row.bot_count ?? 0),
     people_count: people,
     seats_left: Math.max(0, Number(row.seats) - people),
@@ -80,21 +73,20 @@ export async function russianLobby(tx, userId) {
     .map((row) => ({ ...shaped(row), joined: Number(row.joined) === 1 }));
 }
 
-function assertRoomShape({ seats, mode, arrangeSeconds }) {
+function assertRoomShape({ seats, arrangeSeconds }) {
   if (!Number.isInteger(seats) || seats < MIN_PLAYERS || seats > MAX_PLAYERS) {
     throw badRequest(`ကစားသမား ${MIN_PLAYERS} မှ ${MAX_PLAYERS} ဦး အတွင်း ဖြစ်ရမည်`);
   }
-  if (!['all_pairs', 'vs_dealer'].includes(mode)) throw badRequest('ကစားပုံစံ မမှန်ပါ');
   if (!Number.isInteger(arrangeSeconds) || arrangeSeconds < 30 || arrangeSeconds > 300) {
     throw badRequest('ဖဲစီချိန် ၃၀ မှ ၃၀၀ စက္ကန့် အတွင်း ဖြစ်ရမည်');
   }
 }
 
-export async function createRussianRoom(tx, { userId, name, seats, mode, arrangeSeconds, stakes, kind = 'private' }) {
+export async function createRussianRoom(tx, { userId, name, seats, arrangeSeconds, stakes, kind = 'private' }) {
   const settings = await russianSettings(tx);
   const shape = {
     seats: seats ?? settings.seats,
-    mode: mode ?? settings.mode,
+    mode: 'all_pairs',
     arrangeSeconds: arrangeSeconds ?? settings.arrange_seconds,
   };
   assertRoomShape(shape);
@@ -120,13 +112,12 @@ export async function createRussianRoom(tx, { userId, name, seats, mode, arrange
   // seats them at once, as opening it is how they sit down.
   if (kind === 'private') {
     await tx.execute({ sql: 'INSERT INTO russian_room_members(room_id, user_id) VALUES (?, ?)', args: [room.id, userId] });
-  } else {
-    await fillRussianBotSeats(tx, room.id);
   }
+  await fillRussianBotSeats(tx, room.id);
   return russianRoom(tx, room.id);
 }
 
-export async function updateRussianRoom(tx, roomId, { name, seats, mode, arrangeSeconds, stakes }) {
+export async function updateRussianRoom(tx, roomId, { name, seats, arrangeSeconds, stakes }) {
   const room = await one(tx, `SELECT id, seats, mode, arrange_seconds, top_rate, middle_rate, bottom_rate,
     top_trips_times, quads_times, straight_flush_times FROM russian_rooms
     WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
@@ -136,11 +127,13 @@ export async function updateRussianRoom(tx, roomId, { name, seats, mode, arrange
   }
   const shape = {
     seats: seats ?? Number(room.seats),
-    mode: mode ?? room.mode,
+    mode: 'all_pairs',
     arrangeSeconds: arrangeSeconds ?? Number(room.arrange_seconds),
   };
   assertRoomShape(shape);
-  const seated = await one(tx, 'SELECT COUNT(*) AS n FROM russian_room_members WHERE room_id = ?', [roomId]);
+  const seated = await one(tx, `SELECT COUNT(*) AS n FROM russian_room_members
+    WHERE room_id = ? AND user_id NOT IN
+      (SELECT CAST(value AS INTEGER) FROM settings WHERE key LIKE 'russian_bot_player_id_%')`, [roomId]);
   if (Number(seated.n) > shape.seats) throw badRequest('ထိုင်ထားသူ အရေအတွက်ထက် နည်းသော ထိုင်ခုံ သတ်မှတ်လို့ မရပါ');
   const stake = {
     top_rate: stakes?.top_rate ?? Number(room.top_rate),
@@ -167,6 +160,7 @@ export async function joinRussianRoom(tx, roomId, userId) {
   const room = await one(tx, `SELECT id, seats FROM russian_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
   if (await one(tx, 'SELECT user_id FROM russian_room_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) {
+    await fillRussianBotSeats(tx, roomId);
     return russianRoom(tx, roomId);
   }
   // A game under way is played out by the seats that were dealt in; a new seat plays from the next
@@ -185,16 +179,13 @@ export async function leaveRussianRoom(tx, roomId, userId) {
     JOIN russian_room_members m ON m.room_id = r.id
     WHERE r.id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, userId]);
   if (!room) throw notFound('Room not found');
-  // A private room keeps its in-flight hand if someone leaves. A public house room cancels an
-  // arranging hand only when its last real player leaves; the held points are returned in that
-  // case, and the room stays open for the next player (services/russian-game.js).
+  // Once no real player remains, cancel an arranging hand and return its holds; the room can then
+  // be joined again with bot seats recalculated for the new players.
   await tx.execute({ sql: 'DELETE FROM russian_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
-  if (room.kind === 'public') {
-    const bots = await russianBotIds(tx);
-    const people = await one(tx, `SELECT COUNT(*) AS n FROM russian_room_members
-      WHERE room_id = ? AND user_id NOT IN (${bots.map(() => '?').join(',')})`, [roomId, ...bots]);
-    if (Number(people.n) === 0) await resetRussianGameForEmptyPublicRoom(tx, roomId);
-  }
+  const bots = await russianBotIds(tx);
+  const people = await one(tx, `SELECT COUNT(*) AS n FROM russian_room_members
+    WHERE room_id = ? AND user_id NOT IN (${bots.map(() => '?').join(',')})`, [roomId, ...bots]);
+  if (Number(people.n) === 0) await resetRussianGameForEmptyRoom(tx, roomId);
   await fillRussianBotSeats(tx, roomId);
   return { ok: true };
 }

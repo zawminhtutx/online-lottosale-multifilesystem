@@ -6,7 +6,7 @@ import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // The ရာရှင် felt — the same table as ရှမ်းကိုးမီး's and ဘစ်ဂျူး's, in the same green and gold, so
 // the three games look like three tables of one house: an oval of felt inside a brass rail, the
-// other players sitting round it, and the house's dealer at the head of it.
+// other players sitting round it, with all seats compared against one another.
 //
 // What is different is the middle of the table. The other two games put a hand or two of cards
 // there; this one lays out the three hands the player is building — အပေါ် ၃ ချပ်, အလယ် ၅ ချပ်,
@@ -132,7 +132,6 @@ class RussianTable extends StatelessWidget {
   Widget _arrangePanel(double width, double height) {
     final panelHeight = height * .94;
     final railCard = (panelHeight * .15).clamp(26.0, 40.0);
-    final dealer = game?['dealer_user_id'];
     return ColoredBox(
       color: const Color(0xc9000808),
       child: Center(child: Container(
@@ -157,7 +156,7 @@ class RussianTable extends StatelessWidget {
             ]),
             const Spacer(),
             Flexible(child: Text(
-              dealer == null ? 'ရာရှင် • အချင်းချင်း' : 'ဒိုင် • ${shanPlayerName(members, dealer, userId: userId)}',
+              'ရာရှင် • ပတ်လည်ရှင်း',
               maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white70, fontSize: 9))),
             if (_rates != null) ...[
@@ -342,7 +341,6 @@ class RussianTable extends StatelessWidget {
   Widget _seat(Map seat, {required bool backs, required double height}) {
     final name = shanPlayerName(members, seat['user_id'], isBot: seat['bot'] == true, userId: userId);
     final ready = seat['submitted'] == true;
-    final dealer = game?['dealer_user_id'] == seat['user_id'];
     final fouled = seat['fouled'] == true;
     return SizedBox(width: 96, child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (backs) _backs(height: height),
@@ -372,9 +370,7 @@ class RussianTable extends StatelessWidget {
       ]),
       Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold)),
-      if (dealer) const Text('ဒိုင်',
-        style: TextStyle(color: Color(0xffffdc91), fontSize: 8.5, fontWeight: FontWeight.bold))
-      else if (seat['auto_arranged'] == true) const Text('အော်တို စီ',
+      if (seat['auto_arranged'] == true) const Text('အော်တို စီ',
         style: TextStyle(color: Colors.white38, fontSize: 8.5)),
     ]));
   }
@@ -405,9 +401,6 @@ class RussianTable extends StatelessWidget {
         const Icon(Icons.visibility, size: 13, color: Color(0xffffdc91)),
         const SizedBox(width: 4),
         const Text('ဖဲဖွင့်ပြီ', style: TextStyle(color: Color(0xffffdc91), fontSize: 12, fontWeight: FontWeight.bold)),
-        if (game?['lock_reason'] == 'dealer') Text(
-          ' · ${shanPlayerName(members, game?['locked_by'], userId: userId)} ဒိုင်ဖမ်းသည်',
-          style: const TextStyle(color: Colors.white70, fontSize: 10)),
         if (game?['lock_reason'] == 'timeout') const Text(' · ချိန်ပြည့်သည်',
           style: TextStyle(color: Colors.white70, fontSize: 10)),
         // What the table was played for stays on the felt while the money is being read.
@@ -449,8 +442,6 @@ class RussianTable extends StatelessWidget {
             style: TextStyle(
               color: mine ? const Color(0xffffdc91) : Colors.white,
               fontSize: 10.5, fontWeight: FontWeight.bold)),
-          if (game?['dealer_user_id'] == seat['user_id']) const Text(' ဒိုင်',
-            style: TextStyle(color: Color(0xffffdc91), fontSize: 8.5, fontWeight: FontWeight.bold)),
           if (seat['auto_arranged'] == true) const Text(' · အော်တို',
             style: TextStyle(color: Colors.white38, fontSize: 8.5)),
           if (fouled) ...[

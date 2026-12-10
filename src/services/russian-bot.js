@@ -38,23 +38,26 @@ export async function russianBotIds(tx) {
 
 export const isRussianBot = async (tx, userId) => (await russianBotIds(tx)).includes(Number(userId));
 
-// Keeps a public table filled. Bots take the seats nobody is sitting in and give them up as players
-// arrive; a game being played is left alone, because its seats were dealt in.
+// A bot helps only when exactly one real player is seated. Once another real player arrives, bots
+// sit out; a hand already dealt continues with its original seats until it settles.
 export async function fillRussianBotSeats(tx, roomId) {
   const room = await one(tx, `SELECT id, seats FROM russian_rooms
-    WHERE id = ? AND status = 'open' AND kind = 'public'`, [roomId]);
+    WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) return 0;
-  if (await one(tx, `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId])) return 0;
+  const gameInProgress = await one(tx,
+    `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId]);
   const bots = await russianBotIds(tx);
   const seated = (await all(tx, 'SELECT user_id FROM russian_room_members WHERE room_id = ? ORDER BY joined_at, user_id', [roomId]))
     .map((row) => Number(row.user_id));
   const people = seated.filter((userId) => !bots.includes(userId));
   const sitting = seated.filter((userId) => bots.includes(userId));
-  const wanted = Math.max(0, Math.min(Number(room.seats), MAX_BOTS + 1) - people.length);
+  const wanted = people.length === 1 ? Math.min(Number(room.seats) - 1, MAX_BOTS) : 0;
   // One seat too many: the bots that have to go are the last to have sat down.
   for (const bot of sitting.slice(wanted)) {
     await tx.execute({ sql: 'DELETE FROM russian_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, bot] });
   }
+  // A bot's already dealt hand remains in the in-flight game state. Do not add a bot seat mid-hand.
+  if (gameInProgress) return Math.min(sitting.length, wanted);
   let count = Math.min(sitting.length, wanted);
   for (const bot of bots) {
     if (count >= wanted) break;

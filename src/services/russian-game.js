@@ -4,7 +4,7 @@ import {
   ascending, cardKey, dealHands, handHolds, isPermutationOf, MIN_PLAYERS, TIERS,
 } from './russian-cards.js';
 import { evaluateTier, readArrangement } from './russian-hands.js';
-import { arrangeRussianHand, fundRussianBot, returnRussianBot, russianBotIds } from './russian-bot.js';
+import { arrangeRussianHand, fillRussianBotSeats, fundRussianBot, returnRussianBot, russianBotIds } from './russian-bot.js';
 import { russianRates, russianRules, russianSettings, russianTimes } from './russian-settings.js';
 import { russianHouseFee, russianMaximumLoss, scoreRussianGame } from './russian-scoring.js';
 import { applyGamePoints, gamePointBalance } from './game-points.js';
@@ -101,19 +101,8 @@ export function publicRussianGame(game, state, seats, userId, { now = Date.now()
     // What was held out of this reader's own wallet when the cards came out, so the table can say
     // what it is risking rather than leaving the figure to be guessed at.
     my_reserved: Number(seatRow(userId)?.reserved ?? 0),
-    can_lock: canLock(game, state, userId, now),
+    can_lock: false,
   };
-}
-
-// Whether this reader may call the table. ဒိုင်ဖမ်းခြင်း belongs to the ဒိုင် of a vs_dealer room, and
-// not before the room's floor has passed: without that floor a quick dealer locks the table on
-// players who have not finished reading their own hand, which is the one way this game can be made
-// unfair by design (docs/russian-plan.md §6).
-function canLock(game, state, userId, now) {
-  if (game.status !== 'arranging') return false;
-  if (game.mode !== 'vs_dealer') return false;
-  if (Number(game.dealer_user_id) !== Number(userId)) return false;
-  return now >= Number(state.lockAfterMs ?? 0);
 }
 
 // ---------------------------------------------------------------- dealing
@@ -123,13 +112,13 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
     top_rate, middle_rate, bottom_rate, top_trips_times, quads_times, straight_flush_times
     FROM russian_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
+  // Reconcile bot seats before dealing: only a single real player gets bot opponents.
+  await fillRussianBotSeats(tx, roomId);
   const seated = await all(tx, `SELECT m.user_id FROM russian_room_members m JOIN users u ON u.id = m.user_id
     WHERE m.room_id = ? AND u.status = 'active' ORDER BY m.joined_at, m.user_id`, [roomId]);
   const players = seated.map((row) => Number(row.user_id));
   if (!players.includes(userId)) throw forbidden('ဤစားပွဲတွင် ထိုင်ထားသူသာ ပွဲစနိုင်သည်');
-  // A player's own table is dealt by whoever opened it; at the house's table anybody seated may,
-  // since the bots hold the other seats and there is nobody to wait for.
-  if (!automatic && room.kind === 'private' && Number(room.owner_id) !== userId) throw forbidden('ကစားခန်း ဖွင့်ထားသူသာ ပွဲစနိုင်သည်');
+  // Any seated human can start an open table, including a private table whose owner has left.
   if (players.length < MIN_PLAYERS) throw badRequest(`ကစားသမား အနည်းဆုံး ${MIN_PLAYERS} ဦး လိုပါသည်`);
   if (await one(tx, `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId])) {
     throw badRequest('ပွဲ ကစားနေပါသည်');
@@ -144,12 +133,9 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
   const rates = russianRates(room);
   const times = russianTimes(room);
   const holdFor = (player) => russianMaximumLoss({
-    players: players.length, mode: room.mode, rates, times,
-    isDealer: room.mode === 'vs_dealer' && Number(player) === Number(userId),
+    players: players.length, mode: 'all_pairs', rates, times,
   });
-  // Every seat has to be able to pay the worst this table can ask of it. At a ဒိုင် table that
-  // is not the same figure for everybody: the ဒိုင် faces the whole table and the players face
-  // only the ဒိုင်, so the ဒိုင်'s hold is the table's and a player's is one share of it.
+  // Every seat reserves enough for its worst-case losses against every other player.
   for (const player of players) {
     if (bots.includes(player)) continue;
     const hold = holdFor(player);
@@ -165,7 +151,6 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
     hands: Object.fromEntries(players.map((player, seat) => [player, hands[seat]])),
     drafts: Object.fromEntries(players.map((player) => [player, EMPTY_DRAFT()])),
     arrangeMs,
-    lockAfterMs: now + settings.lock_after_seconds * 1000,
     showdownMs: settings.showdown_seconds * 1000,
   };
   const game = await one(tx, `INSERT INTO russian_games(room_id, mode, dealer_user_id, rules_json, private_state,
@@ -175,7 +160,7 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
     RETURNING id, room_id, status, mode, dealer_user_id, rules_json, arrange_deadline_ms,
       showdown_until_ms, locked_by, lock_reason, top_rate, middle_rate, bottom_rate,
       top_trips_times, quads_times, straight_flush_times, fee_percent`,
-    [roomId, room.mode, room.mode === 'vs_dealer' ? userId : null,
+    [roomId, 'all_pairs', null,
       JSON.stringify(russianRules(settings)), JSON.stringify(state), now + arrangeMs,
       rates.top, rates.middle, rates.bottom,
       times.top_trips, times.quads, times.straight_flush, settings.fee_percent]);
@@ -200,7 +185,7 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
 // arranged, cancel it and return every hold; if it has already reached showdown, its settlement
 // has already been paid, so simply end the reveal window. The caller refills the vacant seats with
 // bots in the same transaction, leaving the room ready for the next player to start a fresh game.
-export async function resetRussianGameForEmptyPublicRoom(tx, roomId) {
+export async function resetRussianGameForEmptyRoom(tx, roomId) {
   const game = await one(tx, `SELECT id, status, private_state FROM russian_games
     WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId]);
   if (!game) return { reset: false };
@@ -327,13 +312,10 @@ export async function suggestRussianArrangement(tx, { gameId, userId }) {
 // is half done is a table some clients can still arrange at: the status moves inside the same
 // transaction that reads the arrangements, so there is no window to slip a card through.
 //
-// `reason` says who called it: 'all_submitted' (the table finished by itself), 'dealer' (ဒိုင်ဖမ်း),
-// or 'timeout' (the window ran out). A seat that never finished is arranged for by the house rather
+// `reason` is 'all_submitted' or 'timeout'. A seat that never finished is arranged for by the house rather
 // than fouled — fouling it would punish a lost signal instead of a bad decision.
 export async function lockRussianGame(tx, { gameId, userId = null, reason, now = Date.now() }) {
   const { game, state } = await loadArranging(tx, gameId);
-  if (reason === 'dealer' && !canLock(game, state, userId, now)) throw forbidden('ဒိုင်ဖမ်းခွင့် မရှိပါ');
-
   for (const player of state.order) {
     if (!state.drafts?.[player]?.submitted) await arrangeForSeat(tx, gameId, player, { now, auto: true });
   }

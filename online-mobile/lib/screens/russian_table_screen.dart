@@ -457,8 +457,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     final game = _game;
     final me = context.watch<Session>().user?['id'];
     final atTable = ((room['people_count'] as num?)?.toInt() ?? 0) + ((room['bot_count'] as num?)?.toInt() ?? 0);
-    final iAmOwner = room['owner_id'] == me;
-    final canStart = game == null && atTable >= 2 && (iAmOwner || room['kind'] == 'public');
+    final canStart = game == null && atTable >= 2 && room['joined'] == true;
 
     return PopScope(
       canPop: false,
@@ -538,18 +537,17 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                     onCloseAndStart: busy ? null : _closeResult),
             )),
           ])),
-          _bar(room, game, canStart: canStart, me: me),
+          _bar(room, game, canStart: canStart),
         ]),
       ),
     );
   }
 
   // What there is to do, under the cards rather than over them.
-  Widget _bar(Map room, Map? game, {required bool canStart, Object? me}) {
+  Widget _bar(Map room, Map? game, {required bool canStart}) {
     final draft = _draft;
     final submitted = game?['my_submitted'] == true;
     final arranging = game?['status'] == 'arranging';
-    final canLock = game?['can_lock'] == true;
     final selectedRail = draft?.rail.where((card) => _lifted.contains(russianCardKey(card))).length ?? 0;
     final selectedPlaced = draft?.placed.any((card) => _lifted.contains(russianCardKey(card))) ?? false;
     return Container(
@@ -561,9 +559,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           game == null
               ? (canStart
                   ? 'ပွဲစနိုင်ပါပြီ'
-                  : room['kind'] == 'public'
-                      ? 'ကစားသမား စောင့်ဆိုင်းနေသည်'
-                      : 'ကစားခန်း ဖွင့်ထားသူ ပွဲစသည်အထိ စောင့်ပါ')
+                  : 'ကစားသမား စောင့်ဆိုင်းနေသည်')
               : !arranging
                   ? _myResult()
                   : submitted
@@ -614,17 +610,6 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
             child: const Text('ပြန်စီ'),
           ),
           const SizedBox(width: 5),
-          // ဒိုင်ဖမ်း, at a ဒိုင် table and only once the room's floor has passed. The server says
-          // whether this reader may (can_lock) — the button never decides it for itself.
-          if (canLock) ...[
-            FilledButton(
-              onPressed: busy ? null : () => _act(
-                () => Api.instance.post('/russian/games/${game!['id']}/lock', {}), done: 'ဒိုင်ဖမ်းပြီးပါပြီ'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xff8d5a1b)),
-              child: const Text('ဒိုင်ဖမ်းမည်'),
-            ),
-            const SizedBox(width: 5),
-          ],
           FilledButton(
             onPressed: busy || draft == null || !draft.complete ? null : _submit,
             child: Text(submitted ? 'ပြန်တင်မည်' : 'တင်မည် (${draft?.placedCount ?? 0}/$russianHandSize)'),
@@ -663,11 +648,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         suitTiebreak: _game == null ? null : (_game?['rules'] as Map?)?['suit_tiebreak'] == true,
         wheel: (_game?['rules'] as Map?)?['wheel'] as String?,
       )),
-      ListTile(dense: true,
-        title: Text(room['mode'] == 'vs_dealer' ? 'ဒိုင်နှင့် နှိုင်းယှဉ်' : 'အချင်းချင်း နှိုင်းယှဉ်'),
-        subtitle: Text(room['mode'] == 'vs_dealer'
-            ? 'ကစားသမားတိုင်း ဒိုင်နှင့်သာ နှိုင်းယှဉ်မည်။ ဒိုင်က အချိန်မပြည့်ခင် ဒိုင်ဖမ်းနိုင်သည်'
-            : 'ကစားသမား အားလုံး အချင်းချင်း နှိုင်းယှဉ်မည်')),
+      const ListTile(dense: true,
+        title: Text('ပတ်လည်ရှင်း'),
+        subtitle: Text('ကစားသမား အားလုံး အချင်းချင်း နှိုင်းယှဉ်မည်')),
       ListTile(dense: true, title: Text('ဖဲစီချိန် ${room['arrange_seconds']} စက္ကန့်'),
         subtitle: const Text('ချိန်ပြည့်ပါက မတင်ရသေးသူကို ကွန်ပျူတာက စီပေးမည် — ဖဲပျက် မဖြစ်ပါ')),
       const Divider(height: 1),
@@ -703,10 +686,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         subtitle: const Text('နိုင်သူ၏ ဖဲ ဤပုံစံ ဖြစ်ပါက အဆ တိုးပြီး ရမည် — ရှုံးသူ၏ ဖဲ ကောင်းနေလည်း မတိုးပါ')),
       ListTile(dense: true,
         title: Text('စားပွဲဝင်ရန် ${shanPointLabel((room['hold'] as num?) ?? 0)} point'),
-        subtitle: Text(room['mode'] == 'vs_dealer'
-            ? 'ဒိုင်ဖြစ်ပါက ${shanPointLabel((room['dealer_hold'] as num?) ?? 0)} point — '
-                'ဒိုင်သည် စားပွဲတစ်ခုလုံးနှင့် ရှင်းရသဖြင့် ပိုလိုသည်'
-            : 'အဆိုးဆုံး ရှုံးနိုင်ခြေကို ဖဲဝေချိန် အရင် ထိန်းထားမည် — ကျန်ကို ပွဲပြီးချိန် ပြန်ပေးမည်')),
+        subtitle: const Text('အဆိုးဆုံး ရှုံးနိုင်ခြေကို ဖဲဝေချိန် အရင် ထိန်းထားမည် — ကျန်ကို ပွဲပြီးချိန် ပြန်ပေးမည်')),
       if ((_game?['my_reserved'] as num?) != null && (_game!['my_reserved'] as num) > 0)
         ListTile(dense: true,
           leading: const Icon(Icons.lock_outline),

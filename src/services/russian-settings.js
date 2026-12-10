@@ -6,16 +6,11 @@ import { badRequest } from '../errors.js';
 // limits it has to stay inside.
 //
 //   enabled          the game is offered to players at all;
-//   mode             how a game is compared by default — 'all_pairs' (everybody with everybody) or
-//                    'vs_dealer' (everybody with the dealer only, as ရှမ်းကိုးမီး settles);
 //   seats            the default size of a table;
 //   arrange_seconds  how long a player has to arrange thirteen cards. Both other games give a
 //                    player twenty or thirty seconds to answer; this one asks them to think, so it
 //                    is minutes rather than seconds;
 //   showdown_seconds how long every hand stays face up before the table is free again;
-//   lock_after_seconds  the earliest a ဒိုင် may call the table in a vs_dealer room. Without a floor
-//                    a quick dealer locks the table on players who have not finished reading their
-//                    own hand, which is the one way this game can be made unfair by design;
 //   wheel            whether A-2-3-4-5 is the lowest straight ('low') or sits between K-high and
 //                    A-high ('second_highest'). Both are played; it is a house rule;
 //
@@ -45,11 +40,9 @@ import { badRequest } from '../errors.js';
 //   times_max        the most a player may set any အဆ to.
 export const RUSSIAN_DEFAULTS = Object.freeze({
   enabled: false,
-  mode: 'all_pairs',
   seats: 4,
   arrange_seconds: 120,
   showdown_seconds: 20,
-  lock_after_seconds: 30,
   wheel: 'second_highest',
   top_rate: 100,
   middle_rate: 100,
@@ -68,7 +61,6 @@ const bounds = {
   seats: [2, 4],
   arrange_seconds: [30, 300],
   showdown_seconds: [5, 120],
-  lock_after_seconds: [5, 300],
   top_rate: [0, 10000000],
   middle_rate: [0, 10000000],
   bottom_rate: [0, 10000000],
@@ -80,7 +72,6 @@ const bounds = {
   times_max: [1, 100],
 };
 const choices = {
-  mode: ['all_pairs', 'vs_dealer'],
   wheel: ['low', 'second_highest'],
 };
 
@@ -97,9 +88,6 @@ export async function russianSettings(tx) {
     else if (choices[key]) { if (choices[key].includes(value)) settings[key] = value; }
     else if (Number.isSafeInteger(value) && value >= bounds[key][0] && value <= bounds[key][1]) settings[key] = value;
   }
-  // The window a dealer has to wait out can never be longer than the window itself, or the button
-  // would only ever light up after the table had already locked itself.
-  settings.lock_after_seconds = Math.min(settings.lock_after_seconds, settings.arrange_seconds);
   // A ceiling below the house's own figure would refuse a players' table the house plays itself, so
   // each pair is kept in step — as ဘစ်ဂျူး's own settings keep theirs (services/big2-settings.js).
   settings.rate_max = Math.max(settings.rate_max, settings.top_rate, settings.middle_rate, settings.bottom_rate);
@@ -181,11 +169,9 @@ export async function saveRussianSettings(tx, patch) {
 export async function russianRoomTerms(tx) {
   const settings = await russianSettings(tx);
   return {
-    mode: settings.mode,
     seats: settings.seats,
     arrange_seconds: settings.arrange_seconds,
     showdown_seconds: settings.showdown_seconds,
-    lock_after_seconds: settings.lock_after_seconds,
     wheel: settings.wheel,
     arrange_seconds_min: bounds.arrange_seconds[0],
     arrange_seconds_max: bounds.arrange_seconds[1],

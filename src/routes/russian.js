@@ -10,7 +10,7 @@ import {
   russianRoom, updateRussianRoom,
 } from '../services/russian-rooms.js';
 import {
-  advanceRussianGame, arrangeRussianSeat, closeRussianResult, lockRussianGame, publicRussianGame, russianGameResult, russianGameRow,
+  advanceRussianGame, arrangeRussianSeat, closeRussianResult, publicRussianGame, russianGameResult, russianGameRow,
   russianGameSeats, startRussianGame, suggestRussianArrangement,
 } from '../services/russian-game.js';
 
@@ -42,11 +42,9 @@ router.get('/russian/settings', requireRole('admin'), async (_req, res) => res.j
 router.put('/russian/settings', requireRole('admin'), async (req, res) => {
   const patch = z.object({
     enabled: z.boolean().optional(),
-    mode: z.enum(['all_pairs', 'vs_dealer']).optional(),
     seats: z.number().int().optional(),
     arrange_seconds: z.number().int().optional(),
     showdown_seconds: z.number().int().optional(),
-    lock_after_seconds: z.number().int().optional(),
     wheel: z.enum(['low', 'second_highest']).optional(),
     // What the house's own tables are played for, and the ceilings a players' table must stay
     // inside (services/russian-settings.js).
@@ -85,7 +83,6 @@ const stakesOf = (body) => {
 const roomBody = {
   name: z.string().trim().max(60).optional(),
   seats: z.number().int().min(2).max(4).optional(),
-  mode: z.enum(['all_pairs', 'vs_dealer']).optional(),
   arrange_seconds: z.number().int().min(30).max(300).optional(),
   ...stakeBody,
 };
@@ -94,7 +91,7 @@ router.post('/russian/rooms-admin', requireRole('admin'), async (req, res) => {
   const body = z.object(roomBody).strict().parse(req.body);
   res.status(201).json(await withTransaction((tx) => createRussianRoom(tx, {
     userId: req.user.id, kind: 'public', name: body.name,
-    seats: body.seats, mode: body.mode, arrangeSeconds: body.arrange_seconds, stakes: stakesOf(body),
+    seats: body.seats, arrangeSeconds: body.arrange_seconds, stakes: stakesOf(body),
   })));
 });
 
@@ -102,7 +99,7 @@ router.patch('/russian/rooms-admin/:roomId', requireRole('admin'), async (req, r
   const roomId = idSchema.parse(req.params.roomId);
   const body = z.object(roomBody).strict().parse(req.body);
   res.json(await withTransaction((tx) => updateRussianRoom(tx, roomId, {
-    name: body.name, seats: body.seats, mode: body.mode, arrangeSeconds: body.arrange_seconds,
+    name: body.name, seats: body.seats, arrangeSeconds: body.arrange_seconds,
     stakes: stakesOf(body),
   })));
 });
@@ -134,12 +131,11 @@ players.post('/rooms', async (req, res) => {
   const body = z.object({
     name: z.string().trim().min(1).max(60).optional(),
     seats: z.number().int().min(2).max(4).optional(),
-    mode: z.enum(['all_pairs', 'vs_dealer']).optional(),
     arrange_seconds: z.number().int().min(30).max(300).optional(),
     ...stakeBody,
   }).strict().parse(req.body);
   res.status(201).json(await withTransaction((tx) => createRussianRoom(tx, {
-    userId: req.user.id, name: body.name, seats: body.seats, mode: body.mode,
+    userId: req.user.id, name: body.name, seats: body.seats,
     arrangeSeconds: body.arrange_seconds, stakes: stakesOf(body),
   })));
 });
@@ -209,13 +205,6 @@ players.post('/games/:gameId/arrange', async (req, res) => {
 players.get('/games/:gameId/suggest', async (req, res) => {
   const gameId = idSchema.parse(req.params.gameId);
   res.json(await withTransaction((tx) => suggestRussianArrangement(tx, { gameId, userId: req.user.id })));
-});
-
-// ဒိုင်ဖမ်း: the ဒိုင် of a vs_dealer room calls the table. Every seat that has not finished is
-// arranged for by the house, and nothing can be rearranged afterwards.
-players.post('/games/:gameId/lock', async (req, res) => {
-  const gameId = idSchema.parse(req.params.gameId);
-  res.json(await withTransaction((tx) => lockRussianGame(tx, { gameId, userId: req.user.id, reason: 'dealer' })));
 });
 
 players.get('/games/:gameId/result', async (req, res) => {

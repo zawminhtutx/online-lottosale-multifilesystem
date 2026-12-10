@@ -75,7 +75,6 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   Future<void> _create() async {
     final name = TextEditingController();
     var seats = (terms['seats'] as num?)?.toInt() ?? 4;
-    var mode = '${terms['mode'] ?? 'all_pairs'}';
     var arrangeSeconds = (terms['arrange_seconds'] as num?)?.toInt() ?? 120;
     final rate = {
       for (final tier in ['top', 'middle', 'bottom'])
@@ -95,7 +94,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       final five = [1, figure(times['quads']!), figure(times['straight_flush']!)].reduce((a, b) => a > b ? a : b);
       final perOpponent = figure(rate['top']!) * (figure(times['top_trips']!) < 1 ? 1 : figure(times['top_trips']!))
           + figure(rate['middle']!) * five + figure(rate['bottom']!) * five;
-      return perOpponent * (mode == 'vs_dealer' ? seats - 1 : seats - 1);
+      return perOpponent * (seats - 1);
     }
     final made = await showDialog<bool>(
       context: context,
@@ -109,15 +108,6 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
             decoration: const InputDecoration(labelText: 'ထိုင်ခုံ'),
             items: [for (var n = 2; n <= 4; n += 1) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
             onChanged: (value) { if (value != null) setLocal(() => seats = value); },
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: mode,
-            decoration: const InputDecoration(labelText: 'နှိုင်းယှဉ်ပုံ'),
-            items: const [
-              DropdownMenuItem(value: 'all_pairs', child: Text('အချင်းချင်း')),
-              DropdownMenuItem(value: 'vs_dealer', child: Text('ဒိုင်နှင့်သာ')),
-            ],
-            onChanged: (value) { if (value != null) setLocal(() => mode = value); },
           ),
           DropdownButtonFormField<int>(
             initialValue: arrangeSeconds,
@@ -170,8 +160,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: const Color(0x22F59E0B), borderRadius: BorderRadius.circular(8)),
-            child: Text('ဤစားပွဲဝင်ရန် ပွိုင့် ${hold()} လိုမည်'
-                '${mode == 'vs_dealer' ? ' (ဒိုင်ဖြစ်ပါက ${hold() * (seats - 1)})' : ''} — '
+            child: Text('ဤစားပွဲဝင်ရန် ပွိုင့် ${hold()} လိုမည် — '
                 'အဆိုးဆုံး ရှုံးနိုင်ခြေကို အရင် ထိန်းထားမည်။',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           )),
@@ -186,7 +175,6 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     await _act(() => Api.instance.post('/russian/rooms', {
       if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
       'seats': seats,
-      'mode': mode,
       'arrange_seconds': arrangeSeconds,
       for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': figure(rate[tier]!),
       for (final kind in ['top_trips', 'quads', 'straight_flush'])
@@ -244,7 +232,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
                       title: Text('${room['name'] ?? 'စားပွဲ #${room['id']}'}'
                           '${room['kind'] == 'public' ? ' · အများသုံး' : ''}'),
                       subtitle: Text([
-                        room['mode'] == 'vs_dealer' ? 'ဒိုင်နှင့်သာ' : 'အချင်းချင်း',
+                        'ပတ်လည်ရှင်း',
                         // What a tier is worth, front to back, and what a seat must show to be
                         // dealt in — the worst the table can ask of it.
                         'နှုန်း ${asInt(room['top_rate'])}/${asInt(room['middle_rate'])}/${asInt(room['bottom_rate'])}',
