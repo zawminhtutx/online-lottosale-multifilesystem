@@ -344,7 +344,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   }
 
   void _takeBack(RussianCard card) {
-    _lift(card);
+    final draft = _draft;
+    if (draft == null) return;
+    setState(() {
+      draft.lift(card);
+      _lifted.add(russianCardKey(card));
+      _suggested = null;
+    });
+    _sendDraft();
   }
 
   void _dropCard(RussianCard card, String tier) {
@@ -643,9 +650,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                     child: RussianTable(
                       game: game,
                       members: _members,
-                      myPoints: (table?['my_points'] as num?)?.toInt(),
                       arrangeOpen: _arrangeOpen,
                       onOpenArrange: _openArrange,
+                      onDone: _submit,
+                      canSubmit: !busy && (_draft?.complete ?? false),
+                      onCloseArrange: () => setState(() => _arrangeOpen = false),
                       userId: me,
                       arrangement: _draft ?? RussianArrangement(hand: const []),
                       lifted: _lifted,
@@ -661,13 +670,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       showFoulWarning: _warnFoul,
                     ),
                   ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: SafeArea(
-                      child: Row(
-                        children: [
+                  if (!_arrangeOpen)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        child: Row(
+                          children: [
                           Padding(
                             padding: const EdgeInsets.only(left: 6),
                             child: OutlinedButton.icon(
@@ -732,10 +742,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                               ),
                             ),
                           ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                   // The dealer working the deck as the player comes to the table.
                   if (_shuffling)
                     CardShuffleAnimation(
@@ -784,6 +794,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
 
   // What there is to do, under the cards rather than over them.
   Widget _bar(Map room, Map? game, {required bool canStart}) {
+    if (_arrangeOpen && game?['status'] == 'arranging') {
+      return const SizedBox.shrink();
+    }
     final draft = _draft;
     final submitted = game?['my_submitted'] == true;
     final arranging = game?['status'] == 'arranging';
@@ -906,15 +919,6 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   child: const Text('ပြန်စီ'),
-                ),
-                const SizedBox(width: 5),
-                FilledButton(
-                  onPressed: busy || draft == null || !draft.complete
-                      ? null
-                      : _submit,
-                  child: Text(
-                    submitted ? 'ပြီးပြီ' : 'ပြီးပြီ (${draft?.placedCount ?? 0}/$russianHandSize)',
-                  ),
                 ),
               ],
             ],

@@ -34,9 +34,11 @@ class RussianTable extends StatelessWidget {
     this.onShowSeat,
     this.check,
     this.seconds,
-    this.myPoints,
     this.arrangeOpen = false,
     this.onOpenArrange,
+    this.onDone,
+    this.onCloseArrange,
+    this.canSubmit = false,
     this.showFoulWarning = true,
   });
 
@@ -58,9 +60,11 @@ class RussianTable extends StatelessWidget {
   /// The server's reading of this seat's own draft: the labels and the foul verdict.
   final Map? check;
   final int? seconds;
-  final int? myPoints;
   final bool arrangeOpen;
   final VoidCallback? onOpenArrange;
+  final VoidCallback? onDone;
+  final VoidCallback? onCloseArrange;
+  final bool canSubmit;
   final bool showFoulWarning;
 
   bool get _revealed => game != null && game!['status'] != 'arranging';
@@ -89,7 +93,7 @@ class RussianTable extends StatelessWidget {
       gradient: RadialGradient(colors: [Color(0xff12345c), Color(0xff071522)]),
     ),
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(10, 38, 10, 6),
+      padding: EdgeInsets.fromLTRB(10, arrangeOpen ? 4 : 38, 10, arrangeOpen ? 0 : 6),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Thirteen cards to place and thirteen to hold is twice what the other two tables carry, so
@@ -229,28 +233,28 @@ class RussianTable extends StatelessWidget {
   );
 
   Widget _arrangePanel(double width, double height) {
-    final panelHeight = height * .94;
+    final panelHeight = height * .98;
     final railCard = (panelHeight * .22).clamp(58.0, 88.0);
     return ColoredBox(
       color: const Color(0xc9000808),
       child: Center(
         child: Container(
-          width: width * .88,
+          width: width * .94,
           height: panelHeight,
           padding: const EdgeInsets.fromLTRB(10, 7, 10, 5),
           decoration: BoxDecoration(
-            color: const Color(0xff172522),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: const Color(0xffbd765e), width: 1.5),
+            color: const Color(0xe50a101c),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: const Color(0xffd74f5d), width: 2),
             boxShadow: const [
-              BoxShadow(color: Colors.black87, blurRadius: 18, spreadRadius: 2),
+              BoxShadow(color: Color(0x997d2638), blurRadius: 20, spreadRadius: 2),
             ],
           ),
           child: Column(
             children: [
               Row(
                 children: [
-                  const Icon(Icons.style, color: Color(0xffffdc91), size: 17),
+                  const Icon(Icons.style, color: Color(0xffff8290), size: 17),
                   const SizedBox(width: 5),
                   const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -258,7 +262,7 @@ class RussianTable extends StatelessWidget {
                       Text(
                         'ဖဲစီရန်',
                         style: TextStyle(
-                          color: Color(0xffffdc91),
+                          color: Color(0xffffa0a9),
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                           height: 1.05,
@@ -275,9 +279,23 @@ class RussianTable extends StatelessWidget {
                     ],
                   ),
                   const Spacer(),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    onPressed: onCloseArrange,
+                    icon: const Icon(
+                      Icons.close,
+                      color: Color(0xffff7785),
+                      size: 20,
+                    ),
+                  ),
                   Flexible(
                     child: Text(
-                      'ရာရှင် • ပတ်လည်ရှင်း',
+                      'အပေါ် · အလယ် · အောက်',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -292,12 +310,8 @@ class RussianTable extends StatelessWidget {
                       '${_rates!['top']}/${_rates!['middle']}/${_rates!['bottom']}',
                     ),
                   ],
-                  if (myPoints != null) ...[
-                    const SizedBox(width: 5),
-                    _chip('သင် ${shanPointLabel(myPoints!)} point'),
-                  ],
                   if (seconds != null)
-                    _chip(_timeLabel(seconds!), warn: seconds! <= 10),
+                    _timer(_timeLabel(seconds!), warn: seconds! <= 10),
                 ],
               ),
               const SizedBox(height: 3),
@@ -313,25 +327,27 @@ class RussianTable extends StatelessWidget {
                   ),
                 ),
               if (check != null) _verdict(),
-              const Divider(height: 6, color: Color(0x55ffdc91)),
-              Row(
-                children: [
-                  const Text(
-                    'လက်ထဲဖဲ',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+              if (arrangement.rail.isNotEmpty) ...[
+                const Divider(height: 5, color: Color(0x66ef7783)),
+                SizedBox(height: railCard + 4, child: _rail(railCard)),
+              ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  onPressed: canSubmit ? onDone : null,
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: const Text('ပြီးပြီ'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xffbe394d),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 7,
                     ),
+                    visualDensity: VisualDensity.compact,
                   ),
-                  const Spacer(),
-                  Text(
-                    '${arrangement.rail.length} ချပ်',
-                    style: const TextStyle(color: Colors.white54, fontSize: 9),
-                  ),
-                ],
+                ),
               ),
-              SizedBox(height: railCard + 6, child: _rail(railCard)),
             ],
           ),
         ),
@@ -382,6 +398,19 @@ class RussianTable extends StatelessWidget {
     ),
   );
 
+  Widget _timer(String label, {bool warn = false}) => Container(
+    width: 43,
+    height: 43,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: const Color(0xff0a1920),
+      border: Border.all(color: warn ? const Color(0xffff6f66) : const Color(0xff55d987), width: 2),
+      boxShadow: [BoxShadow(color: warn ? const Color(0x66ff4f4f) : const Color(0x4455d987), blurRadius: 8)],
+    ),
+    child: Text(label, style: TextStyle(color: warn ? const Color(0xffff8179) : const Color(0xff71ee9c), fontWeight: FontWeight.w900, fontSize: 11)),
+  );
+
   // ---------------------------------------------------------------- three-tier arrangement
 
   // One of the three hands in the overlay. Tapping it drops whatever is lifted into it;
@@ -413,17 +442,19 @@ class RussianTable extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
             color: candidates.isNotEmpty
-                ? const Color(0x667a3d39)
+                ? const Color(0x667a2638)
                 : taking > 0
-                ? const Color(0x4412543f)
-                : const Color(0x2606372f),
+                ? const Color(0x444e202b)
+                : const Color(0x33101824),
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
               color: candidates.isNotEmpty
                   ? const Color(0xffff9b85)
                   : taking > 0
-                  ? const Color(0xffffdc91)
-                  : russianTierTone(full: full, foul: _foul && full),
+                        ? const Color(0xffffa0a9)
+                  : _foul && full
+                  ? const Color(0xffff615f)
+                  : const Color(0xffbf4a5a),
               width: candidates.isNotEmpty || taking > 0
                   ? 1.8
                   : (full ? 1.6 : 1),

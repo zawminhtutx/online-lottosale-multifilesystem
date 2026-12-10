@@ -62,7 +62,10 @@ class PlayingCardView extends StatelessWidget {
             top: height * .055,
             child: _corner(rank, suit, ink, height),
           ),
-          Center(
+          Align(
+            // Keep the pip below the corner index. Centering a large Unicode suit glyph vertically
+            // makes its upper edge collide with the rank on short cards in a fanned hand.
+            alignment: const Alignment(0.04, 0.38),
             child: joker
                 ? RotatedBox(
                     quarterTurns: 3,
@@ -80,7 +83,7 @@ class PlayingCardView extends StatelessWidget {
                     suit,
                     style: TextStyle(
                       color: ink,
-                      fontSize: height * .62,
+                      fontSize: height * .53,
                       height: 1,
                       fontWeight: FontWeight.w700,
                     ),
@@ -98,7 +101,7 @@ class PlayingCardView extends StatelessWidget {
         rank,
         style: TextStyle(
           color: ink,
-          fontSize: height * .32,
+          fontSize: height * .30,
           height: .9,
           fontWeight: FontWeight.w900,
         ),
@@ -108,7 +111,7 @@ class PlayingCardView extends StatelessWidget {
           suit,
           style: TextStyle(
             color: ink,
-            fontSize: height * .23,
+            fontSize: height * .20,
             height: .9,
             fontWeight: FontWeight.w800,
           ),
