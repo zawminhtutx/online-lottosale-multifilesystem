@@ -69,14 +69,13 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     }
   }
 
-  // Opening a table: how a game at it is compared, how long a player has to arrange, and WHAT IT IS
+  // Opening a table: how a game at it is compared and WHAT IT IS
   // PLAYED FOR. The last of those is the player's own to set, and everybody who sits down at their
   // table settles by it — the admin's figures belong to the house's own tables and have nothing to
   // say here beyond the ceilings (GET /russian/features).
   Future<void> _create() async {
     final name = TextEditingController();
     var seats = (terms['seats'] as num?)?.toInt() ?? 4;
-    var arrangeSeconds = (terms['arrange_seconds'] as num?)?.toInt() ?? 120;
     final rate = {
       for (final tier in ['top', 'middle', 'bottom'])
         tier: TextEditingController(text: '${asInt(terms['${tier}_rate'])}'),
@@ -110,16 +109,12 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
             items: [for (var n = 2; n <= 4; n += 1) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
             onChanged: (value) { if (value != null) setLocal(() => seats = value); },
           ),
-          DropdownButtonFormField<int>(
-            initialValue: arrangeSeconds,
-            decoration: const InputDecoration(labelText: 'ဖဲစီချိန်'),
-            items: const [
-              DropdownMenuItem(value: 60, child: Text('၆၀ စက္ကန့်')),
-              DropdownMenuItem(value: 90, child: Text('၉၀ စက္ကန့်')),
-              DropdownMenuItem(value: 120, child: Text('၂ မိနစ်')),
-              DropdownMenuItem(value: 180, child: Text('၃ မိနစ်')),
-            ],
-            onChanged: (value) { if (value != null) setLocal(() => arrangeSeconds = value); },
+          const ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.timer_outlined),
+            title: Text('ဖဲစီချိန်'),
+            trailing: Text('၁ မိနစ်'),
           ),
           const Padding(padding: EdgeInsets.only(top: 12, bottom: 2),
             child: Align(alignment: Alignment.centerLeft,
@@ -176,7 +171,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     await _act(() => Api.instance.post('/russian/rooms', {
       if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
       'seats': seats,
-      'arrange_seconds': arrangeSeconds,
+      'arrange_seconds': 60,
       for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': figure(rate[tier]!),
       for (final kind in ['top_trips', 'quads', 'straight_flush'])
         '${kind}_times': figure(times[kind]!) < 1 ? 1 : figure(times[kind]!),

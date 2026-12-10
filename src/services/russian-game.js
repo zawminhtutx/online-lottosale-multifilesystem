@@ -127,7 +127,9 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
   if (!players.some((player) => !bots.includes(player))) throw badRequest('အနည်းဆုံး ကစားသမား တစ်ဦး လိုပါသည်');
 
   const settings = await russianSettings(tx);
-  const arrangeMs = Number(room.arrange_seconds) * 1000;
+  // Russian hands have one shared, server-authoritative minute to arrange. The clock worker
+  // auto-arranges unfinished seats and locks the hand when this deadline expires.
+  const arrangeMs = 60_000;
   // What the table is played for, copied off the room so that changing the room cannot change a
   // game already being played, and the house's cut as it stands now.
   const rates = russianRates(room);

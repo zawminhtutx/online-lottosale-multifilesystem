@@ -35,6 +35,8 @@ class RussianTable extends StatelessWidget {
     this.check,
     this.seconds,
     this.myPoints,
+    this.arrangeOpen = false,
+    this.onOpenArrange,
     this.showFoulWarning = true,
   });
 
@@ -57,6 +59,8 @@ class RussianTable extends StatelessWidget {
   final Map? check;
   final int? seconds;
   final int? myPoints;
+  final bool arrangeOpen;
+  final VoidCallback? onOpenArrange;
   final bool showFoulWarning;
 
   bool get _revealed => game != null && game!['status'] != 'arranging';
@@ -133,7 +137,7 @@ class RussianTable extends StatelessWidget {
                         ? Center(child: _waiting())
                         : _revealed
                         ? _showdown(railCard)
-                        : _arrangeBackdrop(),
+                        : _dealPreview(railCard),
                   ),
                 ),
               ),
@@ -153,7 +157,7 @@ class RussianTable extends StatelessWidget {
 
               // Card arrangement gets its own dimmed panel, like the game this table is based on.
               // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
-              if (game != null && !_revealed)
+              if (game != null && !_revealed && arrangeOpen)
                 Positioned.fill(
                   child: _arrangePanel(
                     constraints.maxWidth,
@@ -166,6 +170,49 @@ class RussianTable extends StatelessWidget {
       ),
     ),
   );
+
+  // The deal lands in three visible rows. Tapping the rows opens the focused arranging view.
+  // Before the first edit, show the dealt order as a 3 + 5 + 5 preview; afterward show the
+  // player's saved arrangement so a refresh or leaving the editor never loses their view.
+  Widget _dealPreview(double card) {
+    final preview = <String, List<RussianCard>>{};
+    if (arrangement.placedCount > 0) {
+      for (final row in russianTiers) {
+        preview[row.tier] = [...arrangement.tiers[row.tier]!];
+      }
+    } else {
+      final hand = arrangement.hand;
+      preview['top'] = hand.take(3).toList();
+      preview['middle'] = hand.skip(3).take(5).toList();
+      preview['bottom'] = hand.skip(8).take(5).toList();
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onOpenArrange,
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.touch_app, color: Color(0xffffdc91), size: 16),
+          const SizedBox(width: 5),
+          const Text('ဖဲ ၃ ဆင့်ကို နှိပ်၍ စီပါ', style: TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold, fontSize: 12)),
+          if (seconds != null) ...[const SizedBox(width: 9), _chip(_timeLabel(seconds!), warn: seconds! <= 10)],
+        ]),
+        const SizedBox(height: 7),
+        for (final row in russianTiers)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              SizedBox(width: 48, child: Text(row.label, style: const TextStyle(color: Colors.white70, fontSize: 10))),
+              for (final cardData in preview[row.tier] ?? const <RussianCard>[])
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: _card(cardData, height: card)),
+            ]),
+          ),
+        const SizedBox(height: 5),
+        if (_rates != null) _chip('အပေါ် ${_rates!['top']} · အလယ် ${_rates!['middle']} · အောက် ${_rates!['bottom']}'),
+      ]),
+    );
+  }
+
+  String _timeLabel(int seconds) => '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 
   Widget _arrangeBackdrop() => Center(
     child: Column(
@@ -250,7 +297,7 @@ class RussianTable extends StatelessWidget {
                     _chip('သင် ${shanPointLabel(myPoints!)} point'),
                   ],
                   if (seconds != null)
-                    _chip('${seconds}s', warn: seconds! <= 10),
+                    _chip(_timeLabel(seconds!), warn: seconds! <= 10),
                 ],
               ),
               const SizedBox(height: 3),
@@ -355,8 +402,9 @@ class RussianTable extends StatelessWidget {
           )['hand_label'];
     return DragTarget<RussianCard>(
       onWillAcceptWithDetails: (details) =>
-          arrangement.roomIn(tier) > 0 &&
-          arrangement.tierOf(details.data) != tier,
+          arrangement.tierOf(details.data) != tier &&
+          (arrangement.roomIn(tier) > 0 ||
+              arrangement.tierOf(details.data) != null),
       onAcceptWithDetails: (details) => onDropCard?.call(details.data, tier),
       builder: (context, candidates, rejected) => GestureDetector(
         onTap: taking > 0 ? () => onPlaceTier(tier) : null,

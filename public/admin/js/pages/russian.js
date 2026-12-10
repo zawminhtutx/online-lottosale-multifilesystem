@@ -12,7 +12,6 @@ const stakeFields = [
 ];
 const settingFields = [
   ['seats', 'မူလ ထိုင်ခုံ', 2, 4],
-  ['arrange_seconds', 'ဖဲစီချိန် (စက္ကန့်)', 30, 300],
   ['showdown_seconds', 'ရလဒ်ပြချိန် (စက္ကန့်)', 5, 120],
   ...stakeFields,
   ['rate_max', 'ကစားသမားစားပွဲ နှုန်းအများဆုံး', 0, 10000000],
@@ -28,11 +27,10 @@ function roomForm(room, settings) {
   const body = h('div', {},
     field('စားပွဲအမည်', input('name', { type: 'text', maxlength: 60, value: room?.name ?? '' })),
     field('ထိုင်ခုံ', select('seats', [[2, '၂ ဦး'], [3, '၃ ဦး'], [4, '၄ ဦး']], String(source.seats))),
-    field('ဖဲစီချိန် (စက္ကန့်)', numberInput('arrange_seconds', source.arrange_seconds, 30, 300)),
+    field('ဖဲစီချိန်', h('div', { className: 'muted' }, '၁ မိနစ် (အလိုအလျောက် စီပြီးပွဲပိတ်မည်)')),
     ...stakeFields.map(([key, label, min, max]) => field(label, numberInput(key, source[key], min, max))));
   return { body, payload: (values) => ({
     name: values.name.trim(), seats: Number(values.seats),
-    arrange_seconds: Number(values.arrange_seconds),
     ...Object.fromEntries(stakeFields.map(([key]) => [key, Number(values[key])])),
   }) };
 }

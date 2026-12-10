@@ -62,7 +62,7 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
                 if (progress <= 0 || progress >= 1) continue;
                 final seat = sequence % _seatCount;
                 final destination = widget.seatUserIds[seat] == widget.userId
-                    ? Offset(width * .5, height * .86)
+                    ? _ownTierTarget(sequence ~/ _seatCount, width, height)
                     : _opponentTarget(others.indexOf(widget.seatUserIds[seat]), others.length, width, height);
                 final eased = Curves.easeInOutCubic.transform(progress);
                 final point = Offset.lerp(Offset(width * .5, height * .47), destination, eased)!;
@@ -81,6 +81,18 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
         ),
       ),
     );
+  }
+
+  // Deal the local hand directly into the same three lanes the player will arrange, rather than
+  // piling all thirteen animated cards on one point at the foot of the table.
+  Offset _ownTierTarget(int ordinal, double width, double height) {
+    final tier = ordinal < 3 ? 0 : ordinal < 8 ? 1 : 2;
+    final index = tier == 0 ? ordinal : tier == 1 ? ordinal - 3 : ordinal - 8;
+    final count = tier == 0 ? 3 : 5;
+    final step = math.min(34.0, width * .07);
+    final x = width * .5 + (index - (count - 1) / 2) * step;
+    final y = height * (.62 + tier * .085);
+    return Offset(x, y);
   }
 
   Offset _opponentTarget(int index, int count, double width, double height) {

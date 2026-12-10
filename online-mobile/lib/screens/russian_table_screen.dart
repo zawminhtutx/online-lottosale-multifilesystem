@@ -49,6 +49,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   int? _dealingGameId;
   bool _soundEnabled = true;
   bool _warnFoul = true;
+  bool _arrangeOpen = false;
 
   /// What this seat is building, and what the server last confirmed of it.
   RussianArrangement? _draft;
@@ -155,6 +156,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
               .toList();
           if (_orderGame != currentId) {
             _orderGame = currentId;
+            _arrangeOpen = false;
             _railOrder = [...hand];
             _suggested = null;
             _lifted.clear();
@@ -349,8 +351,35 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     final draft = _draft;
     if (draft == null) return;
     setState(() {
-      draft.place(tier, [card]);
+      final from = draft.tierOf(card);
+      // Dropping onto a full row swaps with its first card, so a single vertical drag can move
+      // cards between the three fixed-size hands without requiring an extra trip through the rail.
+      if (from != null && from != tier && draft.roomIn(tier) == 0) {
+        final displaced = draft.tiers[tier]!.first;
+        draft.lift(displaced);
+        draft.lift(card);
+        draft.place(tier, [card]);
+        draft.place(from, [displaced]);
+      } else {
+        draft.place(tier, [card]);
+      }
       _lifted.remove(russianCardKey(card));
+      _suggested = null;
+    });
+    _sendDraft();
+  }
+
+  void _openArrange() {
+    final draft = _draft;
+    if (draft == null || _seconds == 0) return;
+    setState(() {
+      if (draft.placedCount == 0 && draft.hand.length == russianHandSize) {
+        draft.place('top', draft.hand.take(3));
+        draft.place('middle', draft.hand.skip(3).take(5));
+        draft.place('bottom', draft.hand.skip(8).take(5));
+      }
+      _arrangeOpen = true;
+      _lifted.clear();
       _suggested = null;
     });
     _sendDraft();
@@ -534,6 +563,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       if (go != true || !mounted) return;
     }
     _sendDraft(submit: true);
+    if (mounted) setState(() => _arrangeOpen = false);
   }
 
   Future<void> _leave() async {
@@ -614,6 +644,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       game: game,
                       members: _members,
                       myPoints: (table?['my_points'] as num?)?.toInt(),
+                      arrangeOpen: _arrangeOpen,
+                      onOpenArrange: _openArrange,
                       userId: me,
                       arrangement: _draft ?? RussianArrangement(hand: const []),
                       lifted: _lifted,
@@ -811,7 +843,13 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                     _result == null ? 'စာရင်းယူနေသည်…' : 'စာရင်းရှင်း',
                   ),
                 ),
-              if (arranging) ...[
+              if (arranging && !_arrangeOpen)
+                FilledButton.icon(
+                  onPressed: busy ? null : _openArrange,
+                  icon: const Icon(Icons.view_agenda_outlined, size: 17),
+                  label: Text(submitted ? 'ဖဲပြန်စီမည်' : 'ဖဲ ၃ ဆင့် စီမည်'),
+                ),
+              if (arranging && _arrangeOpen) ...[
                 OutlinedButton(
                   onPressed: busy ? null : _suggest,
                   style: OutlinedButton.styleFrom(
@@ -875,9 +913,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       ? null
                       : _submit,
                   child: Text(
-                    submitted
-                        ? 'ပြန်တင်မည်'
-                        : 'တင်မည် (${draft?.placedCount ?? 0}/$russianHandSize)',
+                    submitted ? 'ပြီးပြီ' : 'ပြီးပြီ (${draft?.placedCount ?? 0}/$russianHandSize)',
                   ),
                 ),
               ],
@@ -937,7 +973,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           ),
           ListTile(
             dense: true,
-            title: Text('ဖဲစီချိန် ${room['arrange_seconds']} စက္ကန့်'),
+            title: const Text('ဖဲစီချိန် ၁ မိနစ်'),
             subtitle: const Text(
               'ချိန်ပြည့်ပါက မတင်ရသေးသူကို ကွန်ပျူတာက စီပေးမည် — ဖဲပျက် မဖြစ်ပါ',
             ),
