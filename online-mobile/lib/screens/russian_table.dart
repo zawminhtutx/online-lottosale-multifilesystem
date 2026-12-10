@@ -39,6 +39,7 @@ class RussianTable extends StatelessWidget {
     this.onDone,
     this.onCloseArrange,
     this.canSubmit = false,
+    this.myPoints,
     this.showFoulWarning = true,
   });
 
@@ -65,6 +66,7 @@ class RussianTable extends StatelessWidget {
   final VoidCallback? onDone;
   final VoidCallback? onCloseArrange;
   final bool canSubmit;
+  final int? myPoints;
   final bool showFoulWarning;
 
   bool get _revealed => game != null && game!['status'] != 'arranging';
@@ -107,7 +109,7 @@ class RussianTable extends StatelessWidget {
               Positioned.fill(
                 left: constraints.maxWidth * .1,
                 right: constraints.maxWidth * .1,
-                bottom: railCard * .45,
+                bottom: game != null && !_revealed ? 0 : railCard * .45,
                 child: Container(
                   decoration: BoxDecoration(
                     gradient: const RadialGradient(
@@ -141,7 +143,7 @@ class RussianTable extends StatelessWidget {
                         ? Center(child: _waiting())
                         : _revealed
                         ? _showdown(railCard)
-                        : _dealPreview(railCard),
+                        : _tableCenter(),
                   ),
                 ),
               ),
@@ -158,6 +160,18 @@ class RussianTable extends StatelessWidget {
                       height: (railCard * .78).clamp(40.0, 58.0),
                     ),
                   ),
+
+              // Keep the player's hand at their own seat, like the reference table, and leave
+              // the center of the felt open instead of filling it with thirteen cards.
+              if (game != null && !_revealed)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _dealPreview(
+                    (constraints.maxHeight * .14).clamp(34.0, 49.0),
+                  ),
+                ),
 
               // Card arrangement gets its own dimmed panel, like the game this table is based on.
               // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
@@ -193,28 +207,41 @@ class RussianTable extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onOpenArrange,
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.touch_app, color: Color(0xffffdc91), size: 16),
-          const SizedBox(width: 5),
-          const Text('ဖဲ ၃ ဆင့်ကို နှိပ်၍ စီပါ', style: TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold, fontSize: 12)),
-          if (seconds != null) ...[const SizedBox(width: 9), _chip(_timeLabel(seconds!), warn: seconds! <= 10)],
-        ]),
-        const SizedBox(height: 7),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
         for (final row in russianTiers)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 1),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              SizedBox(width: 48, child: Text(row.label, style: const TextStyle(color: Colors.white70, fontSize: 10))),
+              SizedBox(width: 34, child: Text(row.label, style: const TextStyle(color: Colors.white70, fontSize: 8))),
               for (final cardData in preview[row.tier] ?? const <RussianCard>[])
-                Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: _card(cardData, height: card)),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 1), child: _card(cardData, height: card)),
             ]),
           ),
-        const SizedBox(height: 5),
-        if (_rates != null) _chip('အပေါ် ${_rates!['top']} · အလယ် ${_rates!['middle']} · အောက် ${_rates!['bottom']}'),
+        const SizedBox(height: 1),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const CircleAvatar(radius: 10, backgroundColor: Color(0xffd0a75f), child: Icon(Icons.person, size: 13, color: Color(0xff142d29))),
+          const SizedBox(width: 4),
+          const Text('သင်', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.bold)),
+          if (myPoints != null) ...[
+            const SizedBox(width: 5),
+            Text('${shanPointLabel(myPoints!)} point', style: const TextStyle(color: Color(0xffffdc91), fontSize: 8, fontWeight: FontWeight.bold)),
+          ],
+          const SizedBox(width: 7),
+          const Text('ဖဲတန်းနှိပ်၍ စီပါ', style: TextStyle(color: Colors.white54, fontSize: 8)),
+        ]),
       ]),
     );
   }
+
+  Widget _tableCenter() => Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+    const Text('ရာရှင် · ပတ်လည်ရှင်း', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+    const SizedBox(height: 5),
+    if (seconds != null) _timer(_timeLabel(seconds!), warn: seconds! <= 10),
+    if (_rates != null) ...[
+      const SizedBox(height: 5),
+      _chip('အပေါ် ${_rates!['top']} · အလယ် ${_rates!['middle']} · အောက် ${_rates!['bottom']}'),
+    ],
+  ]);
 
   String _timeLabel(int seconds) => '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 

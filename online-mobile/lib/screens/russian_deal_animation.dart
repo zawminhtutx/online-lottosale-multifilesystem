@@ -91,7 +91,7 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
     final count = tier == 0 ? 3 : 5;
     final step = math.min(34.0, width * .07);
     final x = width * .5 + (index - (count - 1) / 2) * step;
-    final y = height * (.62 + tier * .085);
+    final y = height * (.56 + tier * .14);
     return Offset(x, y);
   }
 

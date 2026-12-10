@@ -654,6 +654,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       onOpenArrange: _openArrange,
                       onDone: _submit,
                       canSubmit: !busy && (_draft?.complete ?? false),
+                      myPoints: (table?['my_points'] as num?)?.toInt(),
                       onCloseArrange: () => setState(() => _arrangeOpen = false),
                       userId: me,
                       arrangement: _draft ?? RussianArrangement(hand: const []),

@@ -142,15 +142,11 @@ Color russianTierTone({required bool full, required bool foul}) {
   return full ? const Color(0xff9effc9) : const Color(0x66ffdc91);
 }
 
-/// Where the other seats sit round the felt, for a table of two to four.
-///
-/// ရှမ်းကိုးမီး stacks its six seats down both sides (shanSeatPosition) because the banker and the
-/// player hold two or three cards between them and the middle of the felt is free. Here the middle
-/// is where this player's own three hands are laid out, so the others are set round the top of the
-/// table instead — facing the player across it, as they would be sitting.
+/// Where the other seats sit round the felt, with opponents on the sides and far end.
+/// The local player's three small card rows stay beside their seat at the near end.
 Alignment russianSeatPosition(int index, int count) {
-  if (count <= 1) return const Alignment(0, -.93);
-  if (count == 2) return Alignment(index == 0 ? -.74 : .74, -.86);
-  return [const Alignment(-.93, -.62), const Alignment(0, -.97), const Alignment(.93, -.62)]
+  if (count <= 1) return const Alignment(0, -.92);
+  if (count == 2) return Alignment(index == 0 ? -.82 : .82, .02);
+  return [const Alignment(-.82, -.12), const Alignment(0, -.92), const Alignment(.82, -.12)]
       [index.clamp(0, 2)];
 }
