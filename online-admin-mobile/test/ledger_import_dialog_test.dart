@@ -57,4 +57,16 @@ void main() {
     await tester.tap(find.text('Import')); await tester.pumpAndSettle();
     expect(find.textContaining('ကိန်းပြည့်မရပါ'), findsOneWidget);
   });
+  testWidgets('unchecking preserves the conversion value and focuses it', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () => showDialog<void>(context: context,
+        builder: (_) => const LedgerImportDialog(digits: 2)), child: const Text('Open'))))));
+    await tester.tap(find.text('Open')); await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('unit-to-change')), '42');
+    await tester.tap(find.byKey(const ValueKey('unit-change'))); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('unit-change'))); await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byKey(const ValueKey('unit-to-change')));
+    expect(field.controller!.text, '42');
+    expect(field.focusNode!.hasFocus, isTrue);
+  });
 }

@@ -86,7 +86,6 @@ class _LedgerImportDialogState extends State<LedgerImportDialog> {
         onChanged: (value) {
           setState(() {
             changeUnit = value ?? false;
-            if (!changeUnit) unit.text = '1';
           });
           if (!changeUnit) unitFocus.requestFocus();
         }),
