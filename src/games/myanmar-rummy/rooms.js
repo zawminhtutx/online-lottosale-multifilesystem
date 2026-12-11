@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { one } from '../../db.js';
+import { all, one } from '../../db.js';
 import { badRequest, forbidden, notFound } from '../../errors.js';
 import { validateLoneCardRate, validateLoneCardSelection } from './lone-cards.js';
 import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
+import { fillRummyBotSeats, rummyBotIds } from './bot-accounts.js';
 
 // No HTTP route exposes these functions yet. The caller owns the write transaction and supplies
 // an authenticated actor and server-loaded admin policy; room creators never supply their policy.
@@ -53,7 +54,7 @@ export async function createRummyRoom(tx, { actor, room, adminPolicy }) {
 }
 
 export async function joinRummyRoom(tx, { roomId, userId }) {
-  const room = await one(tx, "SELECT id, seats, status FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
+  const room = await one(tx, "SELECT id, seats, status, kind FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
   if (!room) throw notFound('Room not found');
   if (await one(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) return { joined: true, replay: true };
   if (await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id = ?
@@ -61,8 +62,15 @@ export async function joinRummyRoom(tx, { roomId, userId }) {
   if (await one(tx, `SELECT m.room_id FROM myanmar_rummy_members m JOIN myanmar_rummy_rooms r ON r.id = m.room_id
     WHERE m.user_id = ? AND r.status = 'open'`, [userId])) throw badRequest('အခြားပိုကာစားပွဲတွင် ထိုင်ထားပြီးဖြစ်သည်');
   const count = await one(tx, 'SELECT COUNT(*) AS n FROM myanmar_rummy_members WHERE room_id = ?', [roomId]);
-  if (Number(count.n) >= Number(room.seats)) throw badRequest('စားပွဲပြည့်နေပါသည်');
+  if (Number(count.n) >= Number(room.seats)) {
+    const botIds = room.kind === 'public' ? await rummyBotIds(tx, roomId) : [];
+    const members = await allRoomMembers(tx, roomId);
+    const bot = members.find(id => botIds.includes(id));
+    if (!bot) throw badRequest('စားပွဲပြည့်နေပါသည်');
+    await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id=? AND user_id=?', args: [roomId, bot] });
+  }
   await tx.execute({ sql: 'INSERT INTO myanmar_rummy_members(room_id,user_id) VALUES (?,?)', args: [roomId, userId] });
+  await fillRummyBotSeats(tx, roomId);
   return { joined: true, replay: false };
 }
 
@@ -88,5 +96,10 @@ export async function leaveRummyRoom(tx, { roomId, userId }) {
     return { left: true, closed: true };
   }
   await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  await fillRummyBotSeats(tx, roomId);
   return { left: true, closed: false };
+}
+
+async function allRoomMembers(tx, roomId) {
+  return (await all(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id=?', [roomId])).map(row => Number(row.user_id));
 }

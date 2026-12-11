@@ -5,12 +5,14 @@ import { readRummySettings } from './settings.js';
 import { readRummyRound, writeRummyRound } from './store.js';
 import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
 import { settleRummyAbandonment } from './settle-round.js';
+import { advanceRummyBots } from './bot-runner.js';
 
 export async function recoverRummyDisconnects(now = Date.now()) {
   if (!await one(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='myanmar_rummy_presence'")) return;
   if (!await one(db, "SELECT key FROM settings WHERE key='myanmar_rummy_money_ready' AND value='1'")) return;
   const candidates = await all(db, `SELECT DISTINCT p.round_id FROM myanmar_rummy_presence p
-    JOIN myanmar_rummy_rounds g ON g.id=p.round_id WHERE g.phase IN ('turn_draw','turn_discard') AND p.last_seen_ms<=?`,
+    JOIN myanmar_rummy_rounds g ON g.id=p.round_id WHERE g.phase IN ('turn_draw','turn_discard') AND p.last_seen_ms<=?
+      AND p.user_id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key GLOB 'rummy_bot_[0-9]*')`,
   [now - RUMMY_DISCONNECT_GRACE_MS]);
   for (const candidate of candidates) {
     try {
@@ -18,6 +20,7 @@ export async function recoverRummyDisconnects(now = Date.now()) {
         const round = await readRummyRound(tx, Number(candidate.round_id));
         if (!round || !['turn_draw', 'turn_discard'].includes(round.state.phase)) return null;
         const expired = await one(tx, `SELECT user_id FROM myanmar_rummy_presence WHERE round_id=? AND last_seen_ms<=?
+          AND user_id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key GLOB 'rummy_bot_[0-9]*')
           ORDER BY last_seen_ms,user_id LIMIT 1`, [round.id, now - RUMMY_DISCONNECT_GRACE_MS]);
         if (!expired || !round.state.players.includes(Number(expired.user_id))) return null;
         const next = structuredClone(round.state);
@@ -66,10 +69,21 @@ export function startRummyRecovery() {
   const timer = setInterval(async () => {
     if (running) return;
     running = true;
-    try { await recoverRummyDisconnects(); await recoverRummyRestarts(); }
+    try { await recoverRummyDisconnects(); await recoverRummyRestarts(); await recoverRummyBotTurns(); }
     catch (error) { console.error('Rummy recovery failed:', error); }
     finally { running = false; }
   }, 5000);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+export async function recoverRummyBotTurns() {
+  if (!await one(db, "SELECT key FROM settings WHERE key='myanmar_rummy_money_ready' AND value='1'")) return;
+  const rounds = await all(db, "SELECT id,room_id FROM myanmar_rummy_rounds WHERE phase IN ('turn_draw','turn_discard')");
+  for (const round of rounds) {
+    try {
+      const moved = await withTransaction(tx => advanceRummyBots(tx, Number(round.id)));
+      if (moved) broadcast('myanmar_rummy', { room_id: Number(round.room_id) });
+    } catch (error) { console.error('Rummy bot turn failed:', error); }
+  }
 }

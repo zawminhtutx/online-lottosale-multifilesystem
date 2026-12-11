@@ -14,6 +14,7 @@ export async function renewRummyPresence(tx, roundId, userId, now = Date.now()) 
 
 // No player may finish the round after someone else's grace expired but before recovery runs.
 export async function requireRummyPresenceCurrent(tx, roundId, now = Date.now()) {
-  if (await one(tx, 'SELECT user_id FROM myanmar_rummy_presence WHERE round_id=? AND last_seen_ms<=? LIMIT 1',
+  if (await one(tx, `SELECT user_id FROM myanmar_rummy_presence WHERE round_id=? AND last_seen_ms<=?
+    AND user_id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key GLOB 'rummy_bot_[0-9]*') LIMIT 1`,
     [roundId, now - RUMMY_DISCONNECT_GRACE_MS])) throw badRequest('ကစားသူပြန်ဝင်ချိန် ကျော်သွား၍ စာရင်းရှင်းနေပါသည်');
 }

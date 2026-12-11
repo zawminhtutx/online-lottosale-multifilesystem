@@ -5,6 +5,7 @@ import { newRummyRound } from './engine.js';
 import { validateRummyRoomSettings } from './rooms.js';
 import { insertRummyRound } from './store.js';
 import { estimateRummyReserve, inspectRummyWallets } from './wallet.js';
+import { fundRummyBot, rummyBotIds } from './bot-accounts.js';
 
 // Internal prototype; the caller MUST use one write transaction for this entire function. No route
 // calls it. It is fail-closed until an explicit server-owned money-ready flag exists. That flag must
@@ -32,12 +33,16 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   const { reserve } = estimateRummyReserve({ playerCount: players.length, gameFee: settings.gameFee,
     loneRate: settings.loneRate, loneCards: settings.loneCards });
   const reservations = players.map((id) => ({ userId: id, required: reserve }));
-  if (!(await inspectRummyWallets(tx, reservations)).ready) throw badRequest('ကစားသူတစ်ဦး၏ game point မလုံလောက်ပါ');
   const state = newRummyRound({ players, now,
     rules: { requirePure: settings.requirePure, allowAllJokers: settings.allowAllJokers,
       maxJokersPerMeld: settings.maxJokersPerMeld, allowDiscardDrawn: settings.allowDiscardDrawn,
       gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards } });
   const round = await insertRummyRound(tx, roomId, state);
+  const bots = room.kind === 'public' ? await rummyBotIds(tx, roomId) : [];
+  for (const player of reservations.filter(player => bots.includes(player.userId))) {
+    await fundRummyBot(tx, Number(round.id), player.userId, player.required);
+  }
+  if (!(await inspectRummyWallets(tx, reservations)).ready) throw badRequest('ကစားသူတစ်ဦး၏ game point မလုံလောက်ပါ');
   for (const player of reservations) {
     if (player.required > 0) await applyGamePoints(tx, player.userId, -player.required, 'bet', {
       requestId: `rummy_hold_${round.id}_${player.userId}`,

@@ -66,7 +66,9 @@ players.use(async (_req, _res, next) => {
 players.get('/features', async (_req, res) => res.json({ enabled: true, indicator_cards: true, policy: (await readRummySettings(db)).policy }));
 players.get('/rooms', async (req, res) => {
   const rooms = await all(db, `SELECT r.id,r.name,r.kind,r.seats,r.owner_id,r.settings_json,
-    COUNT(m.user_id) AS player_count, MAX(CASE WHEN m.user_id=? THEN 1 ELSE 0 END) AS joined
+    COUNT(CASE WHEN m.user_id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key GLOB 'rummy_bot_[0-9]*') THEN m.user_id END) AS player_count,
+    COUNT(CASE WHEN m.user_id IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key GLOB 'rummy_bot_[0-9]*') THEN m.user_id END) AS bot_count,
+    MAX(CASE WHEN m.user_id=? THEN 1 ELSE 0 END) AS joined
     FROM myanmar_rummy_rooms r LEFT JOIN myanmar_rummy_members m ON m.room_id=r.id
     WHERE r.status='open' GROUP BY r.id ORDER BY r.id DESC`, [req.user.id]);
   res.json(rooms.map(({ settings_json, ...room }) => ({ ...room, settings: JSON.parse(settings_json), joined: Boolean(room.joined) })));
@@ -102,7 +104,8 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const room = await one(db, "SELECT id,name,kind,seats,owner_id,settings_json FROM myanmar_rummy_rooms WHERE id=? AND status='open'", [roomId]);
   if (!room) throw notFound();
   if (!await one(db, 'SELECT 1 FROM myanmar_rummy_members WHERE room_id=? AND user_id=?', [roomId, req.user.id])) throw forbidden();
-  const members = await all(db, `SELECT u.id,u.name,u.name_mm,u.username FROM myanmar_rummy_members m
+  const members = await all(db, `SELECT u.id,u.name,u.name_mm,u.username,
+    EXISTS(SELECT 1 FROM settings WHERE key GLOB 'rummy_bot_[0-9]*' AND CAST(value AS INTEGER)=u.id) AS bot FROM myanmar_rummy_members m
     JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at,m.user_id`, [roomId]);
   const row = await one(db, 'SELECT id FROM myanmar_rummy_rounds WHERE room_id=? ORDER BY id DESC LIMIT 1', [roomId]);
   const round = row ? await readRummyRound(db, Number(row.id)) : null;

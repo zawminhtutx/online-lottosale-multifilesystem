@@ -8,6 +8,7 @@ import { previewWinnerSettlement, previewWrongShowSettlement } from './settlemen
 import { noWinnerFee } from './compensation.js';
 import { readRummyRound, writeRummyRound } from './store.js';
 import { createRummyDeck } from './cards.js';
+import { rummyBotIds, returnRummyBot } from './bot-accounts.js';
 
 // Internal prototype only. The caller owns one write transaction covering this whole function.
 // No HTTP route or worker invokes these settlement prototypes.
@@ -108,5 +109,7 @@ async function settleRound(tx, roundId, kind) {
     if (fee) await creditShanHouseFee(tx, { amount: fee, requestId: `rummy_fee_${roundId}_user_${userId}`,
       note: `ပိုကာ round ${roundId}: no-winner fee` });
   }
+  const bots = await rummyBotIds(tx, round.roomId);
+  for (const userId of state.players.filter(id => bots.includes(id))) await returnRummyBot(tx, roundId, userId);
   return { replay: false, settlement: next.settlement };
 }
