@@ -590,7 +590,7 @@ packages:
       path: "../online-mobile"
       relative: true
     source: path
-    version: "1.0.72+73"
+    version: "1.0.73+74"
   package_config:
     dependency: transitive
     description:

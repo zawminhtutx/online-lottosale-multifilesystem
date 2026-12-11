@@ -8,14 +8,16 @@ void main() {
     var started = 0;
     Widget page(int seconds) => MaterialApp(home: Scaffold(body: RussianResultTable(
       result: const {'id': 1, 'seats': [], 'pairs': []}, seconds: seconds,
-      onClose: () => closed++, onCloseAndStart: () => started++,
+      onClose: seconds > 0 ? null : () => closed++, onCloseAndStart: () => started++,
     )));
     await tester.pumpWidget(page(3));
-    await tester.tap(find.text('ပိတ်'));
-    expect(closed, 1);
+    await tester.tap(find.text('ပိတ်မည်'));
+    expect(closed, 0);
     await tester.tap(find.text('ပွဲသစ်စရန် 3 စက္ကန့်'));
     expect(started, 0);
     await tester.pumpWidget(page(0));
+    await tester.tap(find.text('ပိတ်မည်'));
+    expect(closed, 1);
     await tester.tap(find.text('ပိတ်ပြီး ပွဲသစ်စ'));
     expect(started, 1);
     expect(closed, 1);

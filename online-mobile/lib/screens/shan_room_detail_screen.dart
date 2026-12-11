@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
+import '../widgets/game_message.dart';
 import 'shan_seats.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
@@ -155,7 +156,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     _roomClosed = true;
     final navigator = Navigator.of(context);
     final table = ModalRoute.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ပိတ်လိုက်ပါပြီ')));
+    GameMessages.of(context).showSnackBar(const SnackBar(content: Text('Room ပိတ်လိုက်ပါပြီ')));
     navigator.popUntil((route) => route == table || route.isFirst);
     if (navigator.canPop()) navigator.pop();
   }
@@ -214,10 +215,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       await context.read<Session>().refresh();
       if (!mounted) return;
       setState(() { _revision++; _room = _load(); _game = _loadGame(); });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      GameMessages.of(context).showSnackBar(SnackBar(content: Text(
         'ပွိုင့် ${result['points']} → ${result['credited']} ကျပ် ထည့်ပြီးပါပြီ (ပြောင်းရွှေ့ခ ${result['fee']} ကျပ်)')));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -281,10 +282,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       await context.read<Session>().refresh();
       if (!mounted) return;
       setState(() { _revision++; _room = _load(); _game = _loadGame(); });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+      GameMessages.of(context).showSnackBar(SnackBar(content: Text(
         'ပွိုင့် ${result['points']} ဝယ်ပြီးပါပြီ — လက်ကျန် ${result['balance']} point')));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -348,9 +349,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       await context.read<Session>().refresh();
       if (!mounted) return;
       setState(() { _revision++; _room = _load(); _game = _loadGame(); });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ကဒ်မှ ${result['points']} point ဖြည့်ပြီးပါပြီ')));
+      GameMessages.of(context).showSnackBar(SnackBar(content: Text('ကဒ်မှ ${result['points']} point ဖြည့်ပြီးပါပြီ')));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -508,7 +509,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
       if (mounted) setState(() { _game = Future.value(game); });
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -534,7 +535,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     Map rates;
     try { rates = turn ?? await Api.instance.get('/shan/fees') as Map; }
     catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
       return;
     }
     if (!mounted) return;
@@ -561,7 +562,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       final room = await _room;
       fixedBankroll = room is Map ? (room['banker_bankroll'] as num?)?.toInt() : null;
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
       return;
     }
     if (!mounted) return;
@@ -600,7 +601,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
         if (!mounted) return;
         stake = await _amount('လောင်းကြေး', minimum: minimum, isBet: true, balance: (wallet['balance'] as num).toInt());
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
         return;
       }
     }
@@ -624,7 +625,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     } catch (e) {
       // Preserve the same request ID on uncertain network errors so retry cannot double debit.
       if (e is ApiException && e.status >= 400 && e.status < 500) _pendingBetId = null;
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -642,7 +643,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
       await Api.instance.post('/shan/rooms/${widget.roomId}/leave', {});
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -705,7 +706,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     try {
       online = await Api.instance.get('/shan/online') as List;
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
       return;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -720,9 +721,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     setState(() => _busy = true);
     try {
       await Api.instance.post('/shan/rooms/${widget.roomId}/invites', target.body);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${target.who} ကို ဖိတ်ပြီးပါပြီ')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('${target.who} ကို ဖိတ်ပြီးပါပြီ')));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -8,6 +8,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
+import '../widgets/game_message.dart';
 import 'card_shuffle_animation.dart';
 import 'russian_deal_animation.dart';
 import 'russian_arrange.dart';
@@ -32,8 +33,14 @@ import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 // Settlement and the result table use the server's recorded amounts.
 
 class RussianTableScreen extends StatefulWidget {
-  const RussianTableScreen({super.key, required this.roomId});
+  const RussianTableScreen({super.key, required this.roomId, this.loadTableForTest, this.postDraftForTest, this.refreshForTest});
   final int roomId;
+  @visibleForTesting
+  final Future<Map> Function()? loadTableForTest;
+  @visibleForTesting
+  final Future<Map> Function(int gameId, Map<String, dynamic> body)? postDraftForTest;
+  @visibleForTesting
+  final Listenable? refreshForTest;
 
   @override
   State<RussianTableScreen> createState() => _RussianTableScreenState();
@@ -75,6 +82,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       DeviceOrientation.landscapeRight,
     ]);
     _load();
+    widget.refreshForTest?.addListener(_refreshForTest);
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
       // Three seconds while arranging, one during the showdown: see the note above.
       final showdown = (table?['game'] as Map?)?['status'] == 'showdown';
@@ -90,6 +98,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     _poll?.cancel();
     _tick?.cancel();
     _debounce?.cancel();
+    widget.refreshForTest?.removeListener(_refreshForTest);
     SystemChrome.setPreferredOrientations([]);
     super.dispose();
   }
@@ -115,14 +124,20 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   }
 
   int? _readAtMs;
+  int _loadsIssued = 0, _loadsApplied = 0;
+  int _draftRequest = 0;
+
+  void _refreshForTest() => _load();
 
   Future<void> _load({bool quiet = false}) async {
     if (busy || (quiet && ModalRoute.of(context)?.isCurrent != true)) return;
+    final request = ++_loadsIssued;
     try {
-      final data =
-          await Api.instance.get('/russian/rooms/${widget.roomId}/table')
-              as Map;
-      if (!mounted) return;
+      final data = widget.loadTableForTest != null
+          ? await widget.loadTableForTest!()
+          : await Api.instance.get('/russian/rooms/${widget.roomId}/table') as Map;
+      if (!mounted || request < _loadsApplied) return;
+      _loadsApplied = request;
       _readAtMs = DateTime.now().millisecondsSinceEpoch;
       final game = data['game'] as Map?;
       final currentId = (game?['id'] as num?)?.toInt();
@@ -143,6 +158,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         if (resultId == null) _showResult = false;
         error = null;
         if (game == null) {
+          _debounce?.cancel();
+          _draftRequest++;
+          _arrangeOpen = false;
           _railOrder = null;
           _orderGame = null;
           _suggested = null;
@@ -155,10 +173,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
               .cast<RussianCard>()
               .toList();
           if (_orderGame != currentId) {
+            _debounce?.cancel();
+            _draftRequest++;
             _orderGame = currentId;
             _arrangeOpen = false;
             _railOrder = [...hand];
             _suggested = null;
+            _draft = null;
+            _sent = null;
+            _check = null;
             _lifted.clear();
           }
           // The server's copy of the draft is the one that counts. It is only taken over the
@@ -179,7 +202,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         }
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request < _loadsApplied) return;
       if (e is ApiException && e.status == 404) {
         _leaveClosedTable();
         return;
@@ -203,14 +226,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     }
   }
 
-  Future<void> _closeResult() async {
+  Future<void> _closeResult({bool startNext = true}) async {
     final id = _game?['id'];
     if (id == null || busy) return;
     await _act(() async {
       final reply =
-          await Api.instance.post('/russian/games/$id/result/close', {}) as Map;
-      if (reply['started'] != true && reply['message'] != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+          await Api.instance.post('/russian/games/$id/result/close', {'start_next': startNext}) as Map;
+      if (reply['closed'] == true && mounted) setState(() => _showResult = false);
+      if (startNext && reply['started'] != true && reply['message'] != null && mounted) {
+        GameMessages.of(context).showSnackBar(
           SnackBar(content: Text('နောက်ပွဲ မစနိုင်ပါ: ${reply['message']}')),
         );
       }
@@ -292,16 +316,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     _closed = true;
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
+    GameMessages.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
     navigator.popUntil((entry) => entry == route || entry.isFirst);
     if (navigator.canPop()) navigator.pop();
   }
 
   Future<void> _act(Future<dynamic> Function() action, {String? done}) async {
     if (busy) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = GameMessages.of(context);
     setState(() => busy = true);
     try {
       await action();
@@ -357,7 +379,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       return;
     }
     if (selectedPlaced.length > 1) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      GameMessages.of(context).showSnackBar(
         const SnackBar(content: Text('ဖဲတန်းပြောင်းရန် တစ်ချပ်စီရွေးပါ')),
       );
       return;
@@ -474,7 +496,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       if (draft.roomIn('top') >= 3) {
         _place('top');
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
+        GameMessages.of(context).showSnackBar(
           const SnackBar(content: Text('အပေါ် row တွင် နေရာမလုံလောက်ပါ')),
         );
       }
@@ -527,24 +549,26 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     final game = _game;
     final draft = _draft;
     if (game == null || draft == null || game['status'] != 'arranging') return;
+    final gameId = game['id'];
+    final sent = draft.copy();
+    final request = ++_draftRequest;
     try {
-      final answer =
-          await Api.instance.post(
-                '/russian/games/${game['id']}/arrange',
-                draft.toBody(submit: submit),
+      final answer = widget.postDraftForTest != null
+          ? await widget.postDraftForTest!((gameId as num).toInt(), sent.toBody(submit: submit))
+          : await Api.instance.post(
+                '/russian/games/$gameId/arrange',
+                sent.toBody(submit: submit),
               )
               as Map;
-      if (!mounted) return;
+      if (!mounted || _game?['id'] != gameId || !identical(_draft, draft) || request != _draftRequest) return;
       setState(() {
-        _check = answer['check'] as Map?;
-        _sent = draft.copy();
+        if (draft.sameAs(sent)) _check = answer['check'] as Map?;
+        _sent = sent;
       });
       if (submit) await _load();
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted && _game?['id'] == gameId && request == _draftRequest)
+        GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -638,7 +662,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     _confirmingLeave = false;
     if (confirmed != true || !mounted) return;
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = GameMessages.of(context);
     setState(() => busy = true);
     try {
       await Api.instance.post('/russian/rooms/${widget.roomId}/leave', {});
@@ -819,9 +843,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                             : RussianResultTable(
                                 result: _result!,
                                 seconds: _seconds ?? 10,
-                                onClose: () =>
-                                    setState(() => _showResult = false),
-                                onCloseAndStart: busy ? null : _closeResult,
+                                onClose: busy || (_seconds ?? 10) > 0 ? null : () => _closeResult(startNext: false),
+                                onCloseAndStart: busy ? null : () => _closeResult(),
                               ),
                       ),
                     ),

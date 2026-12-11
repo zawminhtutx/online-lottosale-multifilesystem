@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_lotto_mobile/screens/russian_arrange.dart';
 import 'package:online_lotto_mobile/screens/russian_table.dart';
+import 'package:online_lotto_mobile/widgets/playing_card.dart';
 
 // The ရာရှင် felt, laid out at the size of a phone on its side — which is the only size this table
 // is ever drawn at (russian_table_screen.dart forces landscape).
@@ -43,6 +44,27 @@ Future<void> pumpTable(WidgetTester tester, Widget table, {Size size = const Siz
 }
 
 void main() {
+  testWidgets('player preview stacks 3, 5 and 5 cards vertically', (tester) async {
+    final cards = hand();
+    final arrangement = RussianArrangement(hand: cards);
+    for (final row in russianTiers) {
+      final start = row.tier == 'top' ? 0 : row.tier == 'middle' ? 3 : 8;
+      arrangement.place(row.tier, cards.skip(start).take(row.size));
+    }
+    await pumpTable(tester, RussianTable(
+      game: {'id': 1, 'status': 'arranging', 'seats': [seat(7)]},
+      members: const [], userId: 7, arrangement: arrangement, lifted: const {},
+      onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
+    ));
+    final tiers = [for (final name in ['top', 'middle', 'bottom'])
+      find.byKey(ValueKey('russian-tier-$name'))];
+    expect([for (final tier in tiers) find.descendant(of: tier, matching: find.byType(PlayingCardView)).evaluate().length], [3, 5, 5]);
+    final rects = [for (final tier in tiers) tester.getRect(tier)];
+    expect(rects[0].top, lessThan(rects[1].top));
+    expect(rects[1].top, lessThan(rects[2].top));
+    expect(rects[0].bottom, greaterThan(rects[1].top));
+    expect(rects[1].bottom, greaterThan(rects[2].top));
+  });
   testWidgets('the felt lays out three lanes, the rail and every other seat', (tester) async {
     final cards = hand();
     final arrangement = RussianArrangement(hand: cards);

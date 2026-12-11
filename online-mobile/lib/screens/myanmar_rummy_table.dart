@@ -62,6 +62,9 @@ class MyanmarRummyTable extends StatelessWidget {
                     _Indicator(label: 'အောက်ဖဲ', card: indicators['lower'] as Map?, height: pileHeight * .48),
                   ]),
                   const SizedBox(height: 5),
+                  if (game['phase'] == null)
+                    const Text('ပွဲစရန် စောင့်နေသည်', style: TextStyle(color: Colors.white70))
+                  else ...[
                   Container(
                     width: math.min(230.0, constraints.maxWidth * .46).toDouble(),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -76,6 +79,7 @@ class MyanmarRummyTable extends StatelessWidget {
                   ),
                   const Text('ဖွင့်ဖဲကို ပွဲစသူ ပထမအလှည့်တွင်သာ ယူနိုင်သည်',
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 9)),
+                  ],
                 ])),
               )),
             for (var i = 0; i < opponents.length && i < 4; i++)

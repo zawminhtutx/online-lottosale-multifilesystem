@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
+import '../widgets/game_message.dart';
 import 'big2_plays.dart';
 import 'big2_result_overlay.dart';
 import 'big2_table.dart';
@@ -151,7 +152,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
     _closed = true;
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
+    GameMessages.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
     navigator.popUntil((entry) => entry == route || entry.isFirst);
     if (navigator.canPop()) navigator.pop();
   }
@@ -177,7 +178,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
       if (go != true || !mounted) return;
     }
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = GameMessages.of(context);
     setState(() => busy = true);
     try {
       await Api.instance.post('/big2/rooms/${widget.roomId}/leave', {});
@@ -193,7 +194,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   Future<void> _act(Future<dynamic> Function() action, {String? done}) async {
     if (busy) return;
     final session = context.read<Session>();
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = GameMessages.of(context);
     setState(() => busy = true);
     try {
       await action();

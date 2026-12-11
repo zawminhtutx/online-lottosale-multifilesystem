@@ -4,8 +4,22 @@ import 'package:online_lotto_mobile/screens/myanmar_rummy_table.dart';
 import 'package:online_lotto_mobile/screens/myanmar_rummy_table_screen.dart';
 import 'package:online_lotto_mobile/screens/myanmar_rummy_rooms_screen.dart';
 import 'package:online_lotto_mobile/screens/myanmar_rummy_declare_dialog.dart';
+import 'package:online_lotto_mobile/widgets/playing_card.dart';
 
 void main() {
+  testWidgets('empty table waits without showing cards or draw piles', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: const {}, members: const [], userId: 1, selectedId: null,
+      onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {},
+    ))));
+    expect(find.text('ပွဲစရန် စောင့်နေသည်'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pile-ဖဲအုပ် 0')), findsNothing);
+    expect(find.byType(PlayingCardView), findsNothing);
+  });
   test('room and table screens can be constructed', () {
     expect(const MyanmarRummyRoomsScreen(), isA<Widget>());
     expect(const MyanmarRummyTableScreen(roomId: 1), isA<Widget>());
@@ -57,12 +71,12 @@ void main() {
     expect(find.text('ဂိမ်းကြေး 10'), findsOneWidget);
     expect(find.text('Ko Ko'), findsOneWidget);
     expect(find.text('13 ချပ်'), findsNWidgets(2));
-    expect(find.text('A\n♠'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:spades:A'), findsOneWidget);
     expect(find.text('JOKER'), findsOneWidget);
     expect(find.text('အထက်ဖဲ'), findsOneWidget);
     expect(find.text('အောက်ဖဲ'), findsOneWidget);
-    expect(find.text('7\n♠'), findsOneWidget);
-    expect(find.text('9\n♥'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:spades:7'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:hearts:9'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 68')));
     await tester.tap(find.byKey(const ValueKey('pile-ဖွင့်ဖဲ')));
     await tester.tap(find.byKey(const ValueKey('card-d0:spades:A')));

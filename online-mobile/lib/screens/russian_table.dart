@@ -237,14 +237,30 @@ class RussianTable extends StatelessWidget {
             Text('${shanPointLabel(myPoints!)} point', style: const TextStyle(color: Color(0xffffdc91), fontSize: 8, fontWeight: FontWeight.bold)),
           ],
           const SizedBox(width: 7),
-          for (final row in russianTiers)
-            Padding(
-              padding: const EdgeInsets.only(right: 5),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                _fan(preview[row.tier] ?? const <RussianCard>[], card),
-                Text(row.label, style: const TextStyle(color: Colors.white70, fontSize: 8)),
-              ]),
-            ),
+          _stackedHands(preview, card),
+      ]),
+    );
+  }
+
+  // Each tier is a small fan; the three tiers overlap vertically, back to front.
+  Widget _stackedHands(Map<String, List<RussianCard>> hands, double card) {
+    final cardWidth = card * .66;
+    final fanStep = cardWidth * .38;
+    final rowStep = card * .43;
+    final stackWidth = cardWidth + fanStep * 4;
+    return SizedBox(
+      key: const ValueKey('russian-stacked-hands'),
+      width: stackWidth,
+      height: card + rowStep * 2,
+      child: Stack(clipBehavior: Clip.none, children: [
+        for (var i = 0; i < russianTiers.length; i++)
+          Positioned(
+            key: ValueKey('russian-tier-${russianTiers[i].tier}'),
+            top: i * rowStep,
+            left: 0,
+            width: stackWidth,
+            child: Center(child: _fan(hands[russianTiers[i].tier] ?? const <RussianCard>[], card)),
+          ),
       ]),
     );
   }
@@ -992,23 +1008,18 @@ class RussianTable extends StatelessWidget {
               ],
             ),
           const SizedBox(height: 2),
-          Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final row in russianTiers)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  _fan(((seat[row.tier] as List?) ?? const []).cast<RussianCard>(), card),
-                  SizedBox(
-                    width: 55,
-                    child: Text(
-                      '${(seat['categories'] as Map?)?[row.tier]?['label'] ?? ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ]),
-              ),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            _stackedHands({for (final row in russianTiers)
+              row.tier: ((seat[row.tier] as List?) ?? const []).cast<RussianCard>()}, card),
+            const SizedBox(width: 4),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              for (final row in russianTiers)
+                SizedBox(width: 75, child: Text(
+                  '${(seat['categories'] as Map?)?[row.tier]?['label'] ?? ''}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9, fontWeight: FontWeight.bold),
+                )),
+            ]),
           ]),
         ],
       ),

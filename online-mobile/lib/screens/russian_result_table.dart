@@ -9,7 +9,7 @@ class RussianResultTable extends StatelessWidget {
   const RussianResultTable({super.key, required this.result, required this.onClose,
     required this.onCloseAndStart, required this.seconds});
   final Map result;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
   final VoidCallback? onCloseAndStart;
   final int seconds;
 
@@ -85,7 +85,7 @@ class RussianResultTable extends StatelessWidget {
             ]))),
             const SizedBox(height: 8),
             Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 4, children: [
-              OutlinedButton(onPressed: onClose, child: const Text('ပိတ်')),
+              OutlinedButton(onPressed: onClose, child: const Text('ပိတ်မည်')),
               FilledButton(onPressed: seconds > 0 ? null : onCloseAndStart,
                 child: Text(seconds > 0 ? 'ပွဲသစ်စရန် $seconds စက္ကန့်' : 'ပိတ်ပြီး ပွဲသစ်စ')),
             ]),

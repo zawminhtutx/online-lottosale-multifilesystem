@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
+import '../widgets/game_message.dart';
 import 'myanmar_rummy_table.dart';
 import 'myanmar_rummy_declare_dialog.dart';
 import 'shan_seats.dart' show shanPlayerName;
@@ -69,12 +70,13 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     if (busy) return;
     setState(() => busy = true);
     try { await Api.instance.post(path, body); }
-    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) { setState(() => busy = false); await _load(); } }
   }
 
   Future<void> _action(Map action) async {
-    final game = table?['game'] as Map?;
+    final rawGame = table?['game'] as Map?;
+    final game = rawGame?['phase'] == 'settled' ? null : rawGame;
     if (game == null) return;
     await _request('/myanmar-rummy/rounds/${game['id']}/actions', {'revision': game['revision'], 'action': action});
   }
@@ -87,7 +89,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       final result = await Api.instance.post('/myanmar-rummy/rounds/${game['id']}/suggest') as Map;
       if (!mounted) return;
       if (result['status'] != 'found') {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['status'] == 'search_limit' ? 'ရှာဖွေချိန် မလုံလောက်ပါ' : 'ပိတ်နိုင်သော ဖဲစီပုံ မတွေ့ပါ')));
+        GameMessages.of(context).showSnackBar(SnackBar(content: Text(result['status'] == 'search_limit' ? 'ရှာဖွေချိန် မလုံလောက်ပါ' : 'ပိတ်နိုင်သော ဖဲစီပုံ မတွေ့ပါ')));
         return;
       }
       final cards = {for (final card in (game['myHand'] as List? ?? const []).whereType<Map>()) '${card['id']}': card};
@@ -113,7 +115,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         setState(() => busy = false);
         await _action({'type': 'declare', 'discardId': result['discardId'], 'groups': result['groups']});
       }
-    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    } catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -125,7 +127,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     if (!mounted || result == null) return;
     final current = table?['game'] as Map?;
     if (current?['id'] != roundId || current?['revision'] != revision) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ပွဲအခြေအနေ ပြောင်းသွားပါပြီ။ ပြန်စစ်ပါ။')));
+      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('ပွဲအခြေအနေ ပြောင်းသွားပါပြီ။ ပြန်စစ်ပါ။')));
       return;
     }
     await _request('/myanmar-rummy/rounds/$roundId/actions', {'revision': revision,
@@ -154,7 +156,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       ]));
     if (yes != true) return false;
     try { await Api.instance.post('/myanmar-rummy/rooms/${widget.roomId}/leave'); return true; }
-    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); return false; }
+    catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); return false; }
   }
 
   void _showResult() {
@@ -183,7 +185,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
 
   @override
   Widget build(BuildContext context) {
-    final game = table?['game'] as Map?;
+    final rawGame = table?['game'] as Map?;
+    final game = rawGame?['phase'] == 'settled' ? null : rawGame;
     final room = table?['room'] as Map?;
     final settings = room?['settings'] as Map?;
     final myId = context.watch<Session>().user?['id'];
