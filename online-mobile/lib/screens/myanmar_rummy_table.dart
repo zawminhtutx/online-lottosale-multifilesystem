@@ -32,6 +32,10 @@ class MyanmarRummyTable extends StatelessWidget {
     final canTakeDiscard = canDraw && game['canTakeDiscard'] == true;
     final opening = game['revision'] == 0;
     final showDiscard = game['hasPlayerDiscard'] == true;
+    final discards = Map<String, dynamic>.from(game['playerDiscards'] as Map? ?? const {});
+    if (showDiscard && game['discardTop'] != null && game['lastDiscardBy'] != null) {
+      discards['${game['lastDiscardBy']}'] = game['discardTop'];
+    }
     final counts = game['handCounts'] as Map? ?? const {};
     final indicators = game['indicators'] as Map?;
     return Container(
@@ -76,8 +80,6 @@ class MyanmarRummyTable extends StatelessWidget {
                       _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
                         (game['stockCount'] as num? ?? 0) > 0,
                         onTap: () => onDraw('stock'), height: pileHeight),
-                      if (showDiscard) _Pile(label: 'ပစ်ဖဲ', card: game['discardTop'] as Map?, enabled: canTakeDiscard && game['discardTop'] != null,
-                        onTap: () => onDraw('discard'), height: pileHeight),
                     ]),
                   ),
                   Text(opening ? 'ပွဲစသူသည် အထက်ဖဲကို ယူနိုင်သည်' : 'ကိုယ့်အလှည့်တွင် နောက်ဆုံးပစ်ဖဲကို စားနိုင်သည်',
@@ -89,6 +91,20 @@ class MyanmarRummyTable extends StatelessWidget {
               Align(alignment: shanSeatPosition(i), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),
                 count: (counts['${opponents[i]}'] as num?)?.toInt(), active: turn == opponents[i])),
+            for (final entry in discards.entries)
+              Align(key: ValueKey('discard-owner-${entry.key}'),
+                alignment: entry.key == '$userId' ? const Alignment(0, .52)
+                  : opponents.any((id) => '$id' == entry.key)
+                    ? shanSeatPosition(opponents.indexWhere((id) => '$id' == entry.key), cards: true)
+                    : const Alignment(.58, .45),
+                child: _Pile(label: 'ပစ်ဖဲ', card: entry.value as Map?,
+                  keyId: entry.key == '${game['lastDiscardBy']}' ? 'ပစ်ဖဲ' : 'ပစ်ဖဲ-${entry.key}',
+                  enabled: canTakeDiscard && entry.key == '${game['lastDiscardBy']}',
+                  onTap: () => onDraw('discard'), height: pileHeight)),
+            if (showDiscard && discards.isEmpty && game['discardTop'] != null)
+              Align(alignment: const Alignment(.58, .45), child: _Pile(label: 'ပစ်ဖဲ',
+                card: game['discardTop'] as Map?, enabled: canTakeDiscard,
+                onTap: () => onDraw('discard'), height: pileHeight)),
             Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 12,
               child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: ConstrainedBox(
                 constraints: BoxConstraints(minWidth: constraints.maxWidth),
@@ -141,15 +157,16 @@ class _Seat extends StatelessWidget {
 }
 
 class _Pile extends StatelessWidget {
-  const _Pile({required this.label, required this.card, required this.enabled, required this.onTap, required this.height});
+  const _Pile({required this.label, required this.card, required this.enabled, required this.onTap, required this.height, this.keyId});
   final String label;
+  final String? keyId;
   final Map? card;
   final bool enabled;
   final VoidCallback onTap;
   final double height;
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
-    InkWell(key: ValueKey('pile-$label'), onTap: enabled ? onTap : null, child: _Card(card: card, height: height)),
+    InkWell(key: ValueKey('pile-${keyId ?? label}'), onTap: enabled ? onTap : null, child: _Card(card: card, height: height)),
     Text(label, style: TextStyle(color: enabled ? const Color(0xffffdc91) : Colors.white70, fontSize: 10)),
   ]);
 }
@@ -167,7 +184,7 @@ class _DraggableCard extends StatelessWidget {
     final tile = Padding(padding: EdgeInsets.only(right: 3, bottom: selected ? 10 : 0), child: _Card(card: card, height: height));
     return DragTarget<String>(onWillAcceptWithDetails: (details) => details.data != id,
       onAcceptWithDetails: (details) => onReorder(details.data, id), builder: (context, candidates, rejects) =>
-        LongPressDraggable<String>(data: id, feedback: Material(color: Colors.transparent, child: tile),
+        Draggable<String>(data: id, feedback: Material(color: Colors.transparent, child: tile),
           childWhenDragging: Opacity(opacity: .35, child: tile),
           child: GestureDetector(key: ValueKey('card-$id'), onTap: () => onSelect(id), child: tile)));
   }

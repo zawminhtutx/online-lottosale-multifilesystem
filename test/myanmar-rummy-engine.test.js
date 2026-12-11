@@ -7,6 +7,22 @@ const rules = { requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, a
 const create = () => newRummyRound({ players: [1, 2, 3], rules, turnMs: 10000, deck: createRummyDeck(), now: 1000 });
 const allCards = (state) => [...Object.values(state.hands).flat(), ...state.stock, ...state.discard, ...state.muck, state.lowerIndicator];
 
+test('public discards stay by their owner and a taken discard disappears', () => {
+  let state = create();
+  state = drawRummyCard(state, { userId: 1, source: 'stock', revision: state.revision });
+  const first = state.hands[1][0].id;
+  state = discardRummyCard(state, { userId: 1, cardId: first, revision: state.revision });
+  state = drawRummyCard(state, { userId: 2, source: 'stock', revision: state.revision });
+  const second = state.hands[2][0].id;
+  state = discardRummyCard(state, { userId: 2, cardId: second, revision: state.revision });
+  assert.equal(viewRummyRound(state, 3).playerDiscards[1].id, first);
+  assert.equal(viewRummyRound(state, 3).playerDiscards[2].id, second);
+  state = drawRummyCard(state, { userId: 3, source: 'discard', revision: state.revision });
+  assert.equal(viewRummyRound(state, 3).playerDiscards[1].id, first);
+  assert.equal(viewRummyRound(state, 3).playerDiscards[2], undefined);
+  assert.equal(viewRummyRound(state, 3).hasPlayerDiscard, false);
+});
+
 test('draw and discard enforce turn and revision without a turn deadline', () => {
   const state = create();
   assert.equal(state.stock.length, 67);

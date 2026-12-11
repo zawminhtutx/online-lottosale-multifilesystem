@@ -91,7 +91,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final draws = <String>[];
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
-      game: const {'players': [1, 2, 3], 'turnUserId': 2, 'phase': 'turn_draw', 'revision': 2, 'hasPlayerDiscard': true, 'canTakeDiscard': true,
+      game: const {'players': [1, 2, 3], 'turnUserId': 2, 'phase': 'turn_draw', 'revision': 2, 'hasPlayerDiscard': true, 'canTakeDiscard': true, 'lastDiscardBy': 1,
         'myHand': [], 'stockCount': 60, 'discardTop': {'id': 'd0:hearts:4', 'rank': '4', 'suit': 'hearts'}},
       userId: 2, members: const [], selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
     ))));
@@ -99,5 +99,46 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 60')));
     expect(draws, ['discard', 'stock']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cards can be dragged directly to another card', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final moves = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: const {'players': [1, 2, 3], 'myHand': [
+        {'id': 'a', 'rank': 'A', 'suit': 'spades'},
+        {'id': 'b', 'rank': '2', 'suit': 'hearts'}]},
+      members: const [], userId: 1, selectedId: null, onSelect: (_) {}, onDraw: (_) {},
+      onReorder: (from, to) => moves.add('$from:$to'),
+    ))));
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('card-a'))));
+    await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('card-b'))));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(moves, ['a:b']);
+  });
+  testWidgets('discards appear by their players and only the latest can be taken', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final draws = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: const {'players': [1, 2, 3], 'turnUserId': 1, 'phase': 'turn_draw',
+        'hasPlayerDiscard': true, 'canTakeDiscard': true, 'lastDiscardBy': 3,
+        'discardTop': {'id': 'b', 'rank': '2', 'suit': 'hearts'},
+        'playerDiscards': {'2': {'id': 'a', 'rank': 'A', 'suit': 'spades'},
+          '3': {'id': 'b', 'rank': '2', 'suit': 'hearts'}}},
+      members: const [], userId: 1, selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
+    ))));
+    expect(find.byKey(const ValueKey('discard-owner-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('discard-owner-3')), findsOneWidget);
+    expect(tester.widget<InkWell>(find.byKey(const ValueKey('pile-ပစ်ဖဲ-2'))).onTap, isNull);
+    await tester.tap(find.byKey(const ValueKey('pile-ပစ်ဖဲ')));
+    expect(draws, ['discard']);
   });
 }

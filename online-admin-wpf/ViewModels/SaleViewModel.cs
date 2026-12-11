@@ -529,7 +529,25 @@ public partial class SaleViewModel : ObservableObject
         catch (ApiException ex) { Show(ex.Message, true); }
     }
     [RelayCommand] void AddCustomer() { }
-    [RelayCommand] void ImportLedger() { }
+    [RelayCommand]
+    void ImportLedger()
+    {
+        var type = CurrentType();
+        if (SelectedTerm is null || type is null) { Show("အပါတ်စဥ် ရွေးပါ", true); return; }
+        if (type.Digits is not (2 or 3)) { Show("2D / 3D ကို ရွေးပါ", true); return; }
+        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            ?? Application.Current.MainWindow;
+        var dialog = new LedgerImportDialog(type.Digits) { Owner = owner };
+        if (dialog.ShowDialog() != true) return;
+        foreach (var (number, units) in dialog.Rows)
+        {
+            var row = new CartRow { BetTypeId = type.Id, Type = type.Code, Input = number, NumberList = [number], Unit = units };
+            ApplyStatus(row);
+            CartRows.Add(row);
+        }
+        RefreshCart();
+        Show($"Ledger {dialog.Rows.Count:N0} ခု ထည့်ပြီး။ စစ်ဆေးပြီး Save နှိပ်ပါ။", false);
+    }
     [RelayCommand] void PasteImport() { }
     [RelayCommand] void PickSendChannel(string? ch) { }
     [RelayCommand] void SortLedger(string? key)

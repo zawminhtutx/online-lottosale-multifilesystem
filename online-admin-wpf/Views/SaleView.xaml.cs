@@ -66,6 +66,7 @@ public partial class SaleView : UserControl
         if (Vm is null) return;
         switch (e.Key)
         {
+            case Key.F9: Vm.ImportLedgerCommand.Execute(null); e.Handled = true; break;
             case Key.F6: Vm.AutoMode = !Vm.AutoMode; e.Handled = true; break;
             case Key.F7 when Vm.CanExtraSave: Vm.ExtraSave = !Vm.ExtraSave; e.Handled = true; break;
             case Key.F8: Vm.PrintOnCheckout = !Vm.PrintOnCheckout; e.Handled = true; break;

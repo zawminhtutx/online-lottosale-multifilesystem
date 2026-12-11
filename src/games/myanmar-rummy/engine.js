@@ -19,7 +19,7 @@ export function newRummyRound({ players, rules, deck, now = Date.now() }) {
     hands: Object.fromEntries(players.map((id, index) => [id, dealt.hands[index]])),
     stock: dealt.stock, discard: dealt.discard, muck: [], eliminated: [], winnerId: null,
     upperIndicator: structuredClone(dealt.discard[0]), lowerIndicator: structuredClone(dealt.lowerIndicator),
-    lastDiscardBy: null,
+    lastDiscardBy: null, discardOwners: [null],
   };
 }
 
@@ -51,6 +51,9 @@ export function drawRummyCard(previous, { userId, source, revision, now = Date.n
     throw new Error('discard_not_available');
   }
   const state = structuredClone(previous);
+  if (!Array.isArray(state.discardOwners) || state.discardOwners.length !== state.discard.length) {
+    state.discardOwners = state.discard.map((_, i) => i === state.discard.length - 1 ? state.lastDiscardBy ?? null : null);
+  }
   if (source === 'stock' && state.stock.length === 0) {
     state.phase = 'scoring_pending';
     state.reason = 'stock_exhausted';
@@ -59,6 +62,7 @@ export function drawRummyCard(previous, { userId, source, revision, now = Date.n
     return state;
   }
   const drawn = source === 'stock' ? state.stock.pop() : state.discard.pop();
+  if (source === 'discard') state.discardOwners.pop();
   if (!drawn) throw new Error('discard_empty');
   state.hands[userId].push(drawn);
   if (source === 'discard') state.lastDiscardBy = null;
@@ -73,12 +77,16 @@ export function drawRummyCard(previous, { userId, source, revision, now = Date.n
 export function discardRummyCard(previous, { userId, cardId, revision, now = Date.now() }) {
   requireTurn(previous, userId, 'turn_discard', revision, now);
   const state = structuredClone(previous);
+  if (!Array.isArray(state.discardOwners) || state.discardOwners.length !== state.discard.length) {
+    state.discardOwners = state.discard.map((_, i) => i === state.discard.length - 1 ? state.lastDiscardBy ?? null : null);
+  }
   const index = state.hands[userId].findIndex((card) => card.id === cardId);
   if (index < 0) throw new Error('card_not_owned');
   if (!state.rules.allowDiscardDrawn && state.lastDraw?.source === 'discard' && state.lastDraw.id === cardId) {
     throw new Error('cannot_return_drawn_discard');
   }
   state.discard.push(state.hands[userId].splice(index, 1)[0]);
+  state.discardOwners.push(userId);
   state.lastDiscardBy = userId;
   state.lastDraw = null;
   // The player may declare after drawing the last stock card. Once they discard instead,
@@ -135,12 +143,22 @@ export function declareRummy(previous, { userId, discardId, groups, revision, no
 // Redacted snapshot: no other hand, stock order, face-down discards or undealt card identities.
 export function viewRummyRound(state, userId, now = Date.now()) {
   if (!state.players.includes(userId)) throw new Error('not_a_participant');
+  const playerDiscards = {};
+  if (Array.isArray(state.discardOwners) && state.discardOwners.length === state.discard.length) {
+    state.discard.forEach((card, index) => {
+      const owner = state.discardOwners[index];
+      if (owner != null) playerDiscards[owner] = structuredClone(card);
+    });
+  } else if (state.lastDiscardBy != null && state.discard.length) {
+    playerDiscards[state.lastDiscardBy] = structuredClone(state.discard.at(-1));
+  }
   return {
     phase: state.phase, revision: state.revision, players: [...state.players], active: [...state.active],
     turnUserId: state.turnUserId, deadlineMs: null, serverNowMs: now,
     myHand: structuredClone(state.hands[userId]), stockCount: state.stock.length,
     discardTop: structuredClone(state.discard.at(-1) ?? null), discardCount: state.discard.length,
     lastDiscardBy: state.lastDiscardBy ?? null,
+    playerDiscards,
     hasPlayerDiscard: state.lastDiscardBy === undefined ? state.revision > 0 && state.discard.length > 0 : state.lastDiscardBy !== null,
     canTakeDiscard: state.phase === 'turn_draw' && state.turnUserId === userId && state.discard.length > 0 &&
       (state.revision === 0 && state.players[0] === userId ||

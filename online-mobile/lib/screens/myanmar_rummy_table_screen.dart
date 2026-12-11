@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
+import '../services/sound_service.dart';
 import '../widgets/game_message.dart';
 import 'myanmar_rummy_table.dart';
 import 'myanmar_rummy_declare_dialog.dart';
@@ -60,6 +61,21 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       if (game?['id'] == current?['id'] && game?['revision'] is num && current?['revision'] is num &&
           (game!['revision'] as num) < (current!['revision'] as num)) { return; }
       final round = (game?['id'] as num?)?.toInt();
+      if (table != null && game != null) {
+        if (current == null || game['id'] != current['id']) {
+          unawaited(SoundService.instance.dealCards());
+        } else if (game['revision'] != current['revision']) {
+          if ((game['stockCount'] as num? ?? 0) < (current['stockCount'] as num? ?? 0) ||
+              (current['hasPlayerDiscard'] == true && game['hasPlayerDiscard'] != true)) {
+            unawaited(SoundService.instance.flipCard());
+          }
+          if (game['hasPlayerDiscard'] == true &&
+              ((game['discardTop'] as Map?)?['id'] != (current['discardTop'] as Map?)?['id'] ||
+               game['lastDiscardBy'] != current['lastDiscardBy'])) {
+            unawaited(SoundService.instance.cardDrop());
+          }
+        }
+      }
       final ids = (game?['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
       if (seenRound != round) { order.clear(); groupStarts.clear(); selected = null; seenRound = round; }
       if (order.length != ids.length || !order.toSet().containsAll(ids)) { groupStarts.clear(); }
@@ -92,6 +108,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         if (!mounted) return;
         final view = result['view'] as Map?;
         if (view != null && view['phase'] == 'turn_discard' && table?['game']?['id'] == game['id']) {
+          unawaited(SoundService.instance.flipCard());
           final ids = (view['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
           setState(() {
             table = {...?table, 'game': {'id': game['id'], ...view}};
@@ -212,6 +229,34 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     setState(() { groupStarts.clear(); order..clear()..addAll(sorted.map((card) => '${card['id']}')); });
   }
 
+  void _selectCard(String id) {
+    if (selected == null || selected == id) {
+      setState(() => selected = selected == id ? null : id);
+      return;
+    }
+    final from = order.indexOf(selected!);
+    final to = order.indexOf(id);
+    if (from < 0 || to < 0) { setState(() => selected = id); return; }
+    setState(() {
+      final card = order[from]; order[from] = order[to]; order[to] = card;
+      selected = null;
+      groupStarts.clear();
+    });
+    unawaited(SoundService.instance.cardDrop());
+  }
+
+  void _moveCard(String from, String to) {
+    final fromIndex = order.indexOf(from), toIndex = order.indexOf(to);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return;
+    setState(() {
+      order.removeAt(fromIndex);
+      order.insert(order.indexOf(to), from);
+      groupStarts.clear();
+      selected = null;
+    });
+    unawaited(SoundService.instance.cardDrop());
+  }
+
   Future<bool> _leave() async {
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('စားပွဲမှ ထွက်မလား။'),
@@ -268,9 +313,9 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       else MyanmarRummyTable(game: {...?game, 'myHand': hand}, members: table?['members'] as List? ?? const [],
         userId: myId ?? 0, selectedId: selected, seconds: seconds, groupStarts: groupStarts,
         gameFee: (settings?['gameFee'] as num?)?.toInt(), loneRate: (settings?['loneRate'] as num?)?.toInt(),
-        onSelect: (id) => setState(() => selected = selected == id ? null : id),
+        onSelect: _selectCard,
         onDraw: (source) { if (!busy) _action({'type': 'draw', 'source': source}); },
-        onReorder: (from, to) => setState(() { groupStarts.clear(); order.remove(from); final index = order.indexOf(to); order.insert(index < 0 ? order.length : index, from); })),
+        onReorder: _moveCard),
       Positioned(top: 4, left: 4, child: SafeArea(child: IconButton(color: Colors.white, icon: const Icon(Icons.arrow_back),
         onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); }))),
       Positioned(top: 5, right: 8, child: SafeArea(child: Wrap(spacing: 5, children: [
