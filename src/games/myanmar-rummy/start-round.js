@@ -3,14 +3,16 @@ import { badRequest, forbidden, notFound } from '../../errors.js';
 import { applyGamePoints, gamePointsEnabled } from '../../services/game-points.js';
 import { newRummyRound } from './engine.js';
 import { validateRummyRoomSettings } from './rooms.js';
-import { insertRummyRound } from './store.js';
+import { insertRummyRound, writeRummyRound, readRummyRound } from './store.js';
+import { findCompleteRummyHand } from './melds.js';
+import { settleRummyNormalWin } from './settle-round.js';
 import { estimateRummyReserve, inspectRummyWallets } from './wallet.js';
 import { fundRummyBot, rummyBotIds } from './bot-accounts.js';
 
 // Internal prototype; the caller MUST use one write transaction for this entire function. No route
 // calls it. It is fail-closed until an explicit server-owned money-ready flag exists. That flag must
 // not be enabled in production until wallet release/settlement and all rules are complete.
-export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy, now = Date.now() }) {
+export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy, now = Date.now(), deck }) {
   const ready = await one(tx, "SELECT value FROM settings WHERE key = 'myanmar_rummy_money_ready'");
   if (ready?.value !== '1') throw badRequest('ပိုကာ ငွေရှင်းစနစ် မပြီးသေးပါ');
   if (!await gamePointsEnabled(tx)) throw badRequest('Game point wallet မဖွင့်ရသေးပါ');
@@ -33,7 +35,7 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   const { reserve } = estimateRummyReserve({ playerCount: players.length, gameFee: settings.gameFee,
     loneRate: settings.loneRate, loneCards: settings.loneCards });
   const reservations = players.map((id) => ({ userId: id, required: reserve }));
-  const state = newRummyRound({ players, now,
+  const state = newRummyRound({ players, now, deck,
     rules: { requirePure: settings.requirePure, allowAllJokers: settings.allowAllJokers,
       maxJokersPerMeld: settings.maxJokersPerMeld, allowDiscardDrawn: settings.allowDiscardDrawn,
       gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards } });
@@ -52,6 +54,18 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
       args: [round.id, player.userId, player.required] });
     await tx.execute({ sql: 'INSERT INTO myanmar_rummy_presence(round_id,user_id,last_seen_ms) VALUES (?,?,?)',
       args: [round.id, player.userId, now] });
+  }
+  // Simultaneous complete opening hands are resolved in deal order.
+  for (const player of players) {
+    const result = findCompleteRummyHand(state.hands[player].map(card => card.id), state.rules);
+    if (result.status === 'search_limit') throw new Error('rummy_auto_win_search_limit');
+    if (result.status !== 'found') continue;
+    const next = structuredClone(state);
+    next.phase = 'scoring_pending'; next.revision++; next.winnerId = player;
+    next.winningGroups = result.groups; next.autoInitialWin = true; next.turnUserId = null;
+    await writeRummyRound(tx, Number(round.id), state.revision, next);
+    await settleRummyNormalWin(tx, Number(round.id));
+    return { roundId: Number(round.id), state: (await readRummyRound(tx, Number(round.id))).state };
   }
   return { roundId: Number(round.id), state };
 }

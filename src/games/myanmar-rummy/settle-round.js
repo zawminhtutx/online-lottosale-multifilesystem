@@ -39,7 +39,8 @@ async function settleRound(tx, roundId, kind) {
   }
   const declarer = kind === 'normal_win' ? state.winnerId : kind === 'wrong_show' ? state.wrongShowBy : kind === 'abandonment' ? state.abandonedBy : null;
   if (state.phase !== 'scoring_pending' ||
-      (['normal_win', 'wrong_show'].includes(kind) && (!state.players.includes(declarer) || state.muck.length !== 1)) ||
+      (['normal_win', 'wrong_show'].includes(kind) && (!state.players.includes(declarer) ||
+        (state.muck.length !== 1 && !(kind === 'normal_win' && state.autoInitialWin === true && state.muck.length === 0)))) ||
       (kind === 'abandonment' && (!state.players.includes(declarer) || state.reason !== 'abandonment' ||
         state.winnerId !== null || state.muck.length !== 0 || state.eliminated.length !== 0)) ||
       (kind === 'no_winner' && (state.reason !== 'stock_exhausted' || state.stock.length !== 0 ||
@@ -60,15 +61,17 @@ async function settleRound(tx, roundId, kind) {
   }
   const discardId = state.muck[0]?.id;
   if (kind === 'normal_win' || kind === 'wrong_show') {
-    const declaration = validateRummyDeclaration({ handIds: [...state.hands[declarer].map((card) => card.id), discardId],
-      discardId, groups: kind === 'normal_win' ? state.winningGroups : state.wrongShowGroups, rules: state.rules });
+    const winningIds = state.hands[declarer].map((card) => card.id);
+    const checkDiscard = state.autoInitialWin ? createRummyDeck().find(card => !winningIds.includes(card.id)).id : discardId;
+    const declaration = validateRummyDeclaration({ handIds: [...winningIds, checkDiscard],
+      discardId: checkDiscard, groups: kind === 'normal_win' ? state.winningGroups : state.wrongShowGroups, rules: state.rules });
     if (declaration.status !== (kind === 'normal_win' ? 'valid' : 'wrong_show')) throw new Error('rummy_invalid_persisted_declaration');
   }
 
   if (Boolean(state.upperIndicator) !== Boolean(state.lowerIndicator)) throw new Error('rummy_incomplete_indicators');
   const players = state.players.map((userId) => {
     const owned = [...state.hands[userId].map((card) => card.id),
-      ...(['normal_win', 'wrong_show'].includes(kind) && userId === declarer ? [discardId] : [])];
+      ...(['normal_win', 'wrong_show'].includes(kind) && userId === declarer && discardId ? [discardId] : [])];
     return { userId, units: countLoneCardUnits(owned, state.rules.loneCards) +
       (state.upperIndicator ? countIndicatorLoneUnits(owned, state.upperIndicator, state.lowerIndicator) : 0) };
   });

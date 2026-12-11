@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRummyDeck, dealRummyRound, shuffleRummyDeck } from '../src/games/myanmar-rummy/cards.js';
-import { rummyMeldInterpretations, suggestRummyDeclaration, validateRummyDeclaration } from '../src/games/myanmar-rummy/melds.js';
+import { findCompleteRummyHand, rummyMeldInterpretations, suggestRummyDeclaration, validateRummyDeclaration } from '../src/games/myanmar-rummy/melds.js';
 import { DEFAULT_LONE_CARDS, countIndicatorLoneUnits, countLoneCardUnits, isLoneCard, settleLoneCardUnits, validateLoneCardRate, validateLoneCardSelection } from '../src/games/myanmar-rummy/lone-cards.js';
 import { noWinnerFee, wrongShowCompensation, wrongShowGameFee } from '../src/games/myanmar-rummy/compensation.js';
 import { previewWinnerSettlement, previewWrongShowSettlement } from '../src/games/myanmar-rummy/settlement-preview.js';
@@ -171,4 +171,12 @@ test('suggestion returns only a verified declaration and reports exhausted searc
   assert.equal(validateRummyDeclaration({ handIds: hand, discardId: result.discardId, groups: result.groups, rules }).status, 'valid');
   assert.equal(suggestRummyDeclaration(hand, rules, { maxStates: 1 }).status, 'search_limit');
   assert.throws(() => suggestRummyDeclaration([...hand.slice(0, 13), hand[0]], rules), RangeError);
+});
+
+test('complete thirteen-card hands are recognized with and without a joker', () => {
+  const hand = [c('3'), c('4'), c('5'), d('8'), h('8'), s('8'), h('9'), h('10'), h('J'),
+    s('4'), s('5'), 'joker:0', s('7')];
+  assert.equal(findCompleteRummyHand(hand, rules).status, 'found');
+  assert.equal(findCompleteRummyHand(hand.map(id => id === 'joker:0' ? s('6') : id), rules).status, 'found');
+  assert.equal(findCompleteRummyHand(hand.map(id => id === 'joker:0' ? d('K') : id), rules).status, 'not_found');
 });

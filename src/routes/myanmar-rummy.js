@@ -117,8 +117,10 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const lastSettled = await one(db, `SELECT id FROM myanmar_rummy_rounds
     WHERE room_id=? AND phase='settled' ORDER BY id DESC LIMIT 1`, [roomId]);
   const resultRound = lastSettled ? await readRummyRound(db, Number(lastSettled.id)) : null;
+  const resultPlayers = resultRound?.state.players.includes(req.user.id)
+    ? await all(db, 'SELECT id, username FROM users WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(resultRound.state.players)]) : [];
   const lastResult = resultRound?.state.players.includes(req.user.id)
-    ? { id: resultRound.id, ...resultRound.state.settlement } : null;
+    ? { id: resultRound.id, ...resultRound.state.settlement, players: resultPlayers } : null;
   const { settings_json, ...rest } = room;
   res.json({ room: { ...rest, settings: JSON.parse(settings_json) }, members, game, lastResult });
 });

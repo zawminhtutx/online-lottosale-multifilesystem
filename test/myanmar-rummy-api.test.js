@@ -23,6 +23,7 @@ test('rummy API uses authenticated participants, server policy and private views
       await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
     }
     await applyLateUserColumns(db);
+    await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
     const users = [];
     for (let i = 0; i < 5; i++) {
       const role = i === 0 ? 'admin' : 'user';
@@ -106,6 +107,7 @@ test('rummy API uses authenticated participants, server policy and private views
     assert.notEqual(restartedTable.body.game.id, roundId);
     assert.equal(restartedTable.body.game.myHand.length, 13);
     assert.equal(restartedTable.body.lastResult.kind, 'wrong_show');
+    assert.deepEqual(restartedTable.body.lastResult.players.map(player => player.username).sort(), ['p1', 'p2', 'p3']);
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), 3);
     assert.equal(Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total), 256);
     assert.equal((await api(users[1], `/rounds/${roundId}/actions`, 'POST', { revision: 1,

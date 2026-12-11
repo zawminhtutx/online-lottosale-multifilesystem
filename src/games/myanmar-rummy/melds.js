@@ -144,7 +144,7 @@ export function arrangeRummyHand(handIds, rules) {
 
 // Finds a verified declaration without changing a hand or touching money. The caller must supply
 // the server-owned 14-card hand; an exhausted budget is not reported as "no valid arrangement".
-export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000 } = {}) {
+export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000, onlyDiscardId = null } = {}) {
   assertRules(rules);
   if (!Array.isArray(handIds) || handIds.length !== 14 || new Set(handIds).size !== 14 ||
       handIds.some((id) => !canonical.has(id)) || !Number.isSafeInteger(maxStates) || maxStates < 1) {
@@ -167,6 +167,7 @@ export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000 } =
   let states = 0;
   let limited = false;
   for (let discard = 0; discard < handIds.length; discard += 1) {
+    if (onlyDiscardId !== null && handIds[discard] !== onlyDiscardId) continue;
     const memo = new Set();
     const visit = (remaining, pure, naturals, represented, groups) => {
       if (!remaining) return !rules.requirePure || pure ? groups : null;
@@ -195,4 +196,11 @@ export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000 } =
     if (limited) return { status: 'search_limit' };
   }
   return { status: 'not_found' };
+}
+
+// Reuse the declaration search for exactly 13 cards, with a hypothetical unused card forced out.
+export function findCompleteRummyHand(handIds, rules) {
+  if (!Array.isArray(handIds) || handIds.length !== 13) throw new RangeError('Invalid hand');
+  const extra = [...canonical.keys()].find(id => !handIds.includes(id));
+  return suggestRummyDeclaration([...handIds, extra], rules, { onlyDiscardId: extra });
 }

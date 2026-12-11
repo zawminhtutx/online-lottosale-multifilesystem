@@ -7,7 +7,6 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/game_message.dart';
 import 'myanmar_rummy_table.dart';
-import 'myanmar_rummy_declare_dialog.dart';
 import 'shan_seats.dart' show shanPlayerName;
 
 class MyanmarRummyTableScreen extends StatefulWidget {
@@ -25,6 +24,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   final List<String> order = [];
   final Set<String> groupStarts = {};
   int? seenRound;
+  int? announcedResult;
 
   @override
   void initState() {
@@ -83,6 +83,16 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       order.addAll(ids.where((id) => !order.contains(id)));
       if (selected != null && !ids.contains(selected)) selected = null;
       setState(() { table = data; error = null; });
+      final result = data['lastResult'] as Map?;
+      final resultId = (result?['id'] as num?)?.toInt();
+      if (resultId != null && resultId != announcedResult) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && ModalRoute.of(context)?.isCurrent == true && announcedResult != resultId) {
+            announcedResult = resultId;
+            _showResult();
+          }
+        });
+      }
     } catch (e) { if (mounted && !quiet) setState(() => error = '$e'); }
     finally { loading = false; }
   }
@@ -131,44 +141,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     await _request('/myanmar-rummy/rounds/${game['id']}/actions', {'revision': game['revision'], 'action': action});
   }
 
-  Future<void> _suggest() async {
-    final game = table?['game'] as Map?;
-    if (game == null || busy) return;
-    setState(() => busy = true);
-    try {
-      final result = await Api.instance.post('/myanmar-rummy/rounds/${game['id']}/suggest') as Map;
-      if (!mounted) return;
-      if (result['status'] != 'found') {
-        GameMessages.of(context).showSnackBar(SnackBar(content: Text(result['status'] == 'search_limit' ? 'ရှာဖွေချိန် မလုံလောက်ပါ' : 'ပိတ်နိုင်သော ဖဲစီပုံ မတွေ့ပါ')));
-        return;
-      }
-      final cards = {for (final card in (game['myHand'] as List? ?? const []).whereType<Map>()) '${card['id']}': card};
-      String cardLabel(Object? id) {
-        final card = cards['$id'];
-        if (card == null) return '?';
-        if (card['joker'] == true) return card['color'] == 'red' ? 'Joker 🔴' : 'Joker ⚫';
-        final suit = switch (card['suit']) { 'spades' => '♠', 'hearts' => '♥', 'diamonds' => '♦', 'clubs' => '♣', _ => '' };
-        return '${card['rank']}$suit';
-      }
-      final groups = (result['groups'] as List? ?? const []).whereType<List>().toList();
-      final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-        title: const Text('ဖဲစီပုံ တွေ့ပါပြီ'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (var i = 0; i < groups.length; i++) Text('အုပ်စု ${i + 1} • ${groups[i].map(cardLabel).join('  ')}'),
-          const SizedBox(height: 8), Text('ပစ်ဖဲ • ${cardLabel(result['discardId'])}'),
-          const SizedBox(height: 8), const Text('Server စစ်ဆေးထားသော ဖဲစီပုံဖြင့် ပိတ်မလား။'),
-        ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('မပိတ်သေးပါ')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('ပိတ်မည်'))],
-      ));
-      if (confirm == true && mounted) {
-        setState(() => busy = false);
-        await _action({'type': 'declare', 'discardId': result['discardId'], 'groups': result['groups']});
-      }
-    } catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
-    finally { if (mounted) setState(() => busy = false); }
-  }
-
   Future<void> _autoArrange({bool automatic = false}) async {
     final game = table?['game'] as Map?;
     if (game == null || busy) return;
@@ -199,21 +171,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       if (groups.isEmpty && !automatic) GameMessages.of(context).showSnackBar(const SnackBar(content: Text('ဖဲအုပ်စု မတွေ့သေးပါ')));
     } catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) { setState(() => busy = false); await _load(); } }
-  }
-
-  Future<void> _manualDeclare(List<Map> cards) async {
-    final game = table?['game'] as Map?;
-    if (game == null || cards.length != 14 || busy) return;
-    final roundId = game['id'], revision = game['revision'];
-    final result = await showDialog<Map>(context: context, builder: (_) => MyanmarRummyDeclareDialog(cards: cards));
-    if (!mounted || result == null) return;
-    final current = table?['game'] as Map?;
-    if (current?['id'] != roundId || current?['revision'] != revision) {
-      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('ပွဲအခြေအနေ ပြောင်းသွားပါပြီ။ ပြန်စစ်ပါ။')));
-      return;
-    }
-    await _request('/myanmar-rummy/rounds/$roundId/actions', {'revision': revision,
-      'action': {'type': 'declare', 'discardId': result['discardId'], 'groups': result['groups']}});
   }
 
   void _sortHand(List<Map> cards, {required bool bySuit}) {
@@ -273,18 +230,30 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final result = table?['lastResult'] as Map?;
     if (result == null) return;
     final members = table?['members'] as List? ?? const [];
+    final resultPlayers = (result['players'] as List? ?? const []).whereType<Map>();
+    String username(Object? id) {
+      for (final player in resultPlayers) {
+        if (player['id'] == id && '${player['username'] ?? ''}'.isNotEmpty) return '${player['username']}';
+      }
+      for (final member in members.whereType<Map>()) {
+        if ((member['id'] ?? member['user_id']) == id && '${member['username'] ?? ''}'.isNotEmpty) return '${member['username']}';
+      }
+      return shanPlayerName(members, id);
+    }
     final balances = (result['balances'] as List? ?? const []).whereType<Map>();
     final units = (result['loneUnits'] as List? ?? const []).whereType<Map>();
     final fee = (result['feePerPlayer'] as num?)?.toInt() ?? 0;
     showDialog<void>(context: context, builder: (context) => AlertDialog(
       title: Text(result['kind'] == 'wrong_show' ? 'မှားပိတ် • စာရင်းရှင်း' : result['kind'] == 'abandonment' ? 'ကစားသူထွက်သွားသည် • စာရင်းရှင်း' : result['kind'] == 'no_winner' ? 'WIN WIN • စာရင်းရှင်း' : 'ပွဲပြီး စာရင်းရှင်း'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (result['kind'] == 'normal_win') Text('နိုင်သူ: ${username(result['winnerId'])}',
+          style: const TextStyle(fontWeight: FontWeight.bold)),
         Text(result['kind'] == 'no_winner' ? 'ဖဲအုပ်ကုန်သဖြင့် အကောက် ၅% သာ ကောက်ပါသည်။ လုံးဖဲ မရှင်းပါ။' : 'ပွဲကြေးနှင့် လုံးဖဲ ရှင်းပြီးနောက်၊ အကောက်ပါနုတ်ထားသော ရလဒ်'),
         for (final row in balances) Builder(builder: (context) {
           final id = row['userId'];
           final count = units.where((item) => item['userId'] == id).map((item) => item['units']).firstOrNull;
           final net = ((row['delta'] as num?)?.toInt() ?? 0) - fee;
-          return ListTile(dense: true, title: Text(shanPlayerName(members, id)),
+          return ListTile(dense: true, title: Text(username(id)),
             subtitle: Text(result['kind'] == 'no_winner' ? 'အကောက် $fee' : 'လုံးဖဲ ${count ?? 0} လုံး • အကောက် $fee'),
             trailing: Text('${net > 0 ? '+' : ''}$net point'));
         }),
@@ -332,8 +301,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         ],
         if (myTurn && game?['phase'] == 'turn_discard') ...[
           FilledButton(onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected}), child: const Text('ပစ်မည်')),
-          FilledButton(onPressed: busy ? null : () => _manualDeclare(hand), child: const Text('ကိုယ်တိုင်ပိတ်မည်')),
-          FilledButton(onPressed: busy ? null : _suggest, child: const Text('ဖဲစစ်ပြီး ပိတ်မည်')),
         ],
       ]))),
     ])));

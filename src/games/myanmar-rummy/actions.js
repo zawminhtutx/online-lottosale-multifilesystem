@@ -16,6 +16,24 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
   else if (action?.type === 'declare') next = declareRummy(round.state, { userId, discardId: action.discardId, groups: action.groups, revision, now });
   else throw new RangeError('Invalid rummy action');
   await writeRummyRound(tx, roundId, round.state.revision, next);
+  if (action?.type === 'draw' && next.phase === 'turn_discard') {
+    const hand = next.hands[userId].map(card => card.id);
+    const forbiddenDiscard = !next.rules.allowDiscardDrawn && next.lastDraw?.source === 'discard' ? next.lastDraw.id : null;
+    let suggestion = suggestRummyDeclaration(hand, next.rules);
+    if (suggestion.status === 'found' && suggestion.discardId === forbiddenDiscard) {
+      suggestion = { status: 'not_found' };
+      for (const discardId of hand.filter(id => id !== forbiddenDiscard)) {
+        const candidate = suggestRummyDeclaration(hand, next.rules, { onlyDiscardId: discardId });
+        if (candidate.status !== 'not_found') { suggestion = candidate; break; }
+      }
+    }
+    if (suggestion.status === 'search_limit') throw new Error('rummy_auto_win_search_limit');
+    if (suggestion.status === 'found') {
+      const declared = declareRummy(next, { userId, discardId: suggestion.discardId, groups: suggestion.groups, revision: next.revision, now });
+      await writeRummyRound(tx, roundId, next.revision, declared);
+      next = declared;
+    }
+  }
   let settlement = null;
   if (next.phase === 'scoring_pending') {
     const result = next.reason === 'wrong_show' ? await settleRummyWrongShow(tx, roundId)
