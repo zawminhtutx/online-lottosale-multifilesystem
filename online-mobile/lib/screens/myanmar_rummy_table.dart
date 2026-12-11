@@ -10,7 +10,8 @@ import 'shan_seats.dart' show shanPlayerName, shanSeatPosition, shanPointLabel;
 class MyanmarRummyTable extends StatelessWidget {
   const MyanmarRummyTable({super.key, required this.game, required this.members,
     required this.userId, required this.selectedId, required this.onSelect,
-    required this.onDraw, required this.onReorder, this.seconds, this.gameFee, this.loneRate});
+    required this.onDraw, required this.onReorder, this.seconds, this.gameFee, this.loneRate,
+    this.groupStarts = const {}});
 
   final Map game;
   final List members;
@@ -20,6 +21,7 @@ class MyanmarRummyTable extends StatelessWidget {
   final ValueChanged<String> onDraw;
   final void Function(String from, String to) onReorder;
   final int? seconds, gameFee, loneRate;
+  final Set<String> groupStarts;
 
   @override
   Widget build(BuildContext context) {
@@ -27,8 +29,9 @@ class MyanmarRummyTable extends StatelessWidget {
     final opponents = (game['players'] as List? ?? const []).where((id) => id != userId).toList();
     final turn = game['turnUserId'];
     final canDraw = game['phase'] == 'turn_draw' && turn == userId;
-    final players = game['players'] as List? ?? const [];
-    final canTakeFirstOpen = canDraw && game['revision'] == 0 && players.isNotEmpty && players.first == userId;
+    final canTakeDiscard = canDraw && game['canTakeDiscard'] == true;
+    final opening = game['revision'] == 0;
+    final showDiscard = game['hasPlayerDiscard'] == true;
     final counts = game['handCounts'] as Map? ?? const {};
     final indicators = game['indicators'] as Map?;
     return Container(
@@ -73,11 +76,11 @@ class MyanmarRummyTable extends StatelessWidget {
                       _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
                         (game['stockCount'] as num? ?? 0) > 0,
                         onTap: () => onDraw('stock'), height: pileHeight),
-                      _Pile(label: 'ဖွင့်ဖဲ', card: game['discardTop'] as Map?, enabled: canTakeFirstOpen && game['discardTop'] != null,
+                      if (showDiscard) _Pile(label: 'ပစ်ဖဲ', card: game['discardTop'] as Map?, enabled: canTakeDiscard && game['discardTop'] != null,
                         onTap: () => onDraw('discard'), height: pileHeight),
                     ]),
                   ),
-                  const Text('ဖွင့်ဖဲကို ပွဲစသူ ပထမအလှည့်တွင်သာ ယူနိုင်သည်',
+                  Text(opening ? 'ပွဲစသူသည် အထက်ဖဲကို ယူနိုင်သည်' : 'ကိုယ့်အလှည့်တွင် နောက်ဆုံးပစ်ဖဲကို စားနိုင်သည်',
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 9)),
                   ],
                 ])),
@@ -90,8 +93,10 @@ class MyanmarRummyTable extends StatelessWidget {
               child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: ConstrainedBox(
                 constraints: BoxConstraints(minWidth: constraints.maxWidth),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [for (final card in mine) _DraggableCard(card: card, height: cardHeight,
-                    selected: card['id'] == selectedId, onSelect: onSelect, onReorder: onReorder)]))))),
+                  children: [for (final card in mine) Padding(
+                    padding: EdgeInsets.only(left: groupStarts.contains(card['id']) ? 12 : 0),
+                    child: _DraggableCard(card: card, height: cardHeight,
+                      selected: card['id'] == selectedId, onSelect: onSelect, onReorder: onReorder))]))))),
           ]);
         },
       )),

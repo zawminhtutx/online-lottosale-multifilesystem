@@ -27,15 +27,18 @@ test('close settles the game without starting another and preserves the room', a
     await applyLateUserColumns(db);
     await db.execute({ sql: 'INSERT INTO settings(key,value) VALUES (?,?)', args: ['russian_settings', JSON.stringify({ enabled: true })] });
     const user = (await db.execute("INSERT INTO users(username,password_hash,role,name) VALUES ('close-test','!', 'user','Player') RETURNING id,role")).rows[0];
+    const second = (await db.execute("INSERT INTO users(username,password_hash,role,name) VALUES ('close-test-2','!', 'user','Player 2') RETURNING id")).rows[0];
     const userId = Number(user.id);
     const room = (await db.execute({ sql: "INSERT INTO russian_rooms(owner_id,kind,name) VALUES (?, 'private','test') RETURNING id", args: [userId] })).rows[0];
     await db.execute({ sql: 'INSERT INTO russian_room_members(room_id,user_id) VALUES (?,?)', args: [Number(room.id), userId] });
+    await db.execute({ sql: 'INSERT INTO russian_room_members(room_id,user_id) VALUES (?,?)', args: [Number(room.id), Number(second.id)] });
+    await db.execute({ sql: 'UPDATE russian_rooms SET top_rate=0,middle_rate=0,bottom_rate=0 WHERE id=?', args: [Number(room.id)] });
     const game = (await db.execute({ sql: "INSERT INTO russian_games(room_id,status,mode,rules_json,private_state,arrange_deadline_ms,showdown_until_ms) VALUES (?, 'showdown','all_pairs','{}','{}',1,?) RETURNING id", args: [Number(room.id), Date.now() + 60000] })).rows[0];
     await db.execute({ sql: 'INSERT INTO russian_game_seats(game_id,user_id,seat) VALUES (?,?,0)', args: [Number(game.id), userId] });
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     const url = `http://127.0.0.1:${server.address().port}/api/russian/games/${game.id}/result/close`;
-    const post = () => fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${signToken(user)}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ start_next: false }) });
+    const post = (body = { start_next: false }) => fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${signToken(user)}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal((await post()).status, 400);
     await db.execute({ sql: 'UPDATE russian_games SET showdown_until_ms=1 WHERE id=?', args: [Number(game.id)] });
     const response = await post();
@@ -43,6 +46,18 @@ test('close settles the game without starting another and preserves the room', a
     assert.deepEqual(await response.json(), { closed: true, started: false });
     assert.equal((await db.execute({ sql: "SELECT COUNT(*) AS n FROM russian_games WHERE room_id=? AND status IN ('arranging','showdown')", args: [Number(room.id)] })).rows[0].n, 0);
     assert.equal((await db.execute({ sql: 'SELECT status FROM russian_rooms WHERE id=?', args: [Number(room.id)] })).rows[0].status, 'open');
+    await db.execute({ sql: "UPDATE russian_games SET status='showdown', settled_at=NULL WHERE id=?", args: [Number(game.id)] });
+    const legacyClose = await post({});
+    assert.equal(legacyClose.status, 200);
+    assert.deepEqual(await legacyClose.json(), { closed: true, started: false });
+    assert.equal((await db.execute({ sql: "SELECT COUNT(*) AS n FROM russian_games WHERE room_id=? AND status IN ('arranging','showdown')", args: [Number(room.id)] })).rows[0].n, 0);
+    await db.execute({ sql: "UPDATE russian_games SET status='showdown', settled_at=NULL WHERE id=?", args: [Number(game.id)] });
+    const restart = await post({ start_next: true });
+    assert.equal(restart.status, 200);
+    const next = await restart.json();
+    assert.equal(next.closed, true);
+    assert.equal(next.started, true, next.message);
+    assert.notEqual(Number(next.game_id), Number(game.id));
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     db.close();

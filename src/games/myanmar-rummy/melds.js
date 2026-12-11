@@ -87,6 +87,61 @@ export function validateRummyDeclaration({ handIds, discardId, groups, rules }) 
   return melds ? { status: 'valid', melds } : { status: 'wrong_show' };
 }
 
+// Suggest adjacent groups for a player's current hand without declaring or moving any cards.
+// Maximise grouped cards, then prefer pure runs; all remaining cards are returned unchanged.
+export function arrangeRummyHand(handIds, rules) {
+  assertRules(rules);
+  if (!Array.isArray(handIds) || handIds.length < 1 || handIds.length > 14 ||
+      new Set(handIds).size !== handIds.length || handIds.some(id => !canonical.has(id))) {
+    throw new RangeError('Invalid hand');
+  }
+  const candidates = Array.from({ length: handIds.length }, () => []);
+  const visit = (start, indices, size) => {
+    if (indices.length === size) {
+      const ids = indices.map(i => handIds[i]);
+      const interpretations = rummyMeldInterpretations(ids, rules);
+      if (!interpretations.length) return;
+      const interpretation = interpretations.find(x => x.type === 'run' && x.pure)
+        ?? interpretations.find(x => x.type === 'run') ?? interpretations[0];
+      const mask = indices.reduce((value, i) => value | (1 << i), 0);
+      const represented = [...interpretation.representedFaces];
+      const ranked = ids.map(id => {
+        const card = canonical.get(id);
+        const rank = card.joker ? represented.shift()?.split(':')[0] : card.rank;
+        return { id, rank };
+      });
+      const lowAce = ranked.some(card => card.rank === 'A') && ranked.some(card => card.rank === '2');
+      if (interpretation.type === 'run') ranked.sort((a, b) =>
+        (a.rank === 'A' && lowAce ? -1 : RUMMY_RANKS.indexOf(a.rank)) -
+        (b.rank === 'A' && lowAce ? -1 : RUMMY_RANKS.indexOf(b.rank)));
+      const item = { mask, ids: ranked.map(card => card.id), type: interpretation.type, pure: interpretation.pure };
+      for (const index of indices) candidates[index].push(item);
+      return;
+    }
+    for (let i = start; i <= handIds.length - (size - indices.length); i++) visit(i + 1, [...indices, i], size);
+  };
+  for (const size of [3, 4, 5]) if (size <= handIds.length) visit(0, [], size);
+  const memo = new Map();
+  const solve = mask => {
+    if (!mask) return { covered: 0, pure: 0, groups: [] };
+    if (memo.has(mask)) return memo.get(mask);
+    const first = Math.clz32(mask & -mask) ^ 31;
+    let best = solve(mask & ~(1 << first));
+    for (const item of candidates[first]) {
+      if ((mask & item.mask) !== item.mask) continue;
+      const rest = solve(mask ^ item.mask);
+      const choice = { covered: rest.covered + item.ids.length, pure: rest.pure + (item.pure ? 1 : 0), groups: [item, ...rest.groups] };
+      if (choice.covered > best.covered || (choice.covered === best.covered && choice.pure > best.pure)) best = choice;
+    }
+    memo.set(mask, best);
+    return best;
+  };
+  const result = solve((1 << handIds.length) - 1);
+  const ordered = [...result.groups].sort((a, b) => Number(b.pure) - Number(a.pure) || (a.type === 'run' ? -1 : 1) - (b.type === 'run' ? -1 : 1));
+  const used = new Set(ordered.flatMap(group => group.ids));
+  return { groups: ordered.map(({ ids, type, pure }) => ({ ids, type, pure })), unmatched: handIds.filter(id => !used.has(id)) };
+}
+
 // Finds a verified declaration without changing a hand or touching money. The caller must supply
 // the server-owned 14-card hand; an exhausted budget is not reported as "no valid arrangement".
 export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000 } = {}) {

@@ -78,27 +78,26 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:spades:7'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:hearts:9'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 68')));
-    await tester.tap(find.byKey(const ValueKey('pile-ဖွင့်ဖဲ')));
     await tester.tap(find.byKey(const ValueKey('card-d0:spades:A')));
-    expect(draws, ['stock', 'discard']);
+    expect(draws, ['stock']);
     expect(selections, ['d0:spades:A']);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('open pile is disabled after the first turn', (tester) async {
+  testWidgets('next player can take the latest discarded card', (tester) async {
     tester.view.physicalSize = const Size(2400, 1080);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final draws = <String>[];
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
-      game: const {'players': [1, 2, 3], 'turnUserId': 2, 'phase': 'turn_draw', 'revision': 2,
+      game: const {'players': [1, 2, 3], 'turnUserId': 2, 'phase': 'turn_draw', 'revision': 2, 'hasPlayerDiscard': true, 'canTakeDiscard': true,
         'myHand': [], 'stockCount': 60, 'discardTop': {'id': 'd0:hearts:4', 'rank': '4', 'suit': 'hearts'}},
       userId: 2, members: const [], selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
     ))));
-    await tester.tap(find.byKey(const ValueKey('pile-ဖွင့်ဖဲ')));
+    await tester.tap(find.byKey(const ValueKey('pile-ပစ်ဖဲ')));
     await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 60')));
-    expect(draws, ['stock']);
+    expect(draws, ['discard', 'stock']);
     expect(tester.takeException(), isNull);
   });
 }

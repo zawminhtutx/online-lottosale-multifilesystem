@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:online_lotto_mobile/screens/russian_table.dart';
 import 'package:online_lotto_mobile/screens/russian_table_screen.dart';
 import 'package:online_lotto_mobile/services/session.dart';
+import 'package:online_lotto_mobile/widgets/playing_card.dart';
 
 List<Map<String, dynamic>> _hand(String suit) => [
   for (final rank in ['2','3','4','5','6','7','8','9','10','J','Q','K','A']) {'rank': rank, 'suit': suit},
@@ -17,6 +18,35 @@ Map _table(int id, String suit) => {
 };
 
 void main() {
+  testWidgets('saves execute in order when a player swaps during a slow save', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final session = Session()..user = {'id': 1, 'role': 'user'};
+    final first = Completer<Map>();
+    final sent = <Map<String, dynamic>>[];
+    await tester.pumpWidget(ChangeNotifierProvider<Session>.value(value: session,
+      child: MaterialApp(home: RussianTableScreen(roomId: 1, loadTableForTest: () async => _table(1, 'clubs'),
+        postDraftForTest: (_, body) { sent.add(body); return sent.length == 1 ? first.future : Future.value({'check': {}}); }))));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.byKey(const ValueKey('russian-stacked-hands')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(sent.length, 1);
+    Finder card(String rank) => find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['rank'] == rank && w.card?['suit'] == 'clubs');
+    await tester.tap(card('2'));
+    await tester.pump();
+    await tester.tap(card('3'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(sent.length, 1, reason: 'the second write must wait for the first');
+    first.complete({'check': {}});
+    await tester.pump();
+    await tester.pump();
+    expect(sent.length, 2);
+    expect((sent[1]['top'] as List).map((c) => c['rank']).take(2), ['3', '2']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    session.dispose();
+  });
   testWidgets('a new game replaces an unsent old hand and ignores its late save', (tester) async {
     tester.view.physicalSize = const Size(2400, 1080);
     tester.view.devicePixelRatio = 3;

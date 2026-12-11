@@ -1,6 +1,6 @@
 import { forbidden, notFound } from '../../errors.js';
 import { declareRummy, discardRummyCard, drawRummyCard, viewRummyRound } from './engine.js';
-import { suggestRummyDeclaration } from './melds.js';
+import { arrangeRummyHand, suggestRummyDeclaration } from './melds.js';
 import { settleRummyNormalWin, settleRummyWrongShow, settleRummyNoWinner } from './settle-round.js';
 import { readRummyRound, writeRummyRound } from './store.js';
 
@@ -35,4 +35,12 @@ export async function suggestRummyAction(tx, { roundId, userId }) {
   if (!state.players.includes(userId)) throw forbidden('Not a round participant');
   if (state.phase !== 'turn_discard' || state.turnUserId !== userId) throw new Error('invalid_turn');
   return suggestRummyDeclaration(state.hands[userId].map((card) => card.id), state.rules);
+}
+
+export async function suggestRummyHandOrder(tx, { roundId, userId }) {
+  const round = await readRummyRound(tx, roundId);
+  if (!round) throw notFound('Round not found');
+  if (!round.state.players.includes(userId)) throw forbidden('Not a round participant');
+  if (!['turn_draw', 'turn_discard'].includes(round.state.phase)) throw new Error('invalid_turn');
+  return { revision: round.state.revision, ...arrangeRummyHand(round.state.hands[userId].map(card => card.id), round.state.rules) };
 }

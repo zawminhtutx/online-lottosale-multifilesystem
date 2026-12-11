@@ -222,7 +222,8 @@ players.post('/games/:gameId/result/close', async (req, res) => {
   const { start_next: startNext } = z.object({ start_next: z.boolean().optional() }).parse(req.body ?? {});
   const closed = await withTransaction((tx) => closeRussianResult(tx, { gameId, userId: req.user.id }));
   if (!closed.closed) return res.json({ closed: false, started: false });
-  if (startNext === false) return res.json({ closed: true, started: false });
+  // Starting another paid game must always be an explicit action, never a close default.
+  if (startNext !== true) return res.json({ closed: true, started: false });
   try {
     const next = await withTransaction((tx) => startRussianGame(tx, { roomId: closed.roomId, userId: req.user.id, automatic: true }));
     res.json({ closed: true, started: true, game_id: next.id });

@@ -9,11 +9,14 @@ List<LedgerImportRow> parseLedgerImport(String text, int digits) {
   final seen = <String>{};
   final cell = RegExp(r'^\s*(\d{2,3})\s*-\s*([\d,]+)\s*$');
   final starts = RegExp(r'^\s*\d{2,3}\s*-');
+  final dateHeader = RegExp(r'^\s*\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?:\s|$)');
   final header = RegExp(r'^\s*\[[^\]\r\n]+\]\s+[^:\r\n]+:\s*');
   var index = 0;
   for (final raw in text.replaceAll('\r', '').split('\n')) {
     index++;
-    final parts = raw.replaceFirst(header, '').split('|');
+    final line = raw.replaceFirst(header, '');
+    if (dateHeader.hasMatch(line)) continue;
+    final parts = line.split('|');
     if (!parts.any(starts.hasMatch)) continue;
     for (final part in parts) {
       final match = cell.firstMatch(part);

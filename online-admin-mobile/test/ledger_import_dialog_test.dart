@@ -4,6 +4,20 @@ import 'package:online_lotto_admin/screens/ledger_import_dialog.dart';
 import 'package:online_lotto_admin/services/ledger_import.dart';
 
 void main() {
+  testWidgets('2D ledger imports pasted positive amounts', (tester) async {
+    List<LedgerImportRow>? imported;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () async {
+        imported = await showDialog<List<LedgerImportRow>>(context: context,
+          builder: (_) => const LedgerImportDialog(digits: 2));
+      }, child: const Text('Open'))))));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), "Lucky's\n11-12-2026 AM\n00-100|01-0\n02-100|03-100\nTotal-300(3%)");
+    await tester.tap(find.text('Import'));
+    await tester.pumpAndSettle();
+    expect(imported!.map((r) => '${r.number}:${r.units}'), ['00:100', '02:100', '03:100']);
+  });
   testWidgets('pasted split ledger returns positive entries without saving', (tester) async {
     List<LedgerImportRow>? imported;
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(

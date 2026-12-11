@@ -680,9 +680,6 @@ class _BetScreenState extends State<BetScreen> {
         leading: BackButton(onPressed: () => Navigator.of(context).pop()),
         title: Text(t == null ? 'အရောင်း' : '${t['description']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
         actions: [
-          if (session.isMaster && t != null)
-            IconButton(onPressed: busy || timeExpired ? null : _importLedger,
-              icon: const Icon(Icons.file_upload_outlined), tooltip: 'Ledger Import'),
           if (t != null)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
@@ -785,6 +782,10 @@ class _BetScreenState extends State<BetScreen> {
                           GlassButton(icon: Icons.shopping_bag_outlined, label: 'အဝယ်', onPressed: _buyExtras),
                           const SizedBox(width: 6),
                         ],
+                        if (session.isMaster && t != null)
+                          IconButton(key: const ValueKey('ledger-import'),
+                            onPressed: busy || timeExpired ? null : _importLedger,
+                            icon: const Icon(Icons.file_upload_outlined, color: Colors.white), tooltip: 'Ledger Import'),
                         GlassButton(icon: Icons.receipt_long, label: 'စလစ်', onPressed: _openSlips),
                       ]),
                     ),

@@ -244,9 +244,9 @@ class RussianTable extends StatelessWidget {
 
   // Each tier is a small fan; the three tiers overlap vertically, back to front.
   Widget _stackedHands(Map<String, List<RussianCard>> hands, double card) {
-    final cardWidth = card * .66;
-    final fanStep = cardWidth * .38;
-    final rowStep = card * .43;
+    final cardWidth = card * .72;
+    final fanStep = cardWidth * .48;
+    final rowStep = card * .58;
     final stackWidth = cardWidth + fanStep * 4;
     return SizedBox(
       key: const ValueKey('russian-stacked-hands'),
@@ -266,14 +266,18 @@ class RussianTable extends StatelessWidget {
   }
 
   Widget _fan(List<RussianCard> cards, double height) {
-    final width = height * .66;
-    final step = width * .38;
+    final width = height * .72;
+    final step = width * .48;
     return SizedBox(
       width: width + (cards.isEmpty ? 0 : cards.length - 1) * step,
       height: height,
       child: Stack(clipBehavior: Clip.none, children: [
         for (var i = 0; i < cards.length; i++)
-          Positioned(left: i * step, top: 0, child: _card(cards[i], height: height)),
+          Positioned(left: i * step, top: 0, child: Transform.rotate(
+            key: ValueKey('russian-fan-card-$i'),
+            angle: (i - (cards.length - 1) / 2) * .035,
+            alignment: Alignment.bottomCenter,
+            child: _card(cards[i], height: height))),
       ]),
     );
   }
@@ -1059,6 +1063,7 @@ class RussianTable extends StatelessWidget {
     required double height,
     bool lifted = false,
   }) {
-    return PlayingCardView(card: card, height: height, lifted: lifted);
+    return PlayingCardView(card: card, height: height, lifted: lifted,
+      pipAlignment: const Alignment(.9, .9));
   }
 }

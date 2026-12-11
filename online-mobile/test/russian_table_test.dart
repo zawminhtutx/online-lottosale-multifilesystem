@@ -64,6 +64,12 @@ void main() {
     expect(rects[1].top, lessThan(rects[2].top));
     expect(rects[0].bottom, greaterThan(rects[1].top));
     expect(rects[1].bottom, greaterThan(rects[2].top));
+    final rotated = tester.widget<Transform>(find.descendant(of: tiers.first,
+      matching: find.byKey(const ValueKey('russian-fan-card-0'))));
+    expect(rotated.transform.storage[1], isNot(0));
+    final card = tester.widget<PlayingCardView>(find.descendant(of: tiers.first,
+      matching: find.byType(PlayingCardView)).first);
+    expect(card.pipAlignment, const Alignment(.9, .9));
   });
   testWidgets('the felt lays out three lanes, the rail and every other seat', (tester) async {
     final cards = hand();

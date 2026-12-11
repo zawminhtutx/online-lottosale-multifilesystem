@@ -4,7 +4,7 @@ import { requireRole } from '../auth.js';
 import { all, db, one, withTransaction } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { broadcast } from '../live.js';
-import { applyRummyAction, suggestRummyAction } from '../games/myanmar-rummy/actions.js';
+import { applyRummyAction, suggestRummyAction, suggestRummyHandOrder } from '../games/myanmar-rummy/actions.js';
 import { viewRummyRound } from '../games/myanmar-rummy/engine.js';
 import { createRummyRoom, joinRummyRoom, leaveRummyRoom, settingsSchema } from '../games/myanmar-rummy/rooms.js';
 import { restartRummyAfterWrongShow } from '../games/myanmar-rummy/restart-round.js';
@@ -138,7 +138,7 @@ players.post('/rounds/:roundId/actions', async (req, res) => {
     return applyRummyAction(tx, { roundId, userId: req.user.id, ...body });
   }); }
   catch (error) {
-    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_first_turn_only','card_not_owned','cannot_return_drawn_discard','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
+    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_not_available','card_not_owned','cannot_return_drawn_discard','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
     throw error;
   }
   const round = await readRummyRound(db, roundId);
@@ -152,6 +152,11 @@ players.post('/rounds/:roundId/actions', async (req, res) => {
 players.post('/rounds/:roundId/suggest', async (req, res) => {
   const roundId = id.parse(req.params.roundId);
   try { res.json(await suggestRummyAction(db, { roundId, userId: req.user.id })); }
+  catch (error) { if (error.message === 'invalid_turn') throw badRequest(error.message); throw error; }
+});
+players.post('/rounds/:roundId/auto-arrange', async (req, res) => {
+  const roundId = id.parse(req.params.roundId);
+  try { res.json(await suggestRummyHandOrder(db, { roundId, userId: req.user.id })); }
   catch (error) { if (error.message === 'invalid_turn') throw badRequest(error.message); throw error; }
 });
 router.use('/myanmar-rummy', players);

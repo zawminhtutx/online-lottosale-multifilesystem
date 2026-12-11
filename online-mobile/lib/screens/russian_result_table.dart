@@ -31,7 +31,7 @@ class RussianResultTable extends StatelessWidget {
       Widget cards(Map seat, String tier) {
         final list = (seat[tier] as List? ?? const []).cast<Map>();
         return Wrap(spacing: 5, runSpacing: 5, children: list.map((card) =>
-          PlayingCardView(card: card, height: 62)).toList());
+          PlayingCardView(card: card, height: 62, pipAlignment: const Alignment(.9, .9))).toList());
       }
       showDialog<void>(context: context, builder: (context) => AlertDialog(
         title: Text('${name(pair['a'])}  နှင့်  ${name(pair['b'])}'),

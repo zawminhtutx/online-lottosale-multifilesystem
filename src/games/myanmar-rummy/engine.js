@@ -19,6 +19,7 @@ export function newRummyRound({ players, rules, deck, now = Date.now() }) {
     hands: Object.fromEntries(players.map((id, index) => [id, dealt.hands[index]])),
     stock: dealt.stock, discard: dealt.discard, muck: [], eliminated: [], winnerId: null,
     upperIndicator: structuredClone(dealt.discard[0]), lowerIndicator: structuredClone(dealt.lowerIndicator),
+    lastDiscardBy: null,
   };
 }
 
@@ -40,9 +41,14 @@ function nextPlayer(state, userId) {
 export function drawRummyCard(previous, { userId, source, revision, now = Date.now() }) {
   requireTurn(previous, userId, 'turn_draw', revision, now);
   if (!['stock', 'discard'].includes(source)) throw new Error('invalid_source');
-  // Only the first player, on the first action of the round, can take the original face-up card.
-  if (source === 'discard' && (previous.revision !== 0 || previous.players[0] !== userId)) {
-    throw new Error('discard_first_turn_only');
+  // The opening player can take the upper indicator; after that only the next player can take
+  // the most recently discarded card. Older cards in the pile are never selectable.
+  const opening = previous.revision === 0 && previous.players[0] === userId;
+  const hasPlayerDiscard = previous.lastDiscardBy === undefined
+    ? previous.revision > 0 && previous.discard.length > 0
+    : previous.lastDiscardBy !== null;
+  if (source === 'discard' && !opening && !hasPlayerDiscard) {
+    throw new Error('discard_not_available');
   }
   const state = structuredClone(previous);
   if (source === 'stock' && state.stock.length === 0) {
@@ -55,6 +61,7 @@ export function drawRummyCard(previous, { userId, source, revision, now = Date.n
   const drawn = source === 'stock' ? state.stock.pop() : state.discard.pop();
   if (!drawn) throw new Error('discard_empty');
   state.hands[userId].push(drawn);
+  if (source === 'discard') state.lastDiscardBy = null;
   state.lastDraw = { id: drawn.id, source };
   state.phase = 'turn_discard';
   // Once a card is drawn, the player chooses and discards it in their own time.
@@ -72,6 +79,7 @@ export function discardRummyCard(previous, { userId, cardId, revision, now = Dat
     throw new Error('cannot_return_drawn_discard');
   }
   state.discard.push(state.hands[userId].splice(index, 1)[0]);
+  state.lastDiscardBy = userId;
   state.lastDraw = null;
   // The player may declare after drawing the last stock card. Once they discard instead,
   // the exhausted round ends without a winner; the discard pile is never recycled.
@@ -132,6 +140,11 @@ export function viewRummyRound(state, userId, now = Date.now()) {
     turnUserId: state.turnUserId, deadlineMs: null, serverNowMs: now,
     myHand: structuredClone(state.hands[userId]), stockCount: state.stock.length,
     discardTop: structuredClone(state.discard.at(-1) ?? null), discardCount: state.discard.length,
+    lastDiscardBy: state.lastDiscardBy ?? null,
+    hasPlayerDiscard: state.lastDiscardBy === undefined ? state.revision > 0 && state.discard.length > 0 : state.lastDiscardBy !== null,
+    canTakeDiscard: state.phase === 'turn_draw' && state.turnUserId === userId && state.discard.length > 0 &&
+      (state.revision === 0 && state.players[0] === userId ||
+       (state.lastDiscardBy === undefined ? state.revision > 0 : state.lastDiscardBy !== null)),
     handCounts: Object.fromEntries(state.players.map((id) => [id, state.hands[id].length])),
     eliminated: [...state.eliminated], winnerId: state.winnerId,
     indicators: state.upperIndicator && state.lowerIndicator

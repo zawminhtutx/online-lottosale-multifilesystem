@@ -22,6 +22,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   bool busy = false, loading = false;
   Timer? timer;
   final List<String> order = [];
+  final Set<String> groupStarts = {};
   int? seenRound;
 
   @override
@@ -49,15 +50,19 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
 
   Future<void> _load({bool quiet = false}) async {
     if (busy || loading || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-        (quiet && ModalRoute.of(context)?.isCurrent != true)) return;
+        (quiet && ModalRoute.of(context)?.isCurrent != true)) { return; }
     loading = true;
     try {
       final data = await Api.instance.get('/myanmar-rummy/rooms/${widget.roomId}/table') as Map;
       if (!mounted) return;
       final game = data['game'] as Map?;
+      final current = table?['game'] as Map?;
+      if (game?['id'] == current?['id'] && game?['revision'] is num && current?['revision'] is num &&
+          (game!['revision'] as num) < (current!['revision'] as num)) { return; }
       final round = (game?['id'] as num?)?.toInt();
       final ids = (game?['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
-      if (seenRound != round) { order.clear(); selected = null; seenRound = round; }
+      if (seenRound != round) { order.clear(); groupStarts.clear(); selected = null; seenRound = round; }
+      if (order.length != ids.length || !order.toSet().containsAll(ids)) { groupStarts.clear(); }
       order.removeWhere((id) => !ids.contains(id));
       order.addAll(ids.where((id) => !order.contains(id)));
       if (selected != null && !ids.contains(selected)) selected = null;
@@ -78,6 +83,34 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final rawGame = table?['game'] as Map?;
     final game = rawGame?['phase'] == 'settled' ? null : rawGame;
     if (game == null) return;
+    if (action['type'] == 'draw') {
+      if (busy) return;
+      setState(() => busy = true);
+      try {
+        final result = await Api.instance.post('/myanmar-rummy/rounds/${game['id']}/actions',
+          {'revision': game['revision'], 'action': action}) as Map;
+        if (!mounted) return;
+        final view = result['view'] as Map?;
+        if (view != null && view['phase'] == 'turn_discard' && table?['game']?['id'] == game['id']) {
+          final ids = (view['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
+          setState(() {
+            table = {...?table, 'game': {'id': game['id'], ...view}};
+            order.removeWhere((id) => !ids.contains(id));
+            order.addAll(ids.where((id) => !order.contains(id)));
+            groupStarts.clear();
+            selected = null;
+            busy = false;
+          });
+          await _autoArrange(automatic: true);
+          return;
+        }
+      } catch (e) {
+        if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      } finally {
+        if (mounted && busy) { setState(() => busy = false); await _load(); }
+      }
+      return;
+    }
     await _request('/myanmar-rummy/rounds/${game['id']}/actions', {'revision': game['revision'], 'action': action});
   }
 
@@ -119,6 +152,38 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     finally { if (mounted) setState(() => busy = false); }
   }
 
+  Future<void> _autoArrange({bool automatic = false}) async {
+    final game = table?['game'] as Map?;
+    if (game == null || busy) return;
+    final id = game['id'], revision = game['revision'];
+    final handIds = (game['myHand'] as List? ?? const []).whereType<Map>().map((c) => '${c['id']}').toSet();
+    setState(() => busy = true);
+    try {
+      final result = await Api.instance.post('/myanmar-rummy/rounds/$id/auto-arrange') as Map;
+      if (!mounted) return;
+      final current = table?['game'] as Map?;
+      if (current?['id'] != id || current?['revision'] != revision || result['revision'] != revision) {
+        GameMessages.of(context).showSnackBar(const SnackBar(content: Text('ဖဲအခြေအနေ ပြောင်းသွားပါပြီ။ ထပ်စီပါ။')));
+        return;
+      }
+      final groups = (result['groups'] as List? ?? const []).whereType<Map>()
+        .map((g) => (g['ids'] as List? ?? const []).map((v) => '$v').toList()).where((g) => g.isNotEmpty).toList();
+      final unmatched = (result['unmatched'] as List? ?? const []).map((v) => '$v').toList();
+      final arranged = [...groups.expand((g) => g), ...unmatched];
+      if (arranged.length != handIds.length || arranged.toSet().length != handIds.length || !arranged.toSet().containsAll(handIds)) {
+        throw StateError('Invalid hand arrangement');
+      }
+      setState(() {
+        order..clear()..addAll(arranged);
+        groupStarts.clear();
+        for (final group in groups.skip(1)) { groupStarts.add(group.first); }
+        if (groups.isNotEmpty && unmatched.isNotEmpty) groupStarts.add(unmatched.first);
+      });
+      if (groups.isEmpty && !automatic) GameMessages.of(context).showSnackBar(const SnackBar(content: Text('ဖဲအုပ်စု မတွေ့သေးပါ')));
+    } catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    finally { if (mounted) { setState(() => busy = false); await _load(); } }
+  }
+
   Future<void> _manualDeclare(List<Map> cards) async {
     final game = table?['game'] as Map?;
     if (game == null || cards.length != 14 || busy) return;
@@ -144,7 +209,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       final secondary = bySuit ? rank(a).compareTo(rank(b)) : suit(a).compareTo(suit(b));
       return primary != 0 ? primary : secondary != 0 ? secondary : '${a['id']}'.compareTo('${b['id']}');
     });
-    setState(() { order..clear()..addAll(sorted.map((card) => '${card['id']}')); });
+    setState(() { groupStarts.clear(); order..clear()..addAll(sorted.map((card) => '${card['id']}')); });
   }
 
   Future<bool> _leave() async {
@@ -201,21 +266,27 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     }, child: Scaffold(body: Stack(children: [
       if (table == null) Center(child: error == null ? const CircularProgressIndicator() : Text(error!))
       else MyanmarRummyTable(game: {...?game, 'myHand': hand}, members: table?['members'] as List? ?? const [],
-        userId: myId ?? 0, selectedId: selected, seconds: seconds,
+        userId: myId ?? 0, selectedId: selected, seconds: seconds, groupStarts: groupStarts,
         gameFee: (settings?['gameFee'] as num?)?.toInt(), loneRate: (settings?['loneRate'] as num?)?.toInt(),
         onSelect: (id) => setState(() => selected = selected == id ? null : id),
         onDraw: (source) { if (!busy) _action({'type': 'draw', 'source': source}); },
-        onReorder: (from, to) => setState(() { order.remove(from); final index = order.indexOf(to); order.insert(index < 0 ? order.length : index, from); })),
+        onReorder: (from, to) => setState(() { groupStarts.clear(); order.remove(from); final index = order.indexOf(to); order.insert(index < 0 ? order.length : index, from); })),
       Positioned(top: 4, left: 4, child: SafeArea(child: IconButton(color: Colors.white, icon: const Icon(Icons.arrow_back),
         onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); }))),
       Positioned(top: 5, right: 8, child: SafeArea(child: Wrap(spacing: 5, children: [
+        if (hand.isNotEmpty) FilledButton(onPressed: busy ? null : () => _autoArrange(), child: const Text('Auto ဖဲစီမည်')),
         if (hand.isNotEmpty) PopupMenuButton<String>(tooltip: 'ဖဲစီရန်', iconColor: Colors.white, onSelected: (value) => _sortHand(hand, bySuit: value == 'suit'),
           itemBuilder: (_) => const [PopupMenuItem(value: 'suit', child: Text('အပွင့်အလိုက်စီမည်')),
             PopupMenuItem(value: 'rank', child: Text('နံပါတ်အလိုက်စီမည်'))]),
         if (table?['lastResult'] != null) FilledButton(onPressed: _showResult, child: const Text('စာရင်းရှင်း')),
         if (game == null || game['phase'] == 'settled') FilledButton(onPressed: busy ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start'), child: const Text('ပွဲစမည်')),
+        if (myTurn && game?['phase'] == 'turn_draw') ...[
+          FilledButton(onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'}), child: const Text('ဖဲဆွဲ')),
+          if (game?['canTakeDiscard'] == true) FilledButton(onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
+            child: Text(game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်')),
+        ],
         if (myTurn && game?['phase'] == 'turn_discard') ...[
-          FilledButton(onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected}), child: const Text('Next • ဖဲပစ်မည်')),
+          FilledButton(onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected}), child: const Text('ပစ်မည်')),
           FilledButton(onPressed: busy ? null : () => _manualDeclare(hand), child: const Text('ကိုယ်တိုင်ပိတ်မည်')),
           FilledButton(onPressed: busy ? null : _suggest, child: const Text('ဖဲစစ်ပြီး ပိတ်မည်')),
         ],

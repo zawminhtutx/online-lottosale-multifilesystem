@@ -113,6 +113,11 @@ test('rummy API uses authenticated participants, server policy and private views
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), 3);
     const nextId = restartedTable.body.game.id;
     const firstView = (await api(users[1], `/rooms/${roomId}/table`)).body.game;
+    const arranged = await api(users[1], `/rounds/${nextId}/auto-arrange`, 'POST', {});
+    assert.equal(arranged.status, 200);
+    assert.equal((await api(users[4], `/rounds/${nextId}/auto-arrange`, 'POST', {})).status, 403);
+    assert.equal(arranged.body.revision, firstView.revision);
+    assert.deepEqual([...arranged.body.groups.flatMap(group => group.ids), ...arranged.body.unmatched].sort(), firstView.myHand.map(card => card.id).sort());
     const openCardId = firstView.discardTop.id;
     const openDraw = await api(users[1], `/rounds/${nextId}/actions`, 'POST', { revision: 0,
       action: { type: 'draw', source: 'discard' } });
@@ -122,15 +127,14 @@ test('rummy API uses authenticated participants, server policy and private views
     const nextTurn = await api(users[1], `/rounds/${nextId}/actions`, 'POST', { revision: 1,
       action: { type: 'discard', cardId: openDraw.body.view.myHand[0].id } });
     assert.equal(nextTurn.status, 200);
-    const forbiddenDraw = await api(users[2], `/rounds/${nextId}/actions`, 'POST', { revision: 2,
+    const forbiddenDraw = await api(users[3], `/rounds/${nextId}/actions`, 'POST', { revision: 2,
       action: { type: 'draw', source: 'discard' } });
     assert.equal(forbiddenDraw.status, 400);
-    assert.equal(forbiddenDraw.body.error, 'discard_first_turn_only');
     const nextView = (await api(users[2], `/rooms/${roomId}/table`)).body.game;
     assert.equal(nextView.revision, 2);
     assert.equal(nextView.myHand.length, 13);
     const allowedDraw = await api(users[2], `/rounds/${nextId}/actions`, 'POST', { revision: 2,
-      action: { type: 'draw', source: 'stock' } });
+      action: { type: 'draw', source: 'discard' } });
     assert.equal(allowedDraw.status, 200);
     assert.equal(allowedDraw.body.view.myHand.length, 14);
   } finally {

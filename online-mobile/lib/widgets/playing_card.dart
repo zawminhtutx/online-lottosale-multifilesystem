@@ -7,12 +7,14 @@ class PlayingCardView extends StatelessWidget {
     required this.card,
     required this.height,
     this.lifted = false,
+    this.pipAlignment = const Alignment(0.04, 0.38),
   });
 
   /// `null` draws the card back; otherwise the server's rank/suit object is drawn face up.
   final Map? card;
   final double height;
   final bool lifted;
+  final AlignmentGeometry pipAlignment;
 
   static const _suits = {
     'spades': '♠',
@@ -65,7 +67,7 @@ class PlayingCardView extends StatelessWidget {
           Align(
             // Keep the pip below the corner index. Centering a large Unicode suit glyph vertically
             // makes its upper edge collide with the rank on short cards in a fanned hand.
-            alignment: const Alignment(0.04, 0.38),
+            alignment: pipAlignment,
             child: joker
                 ? RotatedBox(
                     quarterTurns: 3,

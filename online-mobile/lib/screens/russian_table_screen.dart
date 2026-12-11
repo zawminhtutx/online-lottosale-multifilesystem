@@ -126,6 +126,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   int? _readAtMs;
   int _loadsIssued = 0, _loadsApplied = 0;
   int _draftRequest = 0;
+  Future<void>? _draftPostTail;
 
   void _refreshForTest() => _load();
 
@@ -160,6 +161,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
         if (game == null) {
           _debounce?.cancel();
           _draftRequest++;
+          _draftPostTail = null;
           _arrangeOpen = false;
           _railOrder = null;
           _orderGame = null;
@@ -175,6 +177,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           if (_orderGame != currentId) {
             _debounce?.cancel();
             _draftRequest++;
+            _draftPostTail = null;
             _orderGame = currentId;
             _arrangeOpen = false;
             _railOrder = [...hand];
@@ -545,14 +548,20 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     );
   }
 
-  Future<void> _postDraft({bool submit = false}) async {
+  Future<bool> _postDraft({bool submit = false}) async {
     final game = _game;
     final draft = _draft;
-    if (game == null || draft == null || game['status'] != 'arranging') return;
+    if (game == null || draft == null || game['status'] != 'arranging') return false;
     final gameId = game['id'];
     final sent = draft.copy();
     final request = ++_draftRequest;
+    final previous = _draftPostTail;
+    final completed = Completer<void>();
+    final tail = completed.future;
+    _draftPostTail = tail;
     try {
+      if (previous != null) await previous;
+      if (!mounted || _game?['id'] != gameId || !identical(_draft, draft) || request != _draftRequest) return false;
       final answer = widget.postDraftForTest != null
           ? await widget.postDraftForTest!((gameId as num).toInt(), sent.toBody(submit: submit))
           : await Api.instance.post(
@@ -560,15 +569,19 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                 sent.toBody(submit: submit),
               )
               as Map;
-      if (!mounted || _game?['id'] != gameId || !identical(_draft, draft) || request != _draftRequest) return;
+      if (!mounted || _game?['id'] != gameId || !identical(_draft, draft) || request != _draftRequest) return false;
       setState(() {
         if (draft.sameAs(sent)) _check = answer['check'] as Map?;
         _sent = sent;
       });
-      if (submit) await _load();
+      return true;
     } catch (e) {
       if (mounted && _game?['id'] == gameId && request == _draftRequest)
         GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return false;
+    } finally {
+      completed.complete();
+      if (identical(_draftPostTail, tail)) _draftPostTail = null;
     }
   }
 
@@ -635,8 +648,12 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       );
       if (go != true || !mounted) return;
     }
-    _sendDraft(submit: true);
-    if (mounted) setState(() => _arrangeOpen = false);
+    _debounce?.cancel();
+    setState(() => busy = true);
+    final saved = await _postDraft(submit: true);
+    if (!mounted) return;
+    setState(() { busy = false; if (saved) _arrangeOpen = false; });
+    if (saved) await _load();
   }
 
   Future<void> _leave() async {
