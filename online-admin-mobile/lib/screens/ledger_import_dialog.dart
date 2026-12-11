@@ -22,10 +22,14 @@ class LedgerImportDialog extends StatefulWidget {
 
 class _LedgerImportDialogState extends State<LedgerImportDialog> {
   final text = TextEditingController();
+  final unit = TextEditingController(text: '25');
+  final unitFocus = FocusNode();
+  bool changeUnit = false;
+  bool unitToMoney = true;
   String? error;
   bool loading = false;
   @override
-  void dispose() { text.dispose(); super.dispose(); }
+  void dispose() { text.dispose(); unit.dispose(); unitFocus.dispose(); super.dispose(); }
 
   Future<void> _files() async {
     setState(() { loading = true; error = null; });
@@ -46,7 +50,19 @@ class _LedgerImportDialogState extends State<LedgerImportDialog> {
 
   void _import() {
     try {
-      final rows = parseLedgerImport(text.text, widget.digits);
+      var rows = parseLedgerImport(text.text, widget.digits);
+      if (changeUnit) {
+        final factor = int.tryParse(unit.text.trim());
+        if (factor == null || factor <= 0) throw const FormatException('Unit to change တွင် 1 နှင့်အထက် ကိန်းပြည့် ထည့်ပါ');
+        rows = rows.map((row) {
+          if (!unitToMoney && row.units % factor != 0) {
+            throw FormatException('${row.number}: ${row.units} ကို $factor ဖြင့် စား၍ ကိန်းပြည့်မရပါ');
+          }
+          final converted = unitToMoney ? row.units * factor : row.units ~/ factor;
+          if (converted > 2147483647) throw FormatException('${row.number}: ပြောင်းလဲပြီး ယူနစ် များလွန်းပါသည်');
+          return LedgerImportRow(row.number, converted);
+        }).toList();
+      }
       Navigator.pop(context, rows);
     } on FormatException catch (e) { setState(() => error = e.message); }
   }
@@ -57,7 +73,24 @@ class _LedgerImportDialogState extends State<LedgerImportDialog> {
     content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('Telegram စာမျက်နှာအားလုံးကို ဆက်တိုက် paste လုပ်ပါ၊ သို့မဟုတ် text file များကို ရွေးပါ။ Import ပြီး စာရင်းစစ်ကာ Save နှိပ်ပါ။'),
       Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: loading ? null : _files, icon: const Icon(Icons.file_open), label: const Text('Text file ရွေးရန်'))),
-      Flexible(child: TextField(controller: text, minLines: 8, maxLines: 14, keyboardType: TextInputType.multiline,
+      Row(children: [
+        Expanded(child: TextField(key: const ValueKey('unit-to-change'), controller: unit, focusNode: unitFocus,
+          keyboardType: TextInputType.number, onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: 'Unit to change'))),
+        IconButton(key: const ValueKey('unit-direction'), tooltip: 'ပြောင်းလဲမည့် ဦးတည်ချက်',
+          onPressed: () => setState(() => unitToMoney = !unitToMoney), icon: const Icon(Icons.swap_horiz)),
+        Flexible(child: Text(unitToMoney ? 'Unit → ငွေ' : 'ငွေ → Unit')),
+      ]),
+      CheckboxListTile(key: const ValueKey('unit-change'), contentPadding: EdgeInsets.zero,
+        title: Text('${unit.text.isEmpty ? 'Unit' : unit.text} unit change'), value: changeUnit,
+        onChanged: (value) {
+          setState(() {
+            changeUnit = value ?? false;
+            if (!changeUnit) unit.text = '1';
+          });
+          if (!changeUnit) unitFocus.requestFocus();
+        }),
+      Flexible(child: TextField(key: const ValueKey('ledger-text'), controller: text, minLines: 8, maxLines: 14, keyboardType: TextInputType.multiline,
         decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Ledger စာသား paste လုပ်ပါ'))),
       if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
     ])),

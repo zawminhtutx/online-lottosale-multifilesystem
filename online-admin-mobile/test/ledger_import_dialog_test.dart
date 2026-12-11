@@ -13,7 +13,7 @@ void main() {
       }, child: const Text('Open'))))));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), "Lucky's\n11-12-2026 AM\n00-100|01-0\n02-100|03-100\nTotal-300(3%)");
+    await tester.enterText(find.byKey(const ValueKey('ledger-text')), "Lucky's\n11-12-2026 AM\n00-100|01-0\n02-100|03-100\nTotal-300(3%)");
     await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     expect(imported!.map((r) => '${r.number}:${r.units}'), ['00:100', '02:100', '03:100']);
@@ -27,9 +27,34 @@ void main() {
       }, child: const Text('Open'))))));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '000-1|001-0\nPage-1\n[12/11/2026 11:45 AM] A: 002-5|003-0');
+    await tester.enterText(find.byKey(const ValueKey('ledger-text')), '000-1|001-0\nPage-1\n[12/11/2026 11:45 AM] A: 002-5|003-0');
     await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     expect(imported!.map((r) => '${r.number}:${r.units}'), ['000:1', '002:5']);
+  });
+  testWidgets('unit conversion multiplies or divides and rejects fractional units', (tester) async {
+    List<LedgerImportRow>? imported;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(
+      body: TextButton(onPressed: () async {
+        imported = await showDialog<List<LedgerImportRow>>(context: context,
+          builder: (_) => const LedgerImportDialog(digits: 2));
+      }, child: const Text('Open'))))));
+    await tester.tap(find.text('Open')); await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ledger-text')), '00-100');
+    await tester.tap(find.byKey(const ValueKey('unit-change'))); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('unit-direction'))); await tester.pumpAndSettle();
+    await tester.tap(find.text('Import')); await tester.pumpAndSettle();
+    expect(imported!.single.units, 4);
+    await tester.tap(find.text('Open')); await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ledger-text')), '00-3');
+    await tester.tap(find.byKey(const ValueKey('unit-change'))); await tester.pumpAndSettle();
+    await tester.tap(find.text('Import')); await tester.pumpAndSettle();
+    expect(imported!.single.units, 75);
+    await tester.tap(find.text('Open')); await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ledger-text')), '00-26');
+    await tester.tap(find.byKey(const ValueKey('unit-change'))); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('unit-direction'))); await tester.pumpAndSettle();
+    await tester.tap(find.text('Import')); await tester.pumpAndSettle();
+    expect(find.textContaining('ကိန်းပြည့်မရပါ'), findsOneWidget);
   });
 }
