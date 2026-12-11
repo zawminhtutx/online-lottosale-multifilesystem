@@ -15,6 +15,10 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
   else if (action?.type === 'discard') next = discardRummyCard(round.state, { userId, cardId: action.cardId, revision, now });
   else if (action?.type === 'declare') next = declareRummy(round.state, { userId, discardId: action.discardId, groups: action.groups, revision, now });
   else throw new RangeError('Invalid rummy action');
+  // Only the authenticated drawing player receives the private card, even if an automatic win
+  // moves it out of the hand before the response is built.
+  const drawnCard = action?.type === 'draw' && next.phase === 'turn_discard'
+    ? structuredClone(next.hands[userId].at(-1)) : null;
   await writeRummyRound(tx, roundId, round.state.revision, next);
   if (action?.type === 'draw' && next.phase === 'turn_discard') {
     const hand = next.hands[userId].map(card => card.id);
@@ -41,7 +45,7 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
     settlement = result.settlement;
     next = (await readRummyRound(tx, roundId)).state;
   }
-  return { view: viewRummyRound(next, userId, now), settlement,
+  return { view: viewRummyRound(next, userId, now), settlement, ...(drawnCard ? { drawnCard } : {}),
     restartRequired: next.phase === 'settled' && next.settlement?.kind === 'wrong_show' };
 }
 

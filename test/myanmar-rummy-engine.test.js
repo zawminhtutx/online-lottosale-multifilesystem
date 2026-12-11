@@ -17,9 +17,11 @@ test('public discards stay by their owner and a taken discard disappears', () =>
   state = discardRummyCard(state, { userId: 2, cardId: second, revision: state.revision });
   assert.equal(viewRummyRound(state, 3).playerDiscards[1].id, first);
   assert.equal(viewRummyRound(state, 3).playerDiscards[2].id, second);
+  assert.deepEqual(viewRummyRound(state, 3).discardEvents.map(event => [event.userId, event.card.id, event.revision]), [[1, first, 2], [2, second, 4]]);
   state = drawRummyCard(state, { userId: 3, source: 'discard', revision: state.revision });
   assert.equal(viewRummyRound(state, 3).playerDiscards[1].id, first);
   assert.equal(viewRummyRound(state, 3).playerDiscards[2], undefined);
+  assert.equal(viewRummyRound(state, 3).discardEvents.length, 2);
   assert.equal(viewRummyRound(state, 3).hasPlayerDiscard, false);
 });
 

@@ -52,6 +52,7 @@ test('drawing a winning card settles once and stops further turns', async () => 
     for (const player of players) await db.execute({ sql: 'INSERT INTO myanmar_rummy_reservations(round_id,user_id,points) VALUES (?,?,0)', args: [Number(round.id), player] });
     const result = await withTransaction(tx => applyRummyAction(tx, { roundId: Number(round.id), userId: players[0], revision: 0, action: { type: 'draw', source: 'stock' } }));
     assert.equal(result.settlement.kind, 'normal_win');
+    assert.equal(result.drawnCard.id, drawn);
     assert.equal(result.settlement.winnerId, players[0]);
     const settled = await readRummyRound(db, Number(round.id));
     assert.equal(settled.state.phase, 'settled');

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
+import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
 import 'myanmar_rummy_table.dart';
 import 'shan_seats.dart' show shanPlayerName;
@@ -25,6 +26,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   final Set<String> groupStarts = {};
   int? seenRound;
   int? announcedResult;
+  final cardVoice = RummyCardVoice();
+  bool voiceEnabled = true, voiceUnavailableReported = false;
 
   @override
   void initState() {
@@ -36,7 +39,16 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); timer?.cancel(); SystemChrome.setPreferredOrientations([]); super.dispose(); }
+  void dispose() { WidgetsBinding.instance.removeObserver(this); timer?.cancel(); unawaited(cardVoice.stop()); SystemChrome.setPreferredOrientations([]); super.dispose(); }
+
+  Future<void> _speakCard(Map? card) async {
+    if (!voiceEnabled || card == null) return;
+    final success = await cardVoice.speak(card);
+    if (!success && mounted && voiceEnabled && !voiceUnavailableReported) {
+      voiceUnavailableReported = true;
+      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('မြန်မာအသံ မရရှိပါ။ ဖုန်း၏ Text-to-speech တွင် မြန်မာအသံ ထည့်သွင်းပါ။')));
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -73,6 +85,16 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
               ((game['discardTop'] as Map?)?['id'] != (current['discardTop'] as Map?)?['id'] ||
                game['lastDiscardBy'] != current['lastDiscardBy'])) {
             unawaited(SoundService.instance.cardDrop());
+          }
+          final previousRevision = (current['revision'] as num?)?.toInt() ?? -1;
+          final events = (game['discardEvents'] as List? ?? const []).whereType<Map>()
+            .where((event) => ((event['revision'] as num?)?.toInt() ?? -1) > previousRevision).toList()
+            ..sort((a, b) => (a['revision'] as num).compareTo(b['revision'] as num));
+          if (events.isNotEmpty) {
+            for (final event in events) { unawaited(_speakCard(event['card'] as Map?)); }
+          } else if (game['discardEvents'] == null && game['hasPlayerDiscard'] == true &&
+              ((game['discardTop'] as Map?)?['id'] != (current['discardTop'] as Map?)?['id'])) {
+            unawaited(_speakCard(game['discardTop'] as Map?));
           }
         }
       }
@@ -117,6 +139,13 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
           {'revision': game['revision'], 'action': action}) as Map;
         if (!mounted) return;
         final view = result['view'] as Map?;
+        Map? drawnCard = result['drawnCard'] as Map?;
+        if (drawnCard == null && view != null) {
+          final previousIds = (game['myHand'] as List? ?? const []).whereType<Map>().map((card) => card['id']).toSet();
+          final added = (view['myHand'] as List? ?? const []).whereType<Map>().where((card) => !previousIds.contains(card['id']));
+          drawnCard = added.firstOrNull;
+        }
+        unawaited(_speakCard(drawnCard));
         if (view != null && view['phase'] == 'turn_discard' && table?['game']?['id'] == game['id']) {
           unawaited(SoundService.instance.flipCard());
           final ids = (view['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
@@ -288,6 +317,9 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       Positioned(top: 4, left: 4, child: SafeArea(child: IconButton(color: Colors.white, icon: const Icon(Icons.arrow_back),
         onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); }))),
       Positioned(top: 5, right: 8, child: SafeArea(child: Wrap(spacing: 5, children: [
+        IconButton(tooltip: voiceEnabled ? 'ဖဲအသံ ပိတ်မည်' : 'ဖဲအသံ ဖွင့်မည်', color: Colors.white,
+          onPressed: () { setState(() { voiceEnabled = !voiceEnabled; voiceUnavailableReported = false; }); if (!voiceEnabled) unawaited(cardVoice.stop()); },
+          icon: Icon(voiceEnabled ? Icons.record_voice_over : Icons.voice_over_off)),
         if (hand.isNotEmpty) FilledButton(onPressed: busy ? null : () => _autoArrange(), child: const Text('Auto ဖဲစီမည်')),
         if (hand.isNotEmpty) PopupMenuButton<String>(tooltip: 'ဖဲစီရန်', iconColor: Colors.white, onSelected: (value) => _sortHand(hand, bySuit: value == 'suit'),
           itemBuilder: (_) => const [PopupMenuItem(value: 'suit', child: Text('အပွင့်အလိုက်စီမည်')),

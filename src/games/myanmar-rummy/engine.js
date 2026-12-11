@@ -87,6 +87,9 @@ export function discardRummyCard(previous, { userId, cardId, revision, now = Dat
   }
   state.discard.push(state.hands[userId].splice(index, 1)[0]);
   state.discardOwners.push(userId);
+  state.discardEvents = [...(state.discardEvents ?? []), {
+    revision: state.revision + 1, userId, card: structuredClone(state.discard.at(-1)),
+  }].slice(-100);
   state.lastDiscardBy = userId;
   state.lastDraw = null;
   // The player may declare after drawing the last stock card. Once they discard instead,
@@ -159,6 +162,7 @@ export function viewRummyRound(state, userId, now = Date.now()) {
     discardTop: structuredClone(state.discard.at(-1) ?? null), discardCount: state.discard.length,
     lastDiscardBy: state.lastDiscardBy ?? null,
     playerDiscards,
+    discardEvents: structuredClone(state.discardEvents ?? []),
     hasPlayerDiscard: state.lastDiscardBy === undefined ? state.revision > 0 && state.discard.length > 0 : state.lastDiscardBy !== null,
     canTakeDiscard: state.phase === 'turn_draw' && state.turnUserId === userId && state.discard.length > 0 &&
       (state.revision === 0 && state.players[0] === userId ||

@@ -76,6 +76,10 @@ test('rummy API uses authenticated participants, server policy and private views
     const draw = await api(users[1], `/rounds/${roundId}/actions`, 'POST', { revision: 0, action: { type: 'draw', source: 'stock' } });
     assert.equal(draw.status, 200);
     assert.equal(draw.body.view.myHand.length, 14);
+    assert.ok(draw.body.view.myHand.some(card => card.id === draw.body.drawnCard.id));
+    const opponentView = (await api(users[2], `/rooms/${roomId}/table`)).body.game;
+    assert.equal('drawnCard' in opponentView, false);
+    assert.ok(!opponentView.myHand.some(card => card.id === draw.body.drawnCard.id));
     assert.equal((await api(users[1], `/rounds/${roundId}/actions`, 'POST', { revision: 0, action: { type: 'draw', source: 'stock' } })).status, 400);
     const heldBalance = Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [users[1].id] })).rows[0].balance);
     const malformed = await api(users[1], `/rounds/${roundId}/actions`, 'POST', { revision: 1,
