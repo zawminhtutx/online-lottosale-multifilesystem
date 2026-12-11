@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api.dart';
 import 'game_rooms_screen.dart';
+import 'shan_bot_settings_screen.dart';
 
 // Running the game room: the switch that opens and shuts the game itself, what an hour of a
 // player's own room costs, and the house wallet the game pays out of. The house's own rooms are a
@@ -151,12 +152,20 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Game Room')),
+    appBar: AppBar(title: const Text('ရှမ်းကိုးမီး')),
     body: loading ? const Center(child: CircularProgressIndicator()) : error != null
       ? Center(child: TextButton(onPressed: _load, child: Text('$error — ပြန်စမ်းမည်')))
       : RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.settings),
+            title: const Text('ရှမ်းကိုးမီး Settings'),
+            subtitle: const Text('Bot နှင့် အလျော်အစား သတ်မှတ်ချက်များ'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShanBotSettingsScreen())),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: gameEnabled,

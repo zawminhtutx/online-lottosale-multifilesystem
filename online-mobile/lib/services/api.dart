@@ -53,6 +53,13 @@ class Api {
   String get server => _server;
   String? get token => _token;
 
+  // An embedding app can reuse its current login without changing saved credentials.
+  void useSession({required String server, required String? token, void Function()? onUnauthorized}) {
+    _server = server;
+    _token = token;
+    this.onUnauthorized = onUnauthorized;
+  }
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_serverKey);

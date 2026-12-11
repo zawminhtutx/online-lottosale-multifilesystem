@@ -21,7 +21,7 @@ const bookTiles = ['အရောင်း', 'အဝယ်', 'စလစ်မျ�
 void main() {
   test('the admin opens masters and the game pages only', () {
     final tiles = dashboardTileLabels(signedInAs('admin'));
-    expect(tiles, [walletReport, pointCards, 'Game Room', 'ဘစ်ဂျူး', 'ရာရှင်', 'Masters']);
+    expect(tiles, [walletReport, pointCards, 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ', 'Masters']);
     for (final leaked in bookTiles) {
       expect(tiles, isNot(contains(leaked)), reason: '$leaked belongs to a master, not the admin');
     }
@@ -30,15 +30,15 @@ void main() {
   test('a master runs the whole book, and sells cards once switched on', () {
     expect(dashboardTileLabels(signedInAs('master')), [
       'အရောင်း', 'အဝယ်', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', walletRequests, 'ငွေ Transfer',
-      walletReport, 'Agents', 'Users', 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ',
+      walletReport, 'Agents', 'Users', 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ', 'Game Room',
     ]);
     expect(dashboardTileLabels(signedInAs('master', pointCards: 1)), contains(pointCards));
     // The masters and the game room are the admin's, never a master's own.
     expect(dashboardTileLabels(signedInAs('master')), isNot(contains('Masters')));
-    expect(dashboardTileLabels(signedInAs('master')), isNot(contains('Game Room')));
-    expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('Game Room')));
+    expect(dashboardTileLabels(signedInAs('master')), contains('Game Room'));
+    expect(dashboardTileLabels(signedInAs('agent')), contains('Game Room'));
     // ဘစ်ဂျူး and ရာရှင် are the house's own games, arranged by the admin alone.
-    for (final game in ['ဘစ်ဂျူး', 'ရာရှင်']) {
+    for (final game in ['ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ']) {
       expect(dashboardTileLabels(signedInAs('master')), isNot(contains(game)));
       expect(dashboardTileLabels(signedInAs('agent')), isNot(contains(game)));
     }
@@ -47,7 +47,7 @@ void main() {
   test('an agent has no agents, no purchases, no terms and no prize rates of its own', () {
     expect(dashboardTileLabels(signedInAs('agent')), [
       'အရောင်း', 'စလစ်များ', 'စာရင်းများ', walletRequests, 'ငွေ Transfer',
-      walletReport, 'Users', 'ကော်မရှင်', 'အလျော်အဆတွဲ',
+      walletReport, 'Users', 'ကော်မရှင်', 'အလျော်အဆတွဲ', 'Game Room',
     ]);
     // အပါတ်စဥ် belongs to the master that opens it; an agent only sells into it.
     expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('အပါတ်စဥ်')));

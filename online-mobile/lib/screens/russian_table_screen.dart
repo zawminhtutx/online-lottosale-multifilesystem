@@ -377,7 +377,25 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   }
 
   void _takeBack(RussianCard card) {
-    _lift(card);
+    final draft = _draft;
+    if (draft == null) return;
+    final key = russianCardKey(card);
+    final selected = draft.placed.where((item) => _lifted.contains(russianCardKey(item))).toList();
+    if (selected.isEmpty) {
+      setState(() { _lifted.clear(); _lifted.add(key); });
+      return;
+    }
+    if (russianSameCard(selected.first, card)) {
+      setState(() => _lifted.clear());
+      return;
+    }
+    setState(() {
+      draft.swap(selected.first, card);
+      _lifted.clear();
+      _suggested = null;
+    });
+    if (_soundEnabled) unawaited(SoundService.instance.cardDrop());
+    _sendDraft();
   }
 
   void _dropCard(RussianCard card, String tier) {
@@ -530,8 +548,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
     }
   }
 
-  // ဖဲစီပေး: the house's own answer for this hand, offered rather than applied. The player still
-  // has to tap တင်မည်.
+  // Apply the suggested 3+5+5 arrangement; the player still has to submit it.
   Future<void> _suggest() async {
     final game = _game;
     final draft = _draft;
@@ -559,11 +576,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       if (!mounted) return;
       setState(() {
         draft.clear();
-        _railOrder = [
-          for (final row in russianTiers)
-            ...((best[row.tier] as List?) ?? const []).cast<RussianCard>(),
-        ];
-        _suggested = best;
+        for (final row in russianTiers) {
+          draft.place(row.tier, ((best[row.tier] as List?) ?? const []).cast<RussianCard>());
+        }
+        _suggested = null;
         _lifted.clear();
         _check = best['check'] as Map?;
       });

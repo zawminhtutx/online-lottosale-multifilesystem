@@ -19,6 +19,8 @@ import '../widgets/hot_marquee.dart';
 import 'pattern_keypad_sheet.dart';
 import 'sale_ledger_screen.dart';
 import 'slips_screen.dart';
+import 'ledger_import_dialog.dart';
+import '../services/ledger_import.dart';
 
 // Sale — the POS mobile app's Sale screen for one online term: the cart table (စဥ် / ဂဏန်း /
 // ယူနစ် / ပြင်/ဖျက်), the pattern keypad (every POS pattern: R, P, SS, 1P, N, W, ...), and the
@@ -364,6 +366,26 @@ class _BetScreenState extends State<BetScreen> {
     return true;
   }
 
+  Future<void> _importLedger() async {
+    if (busy || timeExpired || betType == null || term == null) return;
+    final rows = await showDialog<List<LedgerImportRow>>(
+      context: context, builder: (_) => LedgerImportDialog(digits: digits));
+    if (!mounted || rows == null || rows.isEmpty) return;
+    _checkClosed();
+    if (timeExpired) { _snack('ပိတ်ချိန်ရောက်ပါပြီ', Colors.red); return; }
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Ledger စစ်ဆေးရန်'),
+      content: Text('${rows.length} ကွက်၊ စုစုပေါင်း ${rows.fold<int>(0, (sum, row) => sum + row.units)} ယူနစ်ကို အရောင်းစာရင်းထဲ ထည့်မည်။ Telegram စာမျက်နှာအားလုံး ပါဝင်ကြောင်းနှင့် ပမာဏကို Save မလုပ်မီ စစ်ပါ။'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ပယ်ဖျက်')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထည့်မည်'))],
+    ));
+    if (!mounted || confirmed != true) return;
+    _checkClosed();
+    if (timeExpired) { _snack('ပိတ်ချိန်ရောက်ပါပြီ', Colors.red); return; }
+    setState(() => cart.addAll(rows.map((row) => PatternEntry(key: row.number, numbers: [row.number], unit: row.units.toDouble()))));
+    _snack('Ledger ${rows.length} ကွက် ထည့်ပြီး။ စစ်ဆေးပြီး Save နှိပ်ပါ။', Colors.green);
+  }
+
   void _openKeypad() {
     if (timeExpired) return;
     if (keypadDocked) {
@@ -658,6 +680,9 @@ class _BetScreenState extends State<BetScreen> {
         leading: BackButton(onPressed: () => Navigator.of(context).pop()),
         title: Text(t == null ? 'အရောင်း' : '${t['description']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
         actions: [
+          if (session.isMaster && t != null)
+            IconButton(onPressed: busy || timeExpired ? null : _importLedger,
+              icon: const Icon(Icons.file_upload_outlined), tooltip: 'Ledger Import'),
           if (t != null)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),

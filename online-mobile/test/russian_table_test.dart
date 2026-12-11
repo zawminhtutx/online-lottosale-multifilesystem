@@ -55,6 +55,7 @@ void main() {
       members: const [],
       userId: 7,
       arrangement: arrangement,
+      arrangeOpen: true,
       lifted: const {},
       onLiftCard: (_) {},
       onPlaceTier: (_) {},
@@ -74,8 +75,8 @@ void main() {
     expect(find.text('0/5'), findsNWidgets(2));   // and the other two are empty
     expect(find.text('K ကပ်'), findsOneWidget);   // the server's own label for it
     // The dealer at the head of the table, the clock, and how far along the player is.
-    expect(find.text('ဒိုင် • သင်'), findsOneWidget);
-    expect(find.text('94s'), findsOneWidget);
+    expect(find.text('ဖဲစီရန်'), findsOneWidget);
+    expect(find.text('01:34'), findsWidgets);
     expect(find.textContaining('ဖဲ 3/13 ချပ် ထားပြီး'), findsOneWidget);
     // Three other seats, one of them finished and the other two still arranging.
     expect(find.byIcon(Icons.check), findsOneWidget);
@@ -94,6 +95,7 @@ void main() {
       members: const [],
       userId: 7,
       arrangement: arrangement,
+      arrangeOpen: true,
       lifted: {russianCardKey(cards[4]), russianCardKey(cards[5])},
       onLiftCard: (_) {},
       onPlaceTier: (tier) => tapped = tier,
@@ -124,18 +126,18 @@ void main() {
     };
     await pumpTable(tester, RussianTable(
       game: {'id': 1, 'status': 'arranging', 'mode': 'all_pairs', 'dealer_user_id': null, 'seats': [seat(7)]},
-      members: const [], userId: 7, arrangement: arrangement, lifted: const {},
+      members: const [], userId: 7, arrangement: arrangement, arrangeOpen: true, lifted: const {},
       onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
       check: foul,
     ));
     expect(find.textContaining('ဖဲပျက်မည်'), findsOneWidget);
-    expect(find.text('ဖဲ အကုန် ထားပြီးပါပြီ'), findsOneWidget);   // the rail is empty
+    expect(arrangement.rail, isEmpty);
 
     // The same draft with the warning switched off says only that it is finished: the toggle in the
     // drawer hides the warning, it does not change what the server decided.
     await pumpTable(tester, RussianTable(
       game: {'id': 1, 'status': 'arranging', 'mode': 'all_pairs', 'dealer_user_id': null, 'seats': [seat(7)]},
-      members: const [], userId: 7, arrangement: arrangement, lifted: const {},
+      members: const [], userId: 7, arrangement: arrangement, arrangeOpen: true, lifted: const {},
       onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
       check: foul, showFoulWarning: false,
     ));
@@ -163,7 +165,6 @@ void main() {
       seconds: 12,
     ));
     expect(find.text('ဖဲဖွင့်ပြီ'), findsOneWidget);
-    expect(find.textContaining('ဒိုင်ဖမ်းသည်'), findsOneWidget);
     // Four seats, three hands each, with the server's label on every one of the twelve.
     expect(find.text('K ကပ်'), findsNWidgets(4));
     expect(find.text('ဟက် ဖလပ်'), findsNWidgets(4));
@@ -171,6 +172,21 @@ void main() {
     expect(find.text('ဖဲပျက်'), findsOneWidget);
     // The rail is gone: there is nothing left to arrange.
     expect(find.text('ဖဲ အကုန် ထားပြီးပါပြီ'), findsNothing);
+  });
+
+  testWidgets('revealed hands stay beside separate seats on a small phone', (tester) async {
+    await pumpTable(tester, RussianTable(
+      game: {'id': 2, 'status': 'showdown', 'seats': [for (var id = 7; id <= 10; id++) seat(id, reveal: true)]},
+      members: const [], userId: 7, arrangement: RussianArrangement(hand: hand()), lifted: const {},
+      onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
+    ), size: const Size(600, 272));
+    final rects = [for (var id = 7; id <= 10; id++) tester.getRect(find.byKey(ValueKey('revealed-seat-$id')))];
+    for (var i = 0; i < rects.length; i++) {
+      for (var j = i + 1; j < rects.length; j++) {
+        expect(rects[i].overlaps(rects[j]), isFalse, reason: 'seat $i overlaps seat $j');
+      }
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the felt fits a small phone on its side as well as a large one', (tester) async {
@@ -185,7 +201,7 @@ void main() {
           'id': 1, 'status': 'arranging', 'mode': 'all_pairs', 'dealer_user_id': null,
           'seats': [seat(7), seat(8, submitted: true), seat(9), seat(10)],
         },
-        members: const [], userId: 7, arrangement: arrangement, lifted: const {},
+        members: const [], userId: 7, arrangement: arrangement, arrangeOpen: true, lifted: const {},
         onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
         check: const {'complete': false, 'placed': 8, 'foul': false, 'tiers': []},
         seconds: 60,
@@ -207,7 +223,7 @@ void main() {
           'id': 1, 'status': 'arranging', 'mode': 'all_pairs', 'dealer_user_id': null,
           'seats': [seat(7), for (var i = 0; i < opponents; i += 1) seat(8 + i, submitted: i == 0)],
         },
-        members: const [], userId: 7, arrangement: arrangement, lifted: const {},
+        members: const [], userId: 7, arrangement: arrangement, arrangeOpen: true, lifted: const {},
         onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
         check: const {'complete': false, 'placed': 0, 'foul': false, 'tiers': []},
       ));

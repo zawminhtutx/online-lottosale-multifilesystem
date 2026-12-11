@@ -12,6 +12,21 @@ List<RussianCard> hand13() => [
 ].take(13).toList();
 
 void main() {
+  test('swap preserves exact positions and 3-5-5 counts', () {
+    final cards = hand13();
+    final a = RussianArrangement(hand: cards);
+    a.place('top', cards.take(3));
+    a.place('middle', cards.skip(3).take(5));
+    a.place('bottom', cards.skip(8));
+    expect(a.swap(cards[1], cards[11]), isTrue);
+    expect(a.tiers['top']![1], cards[11]);
+    expect(a.tiers['bottom']![3], cards[1]);
+    expect(a.swap(cards[3], cards[6]), isTrue);
+    expect(a.tiers['middle']![0], cards[6]);
+    expect(a.tiers['middle']![3], cards[3]);
+    expect(a.complete, isTrue);
+    expect(a.rail, isEmpty);
+  });
   test('a hand starts with everything in the rail and nothing placed', () {
     final cards = hand13();
     final arrangement = RussianArrangement(hand: cards);

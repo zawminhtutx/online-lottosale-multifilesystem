@@ -12,7 +12,9 @@ import 'shan_rooms_screen.dart';
 import 'myanmar_rummy_rooms_screen.dart';
 
 class GameSelectionScreen extends StatefulWidget {
-  const GameSelectionScreen({super.key});
+  const GameSelectionScreen({super.key, this.showProfile = true, this.onExit});
+  final bool showProfile;
+  final VoidCallback? onExit;
 
   @override
   State<GameSelectionScreen> createState() => _GameSelectionScreenState();
@@ -62,13 +64,13 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Game Room'), actions: [
+    appBar: AppBar(leading: widget.onExit == null ? null : BackButton(onPressed: widget.onExit), title: const Text('Game Room'), actions: [
       TextButton.icon(
         onPressed: () => _open(const GameWalletScreen()),
         icon: const Icon(Icons.account_balance_wallet_outlined),
         label: Text(_walletError ? 'Point —' : _points == null ? 'Point …' : '${context.watch<Session>().money(_points)} point'),
       ),
-      TextButton.icon(
+      if (widget.showProfile) TextButton.icon(
         onPressed: () => _open(const ProfileScreen()),
         icon: const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 19)),
         label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 72),

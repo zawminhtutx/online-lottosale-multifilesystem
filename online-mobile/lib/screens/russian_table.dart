@@ -147,10 +147,13 @@ class RussianTable extends StatelessWidget {
 
               // The other players, round the top of the table, each with the back of their hand in
               // front of them — thirteen cards nobody else sees until the table is called.
-              if (game != null)
+              if (game != null && !_revealed)
                 for (var i = 0; i < _others.length && i < 3; i += 1)
                   Align(
-                    alignment: russianSeatPosition(i, _others.length),
+                    alignment: _others.length == 1
+                        ? Alignment.topCenter
+                        : i == 0 ? Alignment.topLeft
+                        : i == 1 ? Alignment.topRight : Alignment.bottomRight,
                     child: _seat(
                       _others[i],
                       backs: !_revealed,
@@ -158,13 +161,34 @@ class RussianTable extends StatelessWidget {
                     ),
                   ),
 
+              if (_revealed) ...[
+                for (var i = 0; i < _others.length && i < 3; i += 1)
+                  Align(
+                    alignment: _others.length == 1
+                        ? Alignment.topCenter
+                        : i == 0 ? Alignment.topLeft
+                        : i == 1 ? Alignment.topRight : Alignment.bottomRight,
+                    child: GestureDetector(
+                      onTap: () => onShowSeat?.call(_others[i]),
+                      child: _showdownSeat(_others[i], (constraints.maxHeight * .105).clamp(24.0, 34.0)),
+                    ),
+                  ),
+                for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
+                  if (seat['user_id'] == userId)
+                    Align(
+                      alignment: _others.length < 3 ? Alignment.bottomCenter : Alignment.bottomLeft,
+                      child: GestureDetector(
+                        onTap: () => onShowSeat?.call(seat),
+                        child: _showdownSeat(seat, (constraints.maxHeight * .105).clamp(24.0, 34.0)),
+                      ),
+                    ),
+              ],
+
               // Keep the player's hand at their own seat, like the reference table, and leave
               // the center of the felt open instead of filling it with thirteen cards.
-              if (game != null && !_revealed)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
+              if (game != null && !_revealed && !arrangeOpen)
+                Align(
+                  alignment: _others.length < 3 ? Alignment.bottomCenter : Alignment.bottomLeft,
                   child: _dealPreview(
                     (constraints.maxHeight * .14).clamp(34.0, 49.0),
                   ),
@@ -204,18 +228,7 @@ class RussianTable extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onOpenArrange,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        for (final row in russianTiers)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 1),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              SizedBox(width: 34, child: Text(row.label, style: const TextStyle(color: Colors.white70, fontSize: 8))),
-              for (final cardData in preview[row.tier] ?? const <RussianCard>[])
-                Padding(padding: const EdgeInsets.symmetric(horizontal: 1), child: _card(cardData, height: card)),
-            ]),
-          ),
-        const SizedBox(height: 1),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
           const CircleAvatar(radius: 10, backgroundColor: Color(0xffd0a75f), child: Icon(Icons.person, size: 13, color: Color(0xff142d29))),
           const SizedBox(width: 4),
           const Text('သင်', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.bold)),
@@ -224,8 +237,27 @@ class RussianTable extends StatelessWidget {
             Text('${shanPointLabel(myPoints!)} point', style: const TextStyle(color: Color(0xffffdc91), fontSize: 8, fontWeight: FontWeight.bold)),
           ],
           const SizedBox(width: 7),
-          const Text('ဖဲတန်းနှိပ်၍ စီပါ', style: TextStyle(color: Colors.white54, fontSize: 8)),
-        ]),
+          for (final row in russianTiers)
+            Padding(
+              padding: const EdgeInsets.only(right: 5),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                _fan(preview[row.tier] ?? const <RussianCard>[], card),
+                Text(row.label, style: const TextStyle(color: Colors.white70, fontSize: 8)),
+              ]),
+            ),
+      ]),
+    );
+  }
+
+  Widget _fan(List<RussianCard> cards, double height) {
+    final width = height * .66;
+    final step = width * .38;
+    return SizedBox(
+      width: width + (cards.isEmpty ? 0 : cards.length - 1) * step,
+      height: height,
+      child: Stack(clipBehavior: Clip.none, children: [
+        for (var i = 0; i < cards.length; i++)
+          Positioned(left: i * step, top: 0, child: _card(cards[i], height: height)),
       ]),
     );
   }
@@ -293,7 +325,7 @@ class RussianTable extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'ဖိဆွဲပြီး အပေါ်၊ အောက် ဆင့်ရွှေ့ပါ',
+                        'ဖဲနှစ်ချပ် နှိပ်၍ နေရာလဲပါ',
                         style: TextStyle(
                           color: Colors.white54,
                           fontSize: 8,
@@ -826,14 +858,11 @@ class RussianTable extends StatelessWidget {
 
   // ---------------------------------------------------------------- the showdown
 
-  // Every hand face up, side by side on the felt — one panel a seat, three rows a panel, the way
-  // the players would lay their cards out on the table between them. No money is shown: the
-  // scoring is not written yet, so this says who had what and nothing about what it cost
-  // (docs/russian-plan.md).
+  // The status stays at the center; revealed hands are drawn beside their seats.
   Widget _showdown(double railCard) {
-    final seats = ((game?['seats'] as List?) ?? const []).cast<Map>();
-    final card = (railCard * .82).clamp(46.0, 64.0);
     return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -866,22 +895,6 @@ class RussianTable extends StatelessWidget {
             ],
           ],
         ),
-        const SizedBox(height: 3),
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final seat in seats)
-                  GestureDetector(
-                    onTap: () => onShowSeat?.call(seat),
-                    child: _showdownSeat(seat, card),
-                  ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -890,6 +903,7 @@ class RussianTable extends StatelessWidget {
     final mine = seat['user_id'] == userId;
     final fouled = seat['fouled'] == true;
     return Container(
+      key: ValueKey('revealed-seat-${seat['user_id']}'),
       margin: const EdgeInsets.only(right: 6),
       padding: const EdgeInsets.fromLTRB(6, 3, 6, 4),
       decoration: BoxDecoration(
@@ -905,10 +919,19 @@ class RussianTable extends StatelessWidget {
         ),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
+              CircleAvatar(
+                radius: 9,
+                backgroundColor: mine ? const Color(0xffffdc91) : const Color(0xff8ecdb7),
+                child: Icon(seat['bot'] == true ? Icons.smart_toy : Icons.person,
+                    size: 12, color: const Color(0xff142d29)),
+              ),
+              const SizedBox(width: 4),
               Text(
                 shanPlayerName(
                   members,
@@ -944,6 +967,7 @@ class RussianTable extends StatelessWidget {
           // nothing has nothing to say here.
           if (seat['delta'] is num && _rates != null)
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   '${(seat['delta'] as num) >= 0 ? '+' : '−'}${shanPointLabel((seat['delta'] as num).abs())}',
@@ -968,43 +992,24 @@ class RussianTable extends StatelessWidget {
               ],
             ),
           const SizedBox(height: 2),
-          for (final row in russianTiers)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 1.5),
-              child: Row(
-                children: [
-                  for (final each
-                      in ((seat[row.tier] as List?) ?? const [])
-                          .cast<RussianCard>())
-                    Padding(
-                      padding: const EdgeInsets.only(right: 1.5),
-                      child: _card(each, height: card),
-                    ),
-                  // The top hand is three cards where the others are five: the gap keeps the labels in a
-                  // column so a panel can be read down rather than across.
-                  for (
-                    var i = ((seat[row.tier] as List?) ?? const []).length;
-                    i < 5;
-                    i += 1
-                  )
-                    SizedBox(width: card * .66 + 1.5),
-                  const SizedBox(width: 4),
+          Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final row in russianTiers)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  _fan(((seat[row.tier] as List?) ?? const []).cast<RussianCard>(), card),
                   SizedBox(
-                    width: 78,
+                    width: 55,
                     child: Text(
                       '${(seat['categories'] as Map?)?[row.tier]?['label'] ?? ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xffbfe6c9),
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9, fontWeight: FontWeight.bold),
                     ),
                   ),
-                ],
+                ]),
               ),
-            ),
+          ]),
         ],
       ),
     );

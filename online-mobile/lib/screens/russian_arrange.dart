@@ -42,6 +42,21 @@ class RussianArrangement {
 
   RussianArrangement copy() => RussianArrangement(hand: hand, tiers: tiers);
 
+  /// Exchange the exact positions of two placed cards, including within one tier.
+  bool swap(RussianCard first, RussianCard second) {
+    final from = tierOf(first);
+    final to = tierOf(second);
+    if (from == null || to == null || russianSameCard(first, second)) return false;
+    final a = tiers[from]!;
+    final b = tiers[to]!;
+    final i = a.indexWhere((card) => russianSameCard(card, first));
+    final j = b.indexWhere((card) => russianSameCard(card, second));
+    final temp = a[i];
+    a[i] = b[j];
+    b[j] = temp;
+    return true;
+  }
+
   /// Reads a draft the server sent back — which is how a dropped connection costs a player nothing.
   factory RussianArrangement.fromDraft(List<RussianCard> hand, Map? draft) => RussianArrangement(
         hand: hand,
