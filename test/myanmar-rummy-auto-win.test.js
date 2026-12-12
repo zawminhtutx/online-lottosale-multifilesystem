@@ -12,7 +12,8 @@ const { db, withTransaction } = await import('../src/db.js');
 const { createRummyDeck } = await import('../src/games/myanmar-rummy/cards.js');
 const { newRummyRound } = await import('../src/games/myanmar-rummy/engine.js');
 const { insertRummyRound, readRummyRound } = await import('../src/games/myanmar-rummy/store.js');
-const { applyRummyAction } = await import('../src/games/myanmar-rummy/actions.js');
+const { applyRummyAction, settleMissedRummyWin } = await import('../src/games/myanmar-rummy/actions.js');
+const { findCompleteRummyHand } = await import('../src/games/myanmar-rummy/melds.js');
 const { startRummyRoundWithHolds } = await import('../src/games/myanmar-rummy/start-round.js');
 
 test('drawing a winning card settles once and stops further turns', async () => {
@@ -38,12 +39,15 @@ test('drawing a winning card settles once and stops further turns', async () => 
     const state = newRummyRound({ players, rules });
     const deck = createRummyDeck();
     const id = (suit, rank) => `d0:${suit}:${rank}`;
-    const winner = [id('clubs','3'), id('clubs','4'), id('clubs','5'), id('diamonds','8'), id('hearts','8'), id('spades','8'),
-      id('hearts','9'), id('hearts','10'), id('hearts','J'), id('spades','4'), id('spades','5'), 'joker:0', id('spades','7')];
-    const drawn = id('diamonds', 'K');
+    // The reported hand: 8♥9♥10♥, 6♥6♦6♠6♠, 10♣10♦10♣, Joker J♥ J♠.
+    const winner = [id('hearts','8'), id('hearts','9'), id('hearts','10'),
+      id('hearts','6'), id('diamonds','6'), id('spades','6'), 'd1:spades:6',
+      id('clubs','10'), id('diamonds','10'), 'd1:clubs:10', 'joker:0', id('hearts','J'), id('spades','J')];
+    const drawn = winner[12];
+    const extra = id('diamonds', 'K');
     const byId = new Map(deck.map(card => [card.id, card]));
-    state.hands[players[0]] = winner.map(id => byId.get(id));
-    const remaining = deck.filter(card => !winner.includes(card.id) && card.id !== drawn);
+    state.hands[players[0]] = [...winner.slice(0, 12), extra].map(id => byId.get(id));
+    const remaining = deck.filter(card => !winner.includes(card.id) && card.id !== extra);
     state.hands[players[1]] = remaining.splice(0, 13); state.hands[players[2]] = remaining.splice(0, 13);
     state.discard = [remaining.shift()]; state.upperIndicator = state.discard[0];
     state.lowerIndicator = remaining.shift(); state.discardOwners = [null];
@@ -68,5 +72,31 @@ test('drawing a winning card settles once and stops further turns', async () => 
     assert.equal(initial.state.phase, 'settled');
     assert.equal(initial.state.settlement.winnerId, players[0]);
     assert.equal(initial.state.muck.length, 0);
+    // A previously started game already holding the pictured 13 wins before another draw.
+    const legacy = structuredClone(state);
+    legacy.hands[players[0]] = winner.map(id => byId.get(id));
+    legacy.stock = [...legacy.stock.filter(card => card.id !== drawn), byId.get(extra)];
+    const legacyRound = await insertRummyRound(db, Number(room.id), legacy);
+    for (const player of players) await db.execute({ sql: 'INSERT INTO myanmar_rummy_reservations(round_id,user_id,points) VALUES (?,?,0)', args: [Number(legacyRound.id), player] });
+    const recovered = await withTransaction(tx => applyRummyAction(tx, { roundId: Number(legacyRound.id), userId: players[0], revision: 0, action: { type: 'draw', source: 'stock' } }));
+    assert.equal(recovered.view.phase, 'settled');
+    assert.equal(recovered.settlement.winnerId, players[0]);
+    assert.equal(recovered.drawnCard, undefined);
+    assert.equal(recovered.view.stockCount, legacy.stock.length);
+    // Recovery settles a uniquely complete hand even when its owner is not the current player.
+    const missed = structuredClone(legacy);
+    missed.turnUserId = players[1];
+    for (const player of players.slice(1)) {
+      for (let i = 0; i < 13 && findCompleteRummyHand(missed.hands[player].map(card => card.id), rules).status === 'found'; i++) {
+        [missed.hands[player][i], missed.stock[i]] = [missed.stock[i], missed.hands[player][i]];
+      }
+      assert.equal(findCompleteRummyHand(missed.hands[player].map(card => card.id), rules).status, 'not_found');
+    }
+    const missedRound = await insertRummyRound(db, Number(room.id), missed);
+    for (const player of players) await db.execute({ sql: 'INSERT INTO myanmar_rummy_reservations(round_id,user_id,points) VALUES (?,?,0)', args: [Number(missedRound.id), player] });
+    const missedResult = await withTransaction(tx => settleMissedRummyWin(tx, Number(missedRound.id)));
+    assert.equal(missedResult.settlement.winnerId, players[0]);
+    assert.equal((await readRummyRound(db, Number(missedRound.id))).state.phase, 'settled');
+    assert.equal(await withTransaction(tx => settleMissedRummyWin(tx, Number(missedRound.id))), null);
   } finally { db.close(); }
 });

@@ -69,6 +69,9 @@ test('opening player may take the upper card; the next player may take the lates
   const afterFirst = discardRummyCard(firstDraw, { userId: 1, cardId: firstDraw.hands[1][0].id, revision: 1, now: 2001 });
   const taken = drawRummyCard(afterFirst, { userId: 2, source: 'discard', revision: 2, now: 2002 });
   assert.equal(taken.hands[2].at(-1).id, afterFirst.discard.at(-1).id);
+  assert.equal(viewRummyRound(taken, 2).myHand.length, 14);
+  assert.equal(viewRummyRound(taken, 2).myHand.at(-1).id, afterFirst.discard.at(-1).id);
+  assert.equal(taken.phase, 'turn_discard');
   assert.equal(new Set(allCards(taken).map(card => card.id)).size, 108);
   assert.throws(() => drawRummyCard(afterFirst, { userId: 3, source: 'discard', revision: 2, now: 2002 }), /invalid_turn/);
   const stockInstead = drawRummyCard(state, { userId: 1, source: 'stock', revision: 0, now: 2000 });

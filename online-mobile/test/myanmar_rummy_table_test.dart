@@ -101,6 +101,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('opening player can tap the upper card to take it', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final draws = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: const {'players': [1, 2, 3], 'turnUserId': 1, 'phase': 'turn_draw', 'revision': 0,
+        'canTakeDiscard': true, 'stockCount': 67, 'discardTop': {'id': 'a', 'rank': '7', 'suit': 'spades'},
+        'indicators': {'upper': {'id': 'a', 'rank': '7', 'suit': 'spades'}, 'lower': {'id': 'b', 'rank': '9', 'suit': 'hearts'}}},
+      members: const [], userId: 1, selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
+    ))));
+    await tester.tap(find.byKey(const ValueKey('indicator-အထက်ဖဲ')));
+    expect(draws, ['discard']);
+  });
+
   testWidgets('cards can be dragged directly to another card', (tester) async {
     tester.view.physicalSize = const Size(2400, 1080);
     tester.view.devicePixelRatio = 3;

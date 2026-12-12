@@ -1,8 +1,28 @@
 import { forbidden, notFound } from '../../errors.js';
 import { declareRummy, discardRummyCard, drawRummyCard, viewRummyRound } from './engine.js';
-import { arrangeRummyHand, suggestRummyDeclaration } from './melds.js';
+import { arrangeRummyHand, findCompleteRummyHand, suggestRummyDeclaration } from './melds.js';
 import { settleRummyNormalWin, settleRummyWrongShow, settleRummyNoWinner } from './settle-round.js';
 import { readRummyRound, writeRummyRound } from './store.js';
+
+// Recover a previously missed complete hand once every player has 13 cards. If several already
+// qualify, their historical finishing order is unknown, so do not guess who should be paid.
+export async function settleMissedRummyWin(tx, roundId) {
+  const round = await readRummyRound(tx, roundId);
+  const state = round?.state;
+  if (!state || state.phase !== 'turn_draw' || state.players.some(id => state.hands[id]?.length !== 13)) return null;
+  const winners = [];
+  for (const player of state.players) {
+    const result = findCompleteRummyHand(state.hands[player].map(card => card.id), state.rules);
+    if (result.status === 'search_limit') return null;
+    if (result.status === 'found') winners.push({ player, groups: result.groups });
+  }
+  if (winners.length !== 1) return null;
+  const next = structuredClone(state);
+  next.phase = 'scoring_pending'; next.revision++; next.winnerId = winners[0].player;
+  next.winningGroups = winners[0].groups; next.autoInitialWin = true; next.turnUserId = null;
+  await writeRummyRound(tx, roundId, state.revision, next);
+  return settleRummyNormalWin(tx, roundId);
+}
 
 // Internal server API. Caller owns a write transaction and authenticates userId. The projection
 // returned to the caller contains only that participant's private cards, never state_json.
@@ -10,6 +30,21 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
   const round = await readRummyRound(tx, roundId);
   if (!round) throw notFound('Round not found');
   if (!round.state.players.includes(userId)) throw forbidden('Not a round participant');
+  // A hand left complete by an older server must win before the player draws again.
+  if (action?.type === 'draw' && round.state.phase === 'turn_draw' && round.state.turnUserId === userId &&
+      round.state.active.includes(userId) && round.state.revision === revision) {
+    const found = findCompleteRummyHand(round.state.hands[userId].map(card => card.id), round.state.rules);
+    if (found.status === 'search_limit') throw new Error('rummy_auto_win_search_limit');
+    if (found.status === 'found') {
+      const complete = structuredClone(round.state);
+      complete.phase = 'scoring_pending'; complete.revision++; complete.winnerId = userId;
+      complete.winningGroups = found.groups; complete.autoInitialWin = true; complete.turnUserId = null;
+      await writeRummyRound(tx, roundId, round.state.revision, complete);
+      const settled = await settleRummyNormalWin(tx, roundId);
+      const finalState = (await readRummyRound(tx, roundId)).state;
+      return { view: viewRummyRound(finalState, userId, now), settlement: settled.settlement, restartRequired: false };
+    }
+  }
   let next;
   if (action?.type === 'draw') next = drawRummyCard(round.state, { userId, source: action.source, revision, now });
   else if (action?.type === 'discard') next = discardRummyCard(round.state, { userId, cardId: action.cardId, revision, now });

@@ -6,6 +6,7 @@ import { readRummyRound, writeRummyRound } from './store.js';
 import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
 import { settleRummyAbandonment } from './settle-round.js';
 import { advanceRummyBots } from './bot-runner.js';
+import { settleMissedRummyWin } from './actions.js';
 
 export async function recoverRummyDisconnects(now = Date.now()) {
   if (!await one(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='myanmar_rummy_presence'")) return;
@@ -69,12 +70,23 @@ export function startRummyRecovery() {
   const timer = setInterval(async () => {
     if (running) return;
     running = true;
-    try { await recoverRummyDisconnects(); await recoverRummyRestarts(); await recoverRummyBotTurns(); }
+    try { await recoverRummyDisconnects(); await recoverRummyRestarts(); await recoverRummyMissedWins(); await recoverRummyBotTurns(); }
     catch (error) { console.error('Rummy recovery failed:', error); }
     finally { running = false; }
   }, 5000);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+export async function recoverRummyMissedWins() {
+  if (!await one(db, "SELECT key FROM settings WHERE key='myanmar_rummy_money_ready' AND value='1'")) return;
+  const rounds = await all(db, "SELECT id,room_id FROM myanmar_rummy_rounds WHERE phase='turn_draw'");
+  for (const round of rounds) {
+    try {
+      const settled = await withTransaction(tx => settleMissedRummyWin(tx, Number(round.id)));
+      if (settled) broadcast('myanmar_rummy', { room_id: Number(round.room_id) });
+    } catch (error) { console.error('Rummy missed win recovery failed:', error); }
+  }
 }
 
 export async function recoverRummyBotTurns() {

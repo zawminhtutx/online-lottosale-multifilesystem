@@ -137,9 +137,23 @@ test('runs support both ace ends and reject wrapping or mixed suits', () => {
   assert.equal(rummyMeldInterpretations([s('4'), h('5'), s('6')], rules).length, 0);
 });
 
-test('sets require distinct suits even with two physical decks', () => {
+test('same-rank sets can use both physical copies of a suit', () => {
   assert.ok(rummyMeldInterpretations([s('7'), h('7'), d('7')], rules).some((m) => m.type === 'set'));
-  assert.equal(rummyMeldInterpretations([s('7'), card('7', 'spades', 1), d('7')], rules).length, 0);
+  assert.ok(rummyMeldInterpretations([s('7'), card('7', 'spades', 1), d('7')], rules).some((m) => m.type === 'set'));
+  assert.equal(rummyMeldInterpretations([s('7'), s('7'), d('7')], rules).length, 0);
+  assert.equal(rummyMeldInterpretations([s('7'), card('7', 'spades', 1), s('8')], rules).length, 0);
+});
+
+test('the pictured hand wins with duplicate suits from separate decks', () => {
+  const groups = [[h('8'), h('9'), h('10')],
+    [h('6'), d('6'), s('6'), card('6', 'spades', 1)],
+    [c('10'), d('10'), card('10', 'clubs', 1)],
+    ['joker:0', h('J'), s('J')]];
+  const hand = groups.flat();
+  const discard = d('K');
+  assert.equal(validateRummyDeclaration({ handIds: [...hand, discard], discardId: discard, groups, rules }).status, 'valid');
+  assert.equal(findCompleteRummyHand(hand, rules).status, 'found');
+  assert.equal(suggestRummyDeclaration([...hand, discard], rules).status, 'found');
 });
 
 test('declaration validates exact owned cards, pure sequences and joker conflicts across groups', () => {

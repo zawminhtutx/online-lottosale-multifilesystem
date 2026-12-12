@@ -64,7 +64,8 @@ class MyanmarRummyTable extends StatelessWidget {
                   ]),
                   const SizedBox(height: 6),
                   if (indicators != null) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _Indicator(label: 'အထက်ဖဲ', card: indicators['upper'] as Map?, height: pileHeight * .48),
+                    _Indicator(label: 'အထက်ဖဲ', card: indicators['upper'] as Map?, height: pileHeight * .48,
+                      onTap: opening && canTakeDiscard && game['discardTop'] != null ? () => onDraw('discard') : null),
                     const SizedBox(width: 10),
                     _Indicator(label: 'အောက်ဖဲ', card: indicators['lower'] as Map?, height: pileHeight * .48),
                   ]),
@@ -82,7 +83,7 @@ class MyanmarRummyTable extends StatelessWidget {
                         onTap: () => onDraw('stock'), height: pileHeight),
                     ]),
                   ),
-                  Text(opening ? 'ပွဲစသူသည် အထက်ဖဲကို ယူနိုင်သည်' : 'ကိုယ့်အလှည့်တွင် နောက်ဆုံးပစ်ဖဲကို စားနိုင်သည်',
+                  Text(opening ? 'ပွဲစသူသည် အထက်ဖဲကို နှိပ်၍ ယူနိုင်သည်' : 'ကိုယ့်အလှည့်တွင် နောက်ဆုံးပစ်ဖဲကို နှိပ်၍ စားနိုင်သည်',
                     textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 9)),
                   ],
                 ])),
@@ -121,14 +122,15 @@ class MyanmarRummyTable extends StatelessWidget {
 }
 
 class _Indicator extends StatelessWidget {
-  const _Indicator({required this.label, required this.card, required this.height});
+  const _Indicator({required this.label, required this.card, required this.height, this.onTap});
   final String label;
   final Map? card;
   final double height;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: [
     Text(label, style: const TextStyle(color: Color(0xffffdc91), fontSize: 10, fontWeight: FontWeight.bold)),
-    const SizedBox(width: 4), _Card(card: card, height: height),
+    const SizedBox(width: 4), InkWell(key: ValueKey('indicator-$label'), onTap: onTap, child: _Card(card: card, height: height)),
   ]));
 }
 

@@ -30,12 +30,12 @@ export function rummyMeldInterpretations(cardIds, rules) {
   const wildCount = cards.length - natural.length;
   if (wildCount > rules.maxJokersPerMeld || (!natural.length && !rules.allowAllJokers)) return [];
   const naturalFaces = natural.map(face);
-  if (new Set(naturalFaces).size !== naturalFaces.length) return [];
   const results = [];
 
   if (cards.length <= 4) {
     for (const rank of natural.length ? [natural[0].rank] : RUMMY_RANKS) {
-      if (natural.some((card) => card.rank !== rank) || new Set(natural.map((card) => card.suit)).size !== natural.length) continue;
+      // Two decks contain two separate copies of each card. A same-rank group may include both.
+      if (natural.some((card) => card.rank !== rank)) continue;
       const available = RUMMY_SUITS.filter((suit) => !natural.some((card) => card.suit === suit));
       for (const suits of combinations(available, wildCount)) {
         results.push({ type: 'set', pure: false, naturalFaces, representedFaces: suits.map((suit) => `${rank}:${suit}`) });
@@ -43,6 +43,8 @@ export function rummyMeldInterpretations(cardIds, rules) {
     }
   }
 
+  // Unlike a same-rank group, a run cannot use the same face twice.
+  if (new Set(naturalFaces).size !== naturalFaces.length) return results;
   const rankLines = [['A', ...RUMMY_RANKS.slice(0, -1)], RUMMY_RANKS];
   for (const suit of RUMMY_SUITS) {
     if (natural.some((card) => card.suit !== suit)) continue;
