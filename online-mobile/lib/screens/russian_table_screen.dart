@@ -257,9 +257,12 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
           ),
         )),
         body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
-          child: Column(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: box.maxWidth, minHeight: box.maxHeight),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               for (final row in russianTiers) ...[
                 Text(
@@ -267,17 +270,19 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 Wrap(
+                  key: ValueKey('russian-result-row-${row.tier}'),
+                  alignment: WrapAlignment.center,
                   spacing: 5,
                   runSpacing: 5,
                   children: ((seat[row.tier] as List?) ?? const [])
                       .cast<Map>()
-                      .map((card) => PlayingCardView(card: card, height: (box.maxHeight / 4).clamp(70.0, 130.0)))
+                      .map((card) => PlayingCardView(card: card, height: (box.maxHeight / 4).clamp(40.0, 130.0)))
                       .toList(),
                 ),
                 const SizedBox(height: 10),
               ],
             ],
-          ),
+          )),
         ))),
       )),
     );

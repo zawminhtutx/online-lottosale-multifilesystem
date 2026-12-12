@@ -34,6 +34,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(Dialog)), const Size(800, 360));
     expect(find.descendant(of: find.byType(Dialog), matching: find.byType(PlayingCardView)), findsNWidgets(13));
+    final rows = ['top', 'middle', 'bottom'].map((tier) =>
+      tester.getCenter(find.byKey(ValueKey('russian-result-row-$tier')))).toList();
+    for (final row in rows) {
+      expect(row.dx, closeTo(400, 1));
+    }
+    expect(rows[0].dy, lessThan(rows[1].dy));
+    expect(rows[1].dy, lessThan(rows[2].dy));
     await tester.pumpWidget(const SizedBox.shrink());
     session.dispose();
   });

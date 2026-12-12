@@ -48,7 +48,7 @@ export async function createRummyRoom(tx, { actor, room, adminPolicy }) {
   }
   const created = await one(tx, `INSERT INTO myanmar_rummy_rooms(owner_id, kind, name, seats, settings_json)
     VALUES (?, ?, ?, ?, ?) RETURNING id, owner_id, kind, name, seats, status`,
-  [actor.id, data.kind, data.name, data.seats, JSON.stringify(settings)]);
+  [actor.id, data.kind, data.name, data.kind === 'public' ? Math.max(4, data.seats) : data.seats, JSON.stringify(settings)]);
   if (data.kind === 'private') await tx.execute({ sql: 'INSERT INTO myanmar_rummy_members(room_id,user_id) VALUES (?,?)', args: [created.id, actor.id] });
   return { ...created, settings };
 }

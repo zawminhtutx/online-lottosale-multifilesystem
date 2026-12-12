@@ -15,6 +15,10 @@ export async function fillRummyBotSeats(tx, roomId) {
   const room = await one(tx, "SELECT id,kind,seats FROM myanmar_rummy_rooms WHERE id=? AND status='open'", [roomId]);
   if (!room || room.kind !== 'public') return;
   if (await one(tx, "SELECT id FROM myanmar_rummy_rounds WHERE room_id=? AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')", [roomId])) return;
+  if (Number(room.seats) < 4) {
+    await tx.execute({ sql: 'UPDATE myanmar_rummy_rooms SET seats=4 WHERE id=?', args: [roomId] });
+    room.seats = 4;
+  }
   let bots = await rummyBotIds(tx, roomId);
   const members = (await all(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id=? ORDER BY joined_at,user_id', [roomId])).map(x => Number(x.user_id));
   const humans = members.filter(id => !bots.includes(id));

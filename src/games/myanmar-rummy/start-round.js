@@ -8,7 +8,7 @@ import { insertRummyRound, writeRummyRound, readRummyRound } from './store.js';
 import { findCompleteRummyHand } from './melds.js';
 import { settleRummyNormalWin } from './settle-round.js';
 import { estimateRummyReserve, inspectRummyWallets } from './wallet.js';
-import { fundRummyBot, rummyBotIds } from './bot-accounts.js';
+import { fillRummyBotSeats, fundRummyBot, rummyBotIds } from './bot-accounts.js';
 
 // Internal prototype; the caller MUST use one write transaction for this entire function. No route
 // calls it. It is fail-closed until an explicit server-owned money-ready flag exists. That flag must
@@ -20,6 +20,10 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   if (!await gamePointsEnabled(tx)) throw badRequest('Game point wallet မဖွင့်ရသေးပါ');
   const room = await one(tx, "SELECT id, owner_id, kind, seats, settings_json FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
   if (!room) throw notFound('Room not found');
+  if (room.kind === 'public') {
+    await fillRummyBotSeats(tx, roomId);
+    room.seats = Math.max(4, Number(room.seats));
+  }
   const members = await all(tx, `SELECT m.user_id, u.status, u.role FROM myanmar_rummy_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, m.user_id`, [roomId]);
   const players = members.map((row) => Number(row.user_id));

@@ -7,6 +7,18 @@ import 'package:online_lotto_mobile/screens/myanmar_rummy_declare_dialog.dart';
 import 'package:online_lotto_mobile/widgets/playing_card.dart';
 
 void main() {
+  test('each player sees the preceding turn on the left', () {
+    for (var count = 3; count <= 5; count++) {
+      final players = List.generate(count, (index) => index + 1);
+      for (var index = 0; index < count; index++) {
+        final opponents = rummyOpponentOrder(players, players[index]);
+        expect(opponents.first, players[(index - 1) % count]);
+        expect(opponents[1], players[(index + 1) % count]);
+        expect(rummyOpponentPosition(0, opponents.length).x, lessThan(0));
+        expect(rummyOpponentPosition(1, opponents.length).x, greaterThan(0));
+      }
+    }
+  });
   testWidgets('waiting and settled tables show only current room members', (tester) async {
     tester.view.physicalSize = const Size(2400, 1080);
     tester.view.devicePixelRatio = 3;

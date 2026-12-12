@@ -4,7 +4,34 @@ import 'package:flutter/material.dart';
 
 import '../widgets/playing_card.dart';
 import 'game_table_style.dart';
-import 'shan_seats.dart' show shanPlayerName, shanSeatPosition, shanPointLabel;
+import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
+
+/// `players` is the server's turn order. The predecessor is the only seat whose discard this
+/// viewer can eat, so it must be drawn on the viewer's left on every device.
+List<Object> rummyOpponentOrder(List players, Object userId) {
+  final seats = players.whereType<Object>().toSet().toList();
+  final index = seats.indexOf(userId);
+  if (index < 0) return seats.where((id) => id != userId).toList();
+  final result = <Object>[];
+  for (var offset = 1; result.length < seats.length - 1; offset++) {
+    final left = seats[(index - offset) % seats.length];
+    if (left != userId && !result.contains(left)) result.add(left);
+    final right = seats[(index + offset) % seats.length];
+    if (right != userId && !result.contains(right)) result.add(right);
+  }
+  return result;
+}
+
+Alignment rummyOpponentPosition(int index, int count, {bool cards = false}) {
+  final positions = count <= 2
+      ? const [Alignment(-.94, -.05), Alignment(.94, -.05)]
+      : count == 3
+          ? const [Alignment(-.94, -.05), Alignment(.94, -.05), Alignment(0, -.98)]
+          : const [Alignment(-.94, .22), Alignment(.94, .22), Alignment(-.62, -.98), Alignment(.62, -.98)];
+  if (index < 0 || index >= positions.length) return const Alignment(.58, .45);
+  final point = positions[index];
+  return cards ? Alignment(point.x * .62, point.y * .55) : point;
+}
 
 /// Renders the server's private player view. Actions are supplied by the screen;
 /// this widget never deals cards, decides a win, or changes a wallet.
@@ -47,11 +74,11 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     if (old['id'] == null || old['id'] != next['id'] || old['revision'] == next['revision']) return;
     final oldIds = (old['myHand'] as List? ?? const []).whereType<Map>().map((card) => card['id']).toSet();
     final added = (next['myHand'] as List? ?? const []).whereType<Map>().where((card) => !oldIds.contains(card['id'])).toList();
-    final opponents = (next['players'] as List? ?? const []).where((id) => id != widget.userId).toList();
+    final opponents = rummyOpponentOrder(next['players'] as List? ?? const [], widget.userId);
     Alignment discardPosition(Object? id) {
       if (id == widget.userId) return const Alignment(0, .52);
-      final index = opponents.indexOf(id);
-      return index < 0 ? const Alignment(.58, .45) : shanSeatPosition(index, cards: true);
+      final index = id == null ? -1 : opponents.indexOf(id);
+      return rummyOpponentPosition(index, opponents.length, cards: true);
     }
     if (added.length == 1) {
       _flightCard = added.single;
@@ -66,7 +93,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       final owner = next['lastDiscardBy'];
       final index = opponents.indexOf(owner);
       _flightFrom = owner == widget.userId ? const Alignment(0, .9)
-        : index < 0 ? Alignment.center : shanSeatPosition(index);
+        : index < 0 ? Alignment.center : rummyOpponentPosition(index, opponents.length);
       _flightTo = discardPosition(owner);
       if (_flightCard != null) { _hasFlight = true; _flight.forward(from: 0); }
     } else {
@@ -78,7 +105,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
         _hasFlight = true;
         _flightFrom = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true
           ? discardPosition(old['lastDiscardBy']) : Alignment.center;
-        _flightTo = shanSeatPosition(opponents.indexOf(drew.single));
+        _flightTo = rummyOpponentPosition(opponents.indexOf(drew.single), opponents.length);
         _flight.forward(from: 0);
       }
     }
@@ -97,7 +124,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final waiting = game['phase'] == null || game['phase'] == 'settled';
     final memberIds = members.whereType<Map>().map((member) => member['id']).where((id) => id != null).toList();
     final players = waiting ? memberIds : (game['players'] as List? ?? memberIds);
-    final opponents = players.where((id) => id != userId).toList();
+    final opponents = rummyOpponentOrder(players, userId);
     final turn = game['turnUserId'];
     final canDraw = game['phase'] == 'turn_draw' && turn == userId;
     final canTakeDiscard = canDraw && game['canTakeDiscard'] == true;
@@ -166,7 +193,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                   boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)]),
                 child: ClipOval(child: Image.asset('assets/shan/dealer.png', fit: BoxFit.cover))))),
             for (var i = 0; i < opponents.length && i < 4; i++)
-              Align(alignment: shanSeatPosition(i), child: _Seat(
+              Align(alignment: rummyOpponentPosition(i, opponents.length), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),
                 count: (counts['${opponents[i]}'] as num?)?.toInt(), active: turn == opponents[i])),
             if (waiting && players.contains(userId))
@@ -175,7 +202,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
               Align(key: ValueKey('discard-owner-${entry.key}'),
                 alignment: entry.key == '$userId' ? const Alignment(0, .52)
                   : opponents.any((id) => '$id' == entry.key)
-                    ? shanSeatPosition(opponents.indexWhere((id) => '$id' == entry.key), cards: true)
+                    ? rummyOpponentPosition(opponents.indexWhere((id) => '$id' == entry.key), opponents.length, cards: true)
                     : const Alignment(.58, .45),
                 child: _Pile(label: 'ပစ်ဖဲ', card: entry.value as Map?,
                   keyId: entry.key == '${game['lastDiscardBy']}' ? 'ပစ်ဖဲ' : 'ပစ်ဖဲ-${entry.key}',

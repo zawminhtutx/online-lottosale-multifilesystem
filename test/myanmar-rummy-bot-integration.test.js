@@ -36,11 +36,15 @@ test('public seats replace bots, and funded bots play and settle atomically', as
     }
     const settings = { gameFee: 10, loneRate: 0, loneCards: { faces: [], includeJokers: false }, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: false };
     const policy = { maxGameFee: 100, maxLoneRate: 10, loneCards: { allowedFaces: [], allowJokers: false } };
-    const room = await withTransaction(tx => createRummyRoom(tx, { actor: { id: humans[0], role: 'admin' }, room: { name: 'public', kind: 'public', seats: 4, settings }, adminPolicy: policy }));
+    const room = await withTransaction(tx => createRummyRoom(tx, { actor: { id: humans[0], role: 'admin' }, room: { name: 'public', kind: 'public', seats: 3, settings }, adminPolicy: policy }));
+    assert.equal(Number(room.seats), 4);
+    // A pre-migration room is upgraded when a player joins as well.
+    await db.execute({ sql: 'UPDATE myanmar_rummy_rooms SET seats=3 WHERE id=?', args: [room.id] });
     for (let i = 0; i < 4; i++) {
       await withTransaction(tx => joinRummyRoom(tx, { roomId: room.id, userId: humans[i] }));
       const bots = await rummyBotIds(db, room.id);
       const members = (await db.execute({ sql: 'SELECT user_id FROM myanmar_rummy_members WHERE room_id=?', args: [room.id] })).rows;
+      assert.equal(Number((await db.execute({ sql: 'SELECT seats FROM myanmar_rummy_rooms WHERE id=?', args: [room.id] })).rows[0].seats), 4);
       assert.equal(members.length, 4);
       assert.equal(members.filter(x => bots.includes(Number(x.user_id))).length, 3 - i);
     }
