@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/playing_card.dart';
+import 'game_table_style.dart';
 import 'big2_plays.dart' show big2CardValue;
 import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, shanSeatPosition;
 
@@ -48,7 +49,7 @@ class Big2Table extends StatelessWidget {
     final seats = players.where((player) => player['user_id'] != userId).toList();
 
     return Container(
-      decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff12345c), Color(0xff071522)])),
+      decoration: GameTableStyle.background,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 46, 12, 8),
         child: LayoutBuilder(builder: (context, constraints) {
@@ -57,12 +58,7 @@ class Big2Table extends StatelessWidget {
           return Stack(children: [
             // The felt itself, with what is on the table in the middle of it.
             Positioned.fill(left: constraints.maxWidth * .13, right: constraints.maxWidth * .13, child: Container(
-              decoration: BoxDecoration(
-                gradient: const RadialGradient(colors: [Color(0xff3689cc), Color(0xff1763a5), Color(0xff104578)]),
-                borderRadius: BorderRadius.all(Radius.elliptical(constraints.maxWidth / 2, constraints.maxHeight / 2)),
-                border: Border.all(color: const Color(0xffdfb76d), width: 7),
-                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 14, offset: Offset(0, 5))],
-              ),
+              decoration: GameTableStyle.felt(constraints.maxWidth, constraints.maxHeight),
               child: Padding(
                 padding: EdgeInsets.only(bottom: cardHeight * .9),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -99,11 +95,18 @@ class Big2Table extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                     for (final card in mine)
-                      GestureDetector(
-                        onTap: () => onToggle(card),
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 3),
-                          child: _card(card, height: cardHeight, lifted: selected.contains(big2CardValue(card))),
+                      TweenAnimationBuilder<double>(
+                        key: ValueKey('hand-${game?['id']}-${big2CardValue(card)}'),
+                        tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 340),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, value, child) => Opacity(opacity: value,
+                          child: Transform.translate(offset: Offset(0, -24 * (1 - value)), child: child)),
+                        child: GestureDetector(
+                          onTap: () => onToggle(card),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 3),
+                            child: _card(card, height: cardHeight, lifted: selected.contains(big2CardValue(card))),
+                          ),
                         ),
                       ),
                   ]),
@@ -220,11 +223,16 @@ class Big2Table extends StatelessWidget {
             TweenAnimationBuilder<double>(
               key: ValueKey('${game?['id']}-${plays.length - shown.length + i}'),
               tween: Tween(begin: 0, end: 1),
-              duration: const Duration(milliseconds: 260),
+              duration: const Duration(milliseconds: 380),
               curve: Curves.easeOutCubic,
               builder: (context, value, child) => Opacity(
                 opacity: value,
-                child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child),
+                child: Transform.translate(
+                  offset: Offset(
+                    shown[i]['user_id'] == userId ? 0 :
+                      (seatsIndex(shown[i]['user_id']).isEven ? -55 : 55) * (1 - value),
+                    (shown[i]['user_id'] == userId ? 36 : -18) * (1 - value)),
+                  child: Transform.scale(scale: .85 + .15 * value, child: child)),
               ),
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),
@@ -246,6 +254,12 @@ class Big2Table extends StatelessWidget {
         ]),
       ),
     );
+  }
+
+  int seatsIndex(Object? id) {
+    final seats = (game?['players'] as List? ?? const []).whereType<Map>().where((player) => player['user_id'] != userId).toList();
+    final index = seats.indexWhere((player) => player['user_id'] == id);
+    return index < 0 ? 0 : index;
   }
 
   Widget _row(List<Map> cards, {required double height}) => Wrap(

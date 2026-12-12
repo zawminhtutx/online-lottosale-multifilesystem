@@ -3,11 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../widgets/playing_card.dart';
+import 'game_table_style.dart';
 import 'shan_seats.dart' show shanPlayerName, shanSeatPosition, shanPointLabel;
 
 /// Renders the server's private player view. Actions are supplied by the screen;
 /// this widget never deals cards, decides a win, or changes a wallet.
-class MyanmarRummyTable extends StatelessWidget {
+class MyanmarRummyTable extends StatefulWidget {
   const MyanmarRummyTable({super.key, required this.game, required this.members,
     required this.userId, required this.selectedId, required this.onSelect,
     required this.onDraw, required this.onReorder, this.seconds, this.gameFee, this.loneRate,
@@ -24,7 +25,74 @@ class MyanmarRummyTable extends StatelessWidget {
   final Set<String> groupStarts;
 
   @override
+  State<MyanmarRummyTable> createState() => _MyanmarRummyTableState();
+}
+
+class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTickerProviderStateMixin {
+  late final AnimationController _flight;
+  Map? _flightCard;
+  bool _hasFlight = false;
+  Alignment _flightFrom = Alignment.center, _flightTo = Alignment.center;
+
+  @override
+  void initState() {
+    super.initState();
+    _flight = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
+  }
+
+  @override
+  void didUpdateWidget(covariant MyanmarRummyTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.game, next = widget.game;
+    if (old['id'] == null || old['id'] != next['id'] || old['revision'] == next['revision']) return;
+    final oldIds = (old['myHand'] as List? ?? const []).whereType<Map>().map((card) => card['id']).toSet();
+    final added = (next['myHand'] as List? ?? const []).whereType<Map>().where((card) => !oldIds.contains(card['id'])).toList();
+    final opponents = (next['players'] as List? ?? const []).where((id) => id != widget.userId).toList();
+    Alignment discardPosition(Object? id) {
+      if (id == widget.userId) return const Alignment(0, .52);
+      final index = opponents.indexOf(id);
+      return index < 0 ? const Alignment(.58, .45) : shanSeatPosition(index, cards: true);
+    }
+    if (added.length == 1) {
+      _flightCard = added.single;
+      _hasFlight = true;
+      _flightFrom = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true
+        ? discardPosition(old['lastDiscardBy']) : Alignment.center;
+      _flightTo = const Alignment(0, .9);
+      _flight.forward(from: 0);
+    } else if (next['hasPlayerDiscard'] == true &&
+        ((old['discardTop'] as Map?)?['id'] != (next['discardTop'] as Map?)?['id'] || old['lastDiscardBy'] != next['lastDiscardBy'])) {
+      _flightCard = next['discardTop'] as Map?;
+      final owner = next['lastDiscardBy'];
+      final index = opponents.indexOf(owner);
+      _flightFrom = owner == widget.userId ? const Alignment(0, .9)
+        : index < 0 ? Alignment.center : shanSeatPosition(index);
+      _flightTo = discardPosition(owner);
+      if (_flightCard != null) { _hasFlight = true; _flight.forward(from: 0); }
+    } else {
+      final oldCounts = old['handCounts'] as Map? ?? const {};
+      final newCounts = next['handCounts'] as Map? ?? const {};
+      final drew = opponents.where((id) => (newCounts['$id'] as num? ?? 0) == (oldCounts['$id'] as num? ?? 0) + 1).toList();
+      if (drew.length == 1) {
+        _flightCard = null; // Opponents' private cards always remain face down.
+        _hasFlight = true;
+        _flightFrom = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true
+          ? discardPosition(old['lastDiscardBy']) : Alignment.center;
+        _flightTo = shanSeatPosition(opponents.indexOf(drew.single));
+        _flight.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() { _flight.dispose(); super.dispose(); }
+
+  @override
   Widget build(BuildContext context) {
+    final game = widget.game, userId = widget.userId, members = widget.members;
+    final onDraw = widget.onDraw, onSelect = widget.onSelect, onReorder = widget.onReorder;
+    final selectedId = widget.selectedId, groupStarts = widget.groupStarts;
+    final seconds = widget.seconds, gameFee = widget.gameFee, loneRate = widget.loneRate;
     final mine = (game['myHand'] as List? ?? const []).whereType<Map>().toList();
     final opponents = (game['players'] as List? ?? const []).where((id) => id != userId).toList();
     final turn = game['turnUserId'];
@@ -39,27 +107,26 @@ class MyanmarRummyTable extends StatelessWidget {
     final counts = game['handCounts'] as Map? ?? const {};
     final indicators = game['indicators'] as Map?;
     return Container(
-      decoration: const BoxDecoration(gradient: RadialGradient(colors: [Color(0xff442533), Color(0xff160f18)])),
+      decoration: GameTableStyle.background,
       child: Padding(padding: const EdgeInsets.fromLTRB(12, 46, 12, 8), child: LayoutBuilder(
         builder: (context, constraints) {
           final cardHeight = math.min(constraints.maxHeight * .30,
             constraints.maxWidth * .74 / 13 / .69).clamp(48.0, 94.0).toDouble();
           final pileHeight = (constraints.maxHeight * .23).clamp(48.0, 70.0).toDouble();
+          final cardWidth = cardHeight * .72 + 3;
+          final gaps = mine.where((card) => groupStarts.contains(card['id'])).length * 12.0;
+          final handWidth = math.max(constraints.maxWidth, mine.length * cardWidth + gaps);
+          final start = (handWidth - mine.length * cardWidth - gaps) / 2;
           return Stack(children: [
             Positioned.fill(left: constraints.maxWidth * .12, right: constraints.maxWidth * .12,
               top: 5, bottom: cardHeight * .62,
-              child: Container(decoration: BoxDecoration(
-                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-                  colors: [Color(0xff416eb8), Color(0xff315999), Color(0xff203e73)]),
-                borderRadius: BorderRadius.circular(48),
-                border: Border.all(color: const Color(0xff9b684d), width: 7),
-                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16, offset: Offset(0, 5))],
-              ), child: Padding(padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+              child: Container(decoration: GameTableStyle.felt(constraints.maxWidth * .68, constraints.maxHeight * .64),
+                child: Padding(padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
                   Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
-                    const _Chip('ပိုကာ • ၁၃ ချပ်ပိတ်'),
-                    if (gameFee != null) _Chip('ဂိမ်းကြေး ${shanPointLabel(gameFee!)}'),
-                    if (loneRate != null) _Chip('လုံးဖဲ ${shanPointLabel(loneRate!)}'),
+                    const _Chip('♠  ပိုကာ • ၁၃ ချပ်  ♥'),
+                    if (gameFee != null) _Chip('ဂိမ်းကြေး ${shanPointLabel(gameFee)}'),
+                    if (loneRate != null) _Chip('လုံးဖဲ ${shanPointLabel(loneRate)}'),
                     if (seconds != null) _Chip('${turn == userId ? 'သင့်အလှည့်' : 'အချိန်'} ${seconds}s'),
                   ]),
                   const SizedBox(height: 6),
@@ -76,7 +143,8 @@ class MyanmarRummyTable extends StatelessWidget {
                   Container(
                     width: math.min(230.0, constraints.maxWidth * .46).toDouble(),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(color: const Color(0x33202e52), borderRadius: BorderRadius.circular(14)),
+                    decoration: BoxDecoration(color: const Color(0x66112146), borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0x66b4c8eb))),
                     child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                       _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
                         (game['stockCount'] as num? ?? 0) > 0,
@@ -88,6 +156,12 @@ class MyanmarRummyTable extends StatelessWidget {
                   ],
                 ])),
               )),
+            if (game['phase'] != null)
+              Align(alignment: const Alignment(0, -.98), child: IgnorePointer(child: Container(
+                width: 36, height: 36, decoration: BoxDecoration(shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xffffd783), width: 2),
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)]),
+                child: ClipOval(child: Image.asset('assets/shan/dealer.png', fit: BoxFit.cover))))),
             for (var i = 0; i < opponents.length && i < 4; i++)
               Align(alignment: shanSeatPosition(i), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),
@@ -106,14 +180,22 @@ class MyanmarRummyTable extends StatelessWidget {
               Align(alignment: const Alignment(.58, .45), child: _Pile(label: 'ပစ်ဖဲ',
                 card: game['discardTop'] as Map?, enabled: canTakeDiscard,
                 onTap: () => onDraw('discard'), height: pileHeight)),
-            Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 12,
-              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: ConstrainedBox(
-                constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [for (final card in mine) Padding(
-                    padding: EdgeInsets.only(left: groupStarts.contains(card['id']) ? 12 : 0),
-                    child: _DraggableCard(card: card, height: cardHeight,
-                      selected: card['id'] == selectedId, onSelect: onSelect, onReorder: onReorder))]))))),
+            Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 14,
+              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: handWidth, height: cardHeight + 14,
+                child: Stack(clipBehavior: Clip.none, children: [
+                  for (var i = 0; i < mine.length; i++)
+                    AnimatedPositioned(key: ValueKey('hand-position-${mine[i]['id']}'), duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeInOutCubic, bottom: 0,
+                      left: start + i * cardWidth + mine.take(i + 1).where((card) => groupStarts.contains(card['id'])).length * 12,
+                      child: _DraggableCard(card: mine[i], height: cardHeight,
+                        selected: mine[i]['id'] == selectedId, onSelect: onSelect, onReorder: onReorder)),
+                ]))))),
+            if (_hasFlight) IgnorePointer(child: AnimatedBuilder(key: const ValueKey('card-flight'), animation: _flight, builder: (context, child) {
+              if (!_flight.isAnimating) return const SizedBox.shrink();
+              final t = Curves.easeInOutCubic.transform(_flight.value);
+              return Align(alignment: Alignment.lerp(_flightFrom, _flightTo, t)!,
+                child: Transform.rotate(angle: (1 - t) * .12, child: Opacity(opacity: t < .85 ? 1 : (1 - t) / .15, child: child)));
+            }, child: _Card(card: _flightCard, height: pileHeight))),
           ]);
         },
       )),
@@ -149,12 +231,21 @@ class _Seat extends StatelessWidget {
   final int? count;
   final bool active;
   @override
-  Widget build(BuildContext context) => SizedBox(width: 78, child: Column(mainAxisSize: MainAxisSize.min, children: [
-    if (count != null && count! > 0) PlayingCardView(card: null, height: 30),
-    CircleAvatar(radius: 17, backgroundColor: active ? Colors.lightGreenAccent : const Color(0xffd0a75f),
-      child: Text(name.isEmpty ? '?' : name.characters.first, style: const TextStyle(color: Color(0xff142d29)))),
-    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10)),
-    if (count != null) Text('$count ချပ်', style: const TextStyle(color: Colors.white70, fontSize: 10)),
+  Widget build(BuildContext context) => SizedBox(width: 82, child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (count != null && count! > 0) SizedBox(width: 42, height: 23, child: Stack(alignment: Alignment.center, children: [
+      Positioned(left: 5, child: Transform.rotate(angle: -.18, child: const PlayingCardView(card: null, height: 23))),
+      Positioned(right: 5, child: Transform.rotate(angle: .18, child: const PlayingCardView(card: null, height: 23))),
+    ])),
+    AnimatedContainer(duration: const Duration(milliseconds: 240), padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: active
+        ? [const Color(0xffffebaa), const Color(0xffe4a32c)] : [const Color(0xffd0bb90), const Color(0xff806344)]),
+        boxShadow: [if (active) const BoxShadow(color: Color(0xaaffc440), blurRadius: 13, spreadRadius: 2)]),
+      child: CircleAvatar(radius: 16, backgroundColor: const Color(0xff192c4c),
+        child: Text(name.isEmpty ? '?' : name.characters.first, style: const TextStyle(color: Color(0xffffe7b0), fontWeight: FontWeight.bold)))),
+    Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(color: const Color(0xdd101b31), borderRadius: BorderRadius.circular(8)),
+      child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10))),
+    if (count != null) Text('$count ချပ်', style: const TextStyle(color: Color(0xffffdfa5), fontSize: 10)),
   ]));
 }
 
@@ -183,7 +274,8 @@ class _DraggableCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final id = card['id'] as String;
-    final tile = Padding(padding: EdgeInsets.only(right: 3, bottom: selected ? 10 : 0), child: _Card(card: card, height: height));
+    final tile = AnimatedPadding(duration: const Duration(milliseconds: 180), curve: Curves.easeOut,
+      padding: EdgeInsets.only(right: 3, bottom: selected ? 10 : 0), child: _Card(card: card, height: height));
     return DragTarget<String>(onWillAcceptWithDetails: (details) => details.data != id,
       onAcceptWithDetails: (details) => onReorder(details.data, id), builder: (context, candidates, rejects) =>
         Draggable<String>(data: id, feedback: Material(color: Colors.transparent, child: tile),

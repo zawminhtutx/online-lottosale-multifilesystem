@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 import '../widgets/playing_card.dart';
+import 'game_table_style.dart';
 import 'shan_seats.dart';
 
 /// The table only renders information supplied by the player's game view.
@@ -81,11 +82,7 @@ class ShanTable extends StatelessWidget {
         : (previousResult == null ? null : previousResult['hand_id']);
 
     return Container(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          colors: [Color(0xff12345c), Color(0xff071522)],
-        ),
-      ),
+      decoration: GameTableStyle.background,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 52, 12, 12),
         child: LayoutBuilder(
@@ -100,32 +97,7 @@ class ShanTable extends StatelessWidget {
                   left: constraints.maxWidth * .12,
                   right: constraints.maxWidth * .12,
                   child: Container(
-                    decoration: BoxDecoration(
-                      gradient: const RadialGradient(
-                        colors: [
-                          Color(0xff3689cc),
-                          Color(0xff1763a5),
-                          Color(0xff104578),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.all(
-                        Radius.elliptical(
-                          constraints.maxWidth / 2,
-                          constraints.maxHeight / 2,
-                        ),
-                      ),
-                      border: Border.all(
-                        color: const Color(0xffdfb76d),
-                        width: 7,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black54,
-                          blurRadius: 14,
-                          offset: Offset(0, 5),
-                        ),
-                      ],
-                    ),
+                    decoration: GameTableStyle.felt(constraints.maxWidth, constraints.maxHeight),
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 80),
                       child: Column(

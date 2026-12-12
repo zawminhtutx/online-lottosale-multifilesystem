@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_lotto_mobile/screens/big2_table.dart';
+import 'package:online_lotto_mobile/widgets/playing_card.dart';
+
+Finder card(String rank, String suit) => find.byWidgetPredicate((widget) => widget is PlayingCardView &&
+  widget.card?['rank'] == rank && widget.card?['suit'] == suit);
 
 // The ဘစ်ဂျူး table renders only what the player's own view of the game gave it: their thirteen
 // cards, everybody else's count, and the play that has to be beaten. Nobody else's cards are in
@@ -51,7 +55,7 @@ void main() {
         'my_cards': [{'rank': '9', 'suit': 'spades'}, {'rank': '2', 'suit': 'clubs'}],
       },
     )));
-    await tester.pump();
+    await tester.pumpAndSettle();
     // What the table is played for, and the clock on the move.
     expect(find.text('ကဒ်တစ်ချပ် 100'), findsOneWidget);
     expect(find.text('ပွဲဝင် 500'), findsOneWidget);
@@ -59,15 +63,15 @@ void main() {
     expect(find.text('သင့်အလှည့် 21s'), findsOneWidget);
     // The play that has to be beaten, and who put it there.
     expect(find.text('Bot 1 ချထားသည်'), findsOneWidget);
-    expect(find.text('7\n♥'), findsOneWidget);
+    expect(card('7', 'hearts'), findsOneWidget);
     // And the play before it is still on the table, beside it rather than under it.
-    expect(find.text('5\n♣'), findsOneWidget);
-    final earlier = tester.getCenter(find.text('5\n♣'));
-    final latest = tester.getCenter(find.text('7\n♥'));
+    expect(card('5', 'clubs'), findsOneWidget);
+    final earlier = tester.getCenter(card('5', 'clubs'));
+    final latest = tester.getCenter(card('7', 'hearts'));
     expect(earlier.dx, lessThan(latest.dx), reason: 'the plays lie in the order they were made');
     // The player's own hand, and the other seat as a count rather than cards.
-    expect(find.text('9\n♠'), findsOneWidget);
-    expect(find.text('2\n♣'), findsOneWidget);
+    expect(card('9', 'spades'), findsOneWidget);
+    expect(card('2', 'clubs'), findsOneWidget);
     expect(find.text('Pass ထားသည်'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -90,7 +94,7 @@ void main() {
     )));
     await tester.pump();
     expect(find.text('စားပွဲပေါ် ဖဲမရှိ — ဘာမဆို ချနိုင်သည်'), findsOneWidget);
-    await tester.tap(find.text('K\n♥'));
+    await tester.tap(card('K', 'hearts'));
     expect(tapped, ['Khearts']);
     expect(tester.takeException(), isNull);
   });

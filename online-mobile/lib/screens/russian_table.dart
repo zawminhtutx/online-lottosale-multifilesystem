@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/playing_card.dart';
+import 'game_table_style.dart';
 import 'russian_arrange.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
@@ -88,9 +89,7 @@ class RussianTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(
-      gradient: RadialGradient(colors: [Color(0xff12345c), Color(0xff071522)]),
-    ),
+    decoration: GameTableStyle.background,
     child: Padding(
       padding: EdgeInsets.fromLTRB(10, arrangeOpen ? 4 : 38, 10, arrangeOpen ? 0 : 6),
       child: LayoutBuilder(
@@ -108,32 +107,7 @@ class RussianTable extends StatelessWidget {
                 right: constraints.maxWidth * .1,
                 bottom: game != null && !_revealed ? 0 : railCard * .45,
                 child: Container(
-                  decoration: BoxDecoration(
-                    gradient: const RadialGradient(
-                      colors: [
-                        Color(0xff3689cc),
-                        Color(0xff1763a5),
-                        Color(0xff104578),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.all(
-                      Radius.elliptical(
-                        constraints.maxWidth / 2,
-                        constraints.maxHeight / 2,
-                      ),
-                    ),
-                    border: Border.all(
-                      color: const Color(0xffdfb76d),
-                      width: 7,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black54,
-                        blurRadius: 14,
-                        offset: Offset(0, 5),
-                      ),
-                    ],
-                  ),
+                  decoration: GameTableStyle.felt(constraints.maxWidth, constraints.maxHeight),
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(14, 6, 14, railCard * .7),
                     child: game == null
@@ -575,8 +549,14 @@ class RussianTable extends StatelessWidget {
               ),
               for (final placed in cards)
                 Padding(
+                  key: ValueKey('lane-$label-${russianCardKey(placed)}'),
                   padding: const EdgeInsets.only(right: 2.5),
-                  child: LongPressDraggable<RussianCard>(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic,
+                    builder: (context, value, child) => Opacity(opacity: value,
+                      child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child)),
+                    child: LongPressDraggable<RussianCard>(
                     data: placed,
                     feedback: Material(
                       color: Colors.transparent,
@@ -593,6 +573,7 @@ class RussianTable extends StatelessWidget {
                         height: card,
                         lifted: lifted.contains(russianCardKey(placed)),
                       ),
+                    ),
                     ),
                   ),
                 ),

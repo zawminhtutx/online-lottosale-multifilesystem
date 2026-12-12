@@ -157,4 +157,79 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pile-ပစ်ဖဲ')));
     expect(draws, ['discard']);
   });
+
+  testWidgets('confirmed draws and discards animate and hand reordering moves cards', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const a = {'id': 'a', 'rank': 'A', 'suit': 'spades'};
+    const b = {'id': 'b', 'rank': '2', 'suit': 'hearts'};
+    var game = <String, dynamic>{'id': 1, 'revision': 0, 'players': [1, 2, 3], 'myHand': [a]};
+    late StateSetter update;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
+      update = setState;
+      return MyanmarRummyTable(game: game, members: const [], userId: 1, selectedId: null,
+        onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {});
+    }))));
+    update(() => game = {...game, 'revision': 1, 'myHand': [a, b]});
+    await tester.pump();
+    expect(find.byKey(const ValueKey('card-flight')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'b'), findsNWidgets(2));
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(find.byKey(const ValueKey('card-a'))).dx;
+    update(() => game = {...game, 'myHand': [b, a]});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    final middle = tester.getTopLeft(find.byKey(const ValueKey('card-a'))).dx;
+    await tester.pumpAndSettle();
+    final after = tester.getTopLeft(find.byKey(const ValueKey('card-a'))).dx;
+    expect(middle, greaterThan(before));
+    expect(middle, lessThan(after));
+    update(() => game = {...game, 'revision': 2, 'myHand': [b], 'hasPlayerDiscard': true,
+      'lastDiscardBy': 1, 'discardTop': a, 'playerDiscards': {'1': a}});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('card-flight')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('opponent draw animation never reveals a private card', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var game = <String, dynamic>{'id': 1, 'revision': 4, 'players': [1, 2, 3], 'myHand': [], 'handCounts': {'2': 13}};
+    late StateSetter update;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
+      update = setState;
+      return MyanmarRummyTable(game: game, members: const [], userId: 1, selectedId: null,
+        onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {});
+    }))));
+    update(() => game = {...game, 'revision': 5, 'handCounts': {'2': 14}});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    final flight = find.byKey(const ValueKey('card-flight'));
+    final card = tester.widget<PlayingCardView>(find.descendant(of: flight, matching: find.byType(PlayingCardView)));
+    expect(card.card, isNull);
+    await tester.pumpAndSettle();
+  });
+  testWidgets('five-player table fits a small landscape screen', (tester) async {
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final cards = List.generate(13, (i) => {'id': 'card$i', 'rank': '2', 'suit': 'spades'});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: {'id': 1, 'revision': 0, 'phase': 'turn_draw', 'players': [1, 2, 3, 4, 5],
+        'turnUserId': 1, 'myHand': cards, 'stockCount': 41,
+        'handCounts': {'2': 13, '3': 13, '4': 13, '5': 13}},
+      members: const [], userId: 1, selectedId: null, onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {},
+    ))));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('card-card0')), findsOneWidget);
+  });
 }
