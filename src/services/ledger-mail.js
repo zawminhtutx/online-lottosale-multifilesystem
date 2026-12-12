@@ -3,6 +3,7 @@ import { all, db } from '../db.js';
 import { config } from '../config.js';
 import { getMasterSettings } from '../routes/master-settings.js';
 import { ledgerTimestamp, numberData, buildLedgerText } from './ledger-format.js';
+import { closeDueTerms } from './auto-open.js';
 
 // After a master's term reaches its close time, email the 00-99 and 000-999 ledger once to the
 // recipient addresses entered by that master.  Account email addresses are never recipients.
@@ -40,13 +41,14 @@ async function recipients(client, masterId) {
 }
 
 export async function mailClosedLedgers(client = db) {
+  await closeDueTerms(client);
   const due = await all(
     client,
     `SELECT t.id, t.description, t.game, t.close_at, f.name AS folder_name, f.master_id
      FROM terms t JOIN term_folders f ON f.id = t.folder_id
      WHERE t.ledger_mailed_at IS NULL
        AND t.close_at IS NOT NULL
-       AND t.status NOT IN ('draft', 'cancelled')
+       AND t.status IN ('closed', 'drawn', 'settled')
        AND f.master_id IS NOT NULL`
   );
   const now = Date.now();

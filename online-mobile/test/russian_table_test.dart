@@ -44,6 +44,33 @@ Future<void> pumpTable(WidgetTester tester, Widget table, {Size size = const Siz
 }
 
 void main() {
+  testWidgets('arrangement offers auto arrange and direct card dragging', (tester) async {
+    final cards = hand();
+    final arrangement = RussianArrangement(hand: cards);
+    arrangement.place('top', cards.take(2));
+    var suggested = 0;
+    String? droppedTier;
+    bool swapped = false;
+    await pumpTable(tester, RussianTable(
+      game: {'id': 1, 'status': 'arranging', 'seats': [seat(7)]},
+      members: const [], userId: 7, arrangement: arrangement, arrangeOpen: true, lifted: const {},
+      onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
+      onSuggest: () => suggested++, onDropCard: (_, tier) => droppedTier = tier,
+      onSwapCards: (_, __) => swapped = true,
+    ));
+    await tester.tap(find.text('ဖဲစီ'));
+    expect(suggested, 1);
+    final source = find.byKey(ValueKey('lane-အပေါ်-${russianCardKey(cards.first)}'));
+    final destination = find.text('အလယ်');
+    expect(source, findsOneWidget);
+    await tester.dragFrom(tester.getCenter(source), tester.getCenter(destination) - tester.getCenter(source));
+    await tester.pumpAndSettle();
+    expect(droppedTier, 'middle');
+    final other = find.byKey(ValueKey('lane-အပေါ်-${russianCardKey(cards[1])}'));
+    await tester.dragFrom(tester.getCenter(source), tester.getCenter(other) - tester.getCenter(source));
+    await tester.pumpAndSettle();
+    expect(swapped, isTrue);
+  });
   testWidgets('player preview stacks 3, 5 and 5 cards vertically', (tester) async {
     final cards = hand();
     final arrangement = RussianArrangement(hand: cards);
@@ -318,5 +345,20 @@ void main() {
     expect(find.text('ရာရှင်'), findsOneWidget);
     expect(find.textContaining('ပွဲ စောင့်ဆိုင်းနေသည်'), findsOneWidget);
     expect(find.text('အပေါ်'), findsNothing);
+  });
+
+  testWidgets('seated players remain visible after the result is closed', (tester) async {
+    const members = [
+      {'id': 7, 'name': 'Myself'}, {'id': 8, 'name': 'Aung'}, {'id': 9, 'name': 'Mya'},
+    ];
+    await pumpTable(tester, RussianTable(
+      game: null, members: members, userId: 7, arrangement: RussianArrangement(hand: const []),
+      lifted: const {}, onLiftCard: (_) {}, onPlaceTier: (_) {}, onTakeBack: (_) {},
+    ));
+    expect(find.text('သင်'), findsOneWidget);
+    expect(find.text('Aung'), findsOneWidget);
+    expect(find.text('Mya'), findsOneWidget);
+    expect(find.byType(PlayingCardView), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

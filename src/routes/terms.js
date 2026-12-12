@@ -6,6 +6,7 @@ import { assertManagesFolder, assertTermVisible, managesFolder, visibleOwnerSql 
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { betTypeFitsTerm, parseResults, winningNumbers } from '../rules.js';
 import { saveResults, settleTerm } from '../services/settlement.js';
+import { runLedgerTelegram } from '../services/ledger-telegram.js';
 import { applyBalance } from '../services/wallet.js';
 import { broadcast } from '../live.js';
 import { consumeExport } from './sales-data.js';
@@ -448,9 +449,22 @@ router.put('/:id/hot', requireRole('admin', 'master'), async (req, res) => {
 // settled term's result can be corrected the same way — the old winnings are taken back and the
 // slips settled again. With ?settle=0 (ငွေရှင်း unticked) the result is only saved and the term
 // closed ('drawn'); it is settled later via /settle.
+const telegramSettleQuery = z.object({
+  settle: z.enum(['0', '1']).default('1'),
+  telegram_result: z.enum(['0', '1']).default('0'),
+  telegram_summary: z.enum(['0', '1']).default('0'),
+  telegram_discount: z.string().regex(/^(?:100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$/).optional(),
+});
+const telegramOptions = q => {
+  if (q.telegram_summary === '1' && q.telegram_discount === undefined) throw badRequest('Ledger discount ထည့်ပါ');
+  return { result: q.telegram_result === '1', summary: q.telegram_summary === '1',
+    discountHundredths: Math.round(Number(q.telegram_discount ?? 0) * 100) };
+};
+
 router.put('/:id/results', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadManagedTerm(req.user, id.parse(req.params.id));
-  const { settle } = z.object({ settle: z.enum(['0', '1']).default('1') }).parse(req.query);
+  const query = telegramSettleQuery.parse(req.query);
+  const { settle } = query;
   if (term.close_at && new Date() < new Date(term.close_at)) throw badRequest('Betting has not closed yet');
 
   const rows = z
@@ -458,11 +472,13 @@ router.put('/:id/results', requireRole('admin', 'master'), async (req, res) => {
     .min(1)
     .parse(req.body);
   if (settle === '0') {
+    if (query.telegram_result === '1' || query.telegram_summary === '1') throw badRequest('Telegram ပို့ရန် ငွေရှင်းခြင်းကို ရွေးပါ');
     await saveResults(term.id, req.user.id, rows);
     const saved = await all(db, 'SELECT slot, label, value FROM term_results WHERE term_id = ? ORDER BY slot', [term.id]);
     return res.json({ settled: false, status: 'drawn', results: saved });
   }
-  const settlement = await settleTerm(term.id, req.user.id, { newResults: rows }); // 3D terms need slot 1, 2D terms slot 2
+  const settlement = await settleTerm(term.id, req.user.id, { newResults: rows, telegram: telegramOptions(query) }); // 3D terms need slot 1, 2D terms slot 2
+  if (query.telegram_result === '1' || query.telegram_summary === '1') void runLedgerTelegram();
   // The term is settled and stays in its own folder (ဖိုင်) — nothing is moved or archived.
   const results = await all(db, 'SELECT slot, label, value FROM term_results WHERE term_id = ? ORDER BY slot', [term.id]);
   res.json({ ...settlement, settled: true, corrected: term.status === 'settled', results });
@@ -470,7 +486,10 @@ router.put('/:id/results', requireRole('admin', 'master'), async (req, res) => {
 
 router.post('/:id/settle', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadManagedTerm(req.user, id.parse(req.params.id));
-  res.json(await settleTerm(term.id, req.user.id));
+  const query = telegramSettleQuery.parse(req.query);
+  const settled = await settleTerm(term.id, req.user.id, { telegram: telegramOptions(query) });
+  if (query.telegram_result === '1' || query.telegram_summary === '1') void runLedgerTelegram();
+  res.json(settled);
 });
 
 // အဝယ် (purchases / lay-off), admin only. ကျွံ (excess) on a number = units bet on it (slips not

@@ -26,6 +26,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // Auto-send toggles
   bool _emailAutoSend = false;
   bool _telegramAutoSend = false;
+  bool _telegramConfigured = false, _telegramSaving = false;
+  final _telegramToken = TextEditingController();
+  final _telegramGroup = TextEditingController();
 
   // Company name
   final _companyName = TextEditingController();
@@ -54,6 +57,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _smtpUser.dispose();
     _smtpPass.dispose();
     _smtpFrom.dispose();
+    _telegramToken.dispose();
+    _telegramGroup.dispose();
     super.dispose();
   }
 
@@ -61,6 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() { _loading = true; _error = null; });
     try {
       final d = Map<String, dynamic>.from(await Api.instance.get('/master-settings') as Map);
+      final telegram = Map<String, dynamic>.from(await Api.instance.get('/master-settings/telegram') as Map);
       if (mounted) {
         setState(() {
           _allowAgentCommission = d['allow_agent_commission'] == true;
@@ -69,6 +75,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _allowNameEdit        = d['allow_name_edit'] == true;
           _emailAutoSend    = d['email_auto_send'] == true;
           _telegramAutoSend = d['telegram_auto_send'] == true;
+          _telegramConfigured = telegram['configured'] == true;
+          _telegramGroup.text = telegram['group_id'] ?? '';
           _companyName.text = d['company_name'] ?? '';
           _smtpHost.text = d['smtp_host'] ?? '';
           _smtpPort.text = d['smtp_port'] != null ? '${d['smtp_port']}' : '';
@@ -136,6 +144,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) errorSnack(context, e);
     }
     if (mounted) setState(() => _companyNameSaving = false);
+  }
+
+  Future<void> _saveTelegram() async {
+    if (_telegramSaving) return;
+    setState(() => _telegramSaving = true);
+    try {
+      final token = _telegramToken.text.trim();
+      final result = await Api.instance.put('/master-settings/telegram', {
+        'group_id': _telegramGroup.text.trim(), if (token.isNotEmpty) 'bot_token': token,
+      }) as Map;
+      _telegramToken.clear();
+      if (mounted) { setState(() => _telegramConfigured = result['configured'] == true); snack(context, 'Telegram bot နှင့် group ကို သိမ်းပြီးပါပြီ'); }
+    } catch (e) { if (mounted) errorSnack(context, e); }
+    finally { if (mounted) setState(() => _telegramSaving = false); }
+  }
+
+  Future<void> _removeTelegram() async {
+    if (!await confirm(context, 'Telegram bot ဖြုတ်မည်', message: 'သိမ်းထားသော bot နှင့် group ကို ဖြုတ်မလား?', ok: 'ဖြုတ်မည်', danger: true) || !mounted) return;
+    setState(() => _telegramSaving = true);
+    try {
+      await Api.instance.delete('/master-settings/telegram');
+      _telegramToken.clear(); _telegramGroup.clear();
+      if (mounted) { setState(() => _telegramConfigured = false); snack(context, 'Telegram bot ဖြုတ်ပြီးပါပြီ'); }
+    } catch (e) { if (mounted) errorSnack(context, e); }
+    finally { if (mounted) setState(() => _telegramSaving = false); }
   }
 
   @override
@@ -258,13 +291,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   SwitchListTile(
                     secondary: const Icon(Icons.send_outlined, color: Colors.blue),
                     title: const Text('Telegram Auto-Send'),
-                    subtitle: const Text('အပါတ်စဉ်ပိတ်ချိန်တွင် Telegram ပို့မည်'),
+                    subtitle: const Text('ကိုယ်ပိုင် bot နှင့် group သို့ အပါတ်စဉ်ပိတ်ချိန်တွင် ပို့မည်'),
                     value: _telegramAutoSend,
                     onChanged: _busy ? null : (v) {
                       setState(() => _telegramAutoSend = v);
                       _save({'telegram_auto_send': v});
                     },
                   ),
+
+                  _section('ကိုယ်ပိုင် Telegram Bot'),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text(_telegramConfigured ? 'Bot သိမ်းထားပြီးပါပြီ။ ပြောင်းလိုမှ token အသစ်ထည့်ပါ။' : 'မိမိ bot ကို group ထဲထည့်ပြီး token နှင့် group Chat ID ထည့်ပါ။'),
+                      const Text('သိမ်းပြီးနောက် ပိတ်မည့် 2D/3D စာရင်းများကို Telegram Auto-Send ဖွင့်ထားလျှင် ပို့ပါမည်။ ယခင်ပိတ်ပြီးစာရင်းများ အလိုအလျောက်မပို့ပါ။'),
+                      const SizedBox(height: 10),
+                      TextField(controller: _telegramToken, obscureText: true, autocorrect: false, enableSuggestions: false,
+                        decoration: const InputDecoration(labelText: 'Bot token', border: OutlineInputBorder(), isDense: true)),
+                      const SizedBox(height: 10),
+                      TextField(controller: _telegramGroup, keyboardType: const TextInputType.numberWithOptions(signed: true),
+                        decoration: const InputDecoration(labelText: 'Group Chat ID', hintText: '-1001234567890', border: OutlineInputBorder(), isDense: true)),
+                      const SizedBox(height: 10),
+                      Wrap(spacing: 8, children: [
+                        FilledButton.icon(onPressed: _telegramSaving ? null : _saveTelegram, icon: const Icon(Icons.save), label: const Text('Bot သိမ်းမည်')),
+                        if (_telegramConfigured) TextButton(onPressed: _telegramSaving ? null : _removeTelegram, child: const Text('Bot ဖြုတ်မည်')),
+                      ]),
+                    ],
+                  )),
 
                   // Email SMTP settings
                   _section('Email (SMTP) ဆက်တင်'),

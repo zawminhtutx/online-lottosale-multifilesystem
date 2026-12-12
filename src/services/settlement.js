@@ -1,13 +1,14 @@
 import { all, db, one, withTransaction } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { parseResults, twodNumbers, winningNumbers } from '../rules.js';
+import { queueSettlementTelegram } from './telegram-settlement.js';
 
 // Marks winning lines, pays winners and closes the term in one transaction.
 // With newResults (rows of { slot, value, label? }) the results are saved in the same transaction —
 // the admin's "save result" step. On an already settled term that is a correction: the earlier
 // winnings are taken back first (an 'adjust' row per winner; the balance may go negative if the
 // money was already spent) and the slips are settled again on the new result.
-export async function settleTerm(termId, actorId, { newResults } = {}) {
+export async function settleTerm(termId, actorId, { newResults, telegram } = {}) {
   const term = await one(db, 'SELECT * FROM terms WHERE id = ?', [termId]);
   if (!term) throw notFound('Term not found');
   if (newResults ? !['open', 'closed', 'drawn', 'settled'].includes(term.status) : term.status !== 'drawn') {
@@ -127,6 +128,7 @@ export async function settleTerm(termId, actorId, { newResults } = {}) {
     const claimed = await one(tx, `UPDATE terms SET status = 'settled' WHERE id = ? AND status = ? RETURNING id`, [termId, term.status]);
     if (!claimed) throw badRequest('Term was changed meanwhile; reload and try again');
     await tx.batch(stmts);
+    await queueSettlementTelegram(tx, termId, telegram);
   });
 
   return one(

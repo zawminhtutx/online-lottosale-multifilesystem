@@ -1,21 +1,15 @@
 import { all, db } from '../db.js';
-import { config } from '../config.js';
+import { randomUUID } from 'node:crypto';
 import { getMasterSettings } from '../routes/master-settings.js';
+import { masterTelegramCredentials } from './master-telegram.js';
+import { closeDueTerms } from './auto-open.js';
 import { ledgerTimestamp, numberData, buildLedgerText } from './ledger-format.js';
 
-// After a master's term reaches its close time, send the 00-99 and 000-999 ledger once to the
-// Telegram chat IDs entered by that master (integers, possibly negative for groups).
-
-let warned = false;
-
-function isChatId(value) {
-  return /^-?\d+$/.test(value.trim());
-}
+// After close, send the ledger using only the owning master's bot and configured group.
 
 const TELEGRAM_MAX = 4000;
 
-async function sendTelegramRaw(chatId, text) {
-  const token = config.telegram.botToken;
+async function sendTelegramRaw(token, chatId, text) {
   const url = `https://api.telegram.org/bot${token}/sendMessage`;
   const res = await fetch(url, {
     method: 'POST',
@@ -23,8 +17,7 @@ async function sendTelegramRaw(chatId, text) {
     body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Telegram API ${res.status}: ${body}`);
+    throw new Error(`Telegram API returned HTTP ${res.status}`);
   }
 }
 
@@ -46,49 +39,38 @@ function chunkText(text) {
   return chunks;
 }
 
-// Wrap each chunk in <pre> and append a Page-N footer.
-async function sendLedger(chatId, text) {
+// Escape master-supplied names before wrapping the ledger in Telegram's monospaced pre block.
+async function sendLedger(token, chatId, text, send = sendTelegramRaw) {
   const chunks = chunkText(text);
   for (let i = 0; i < chunks.length; i++) {
     const page = chunks.length > 1 ? `\n\nPage-${i + 1}` : `\n\nPage-1`;
-    await sendTelegramRaw(chatId, `<pre>${chunks[i]}${page}</pre>`);
+    const safeText = chunks[i].replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    await send(token, chatId, `<pre>${safeText}${page}</pre>`);
   }
 }
 
-async function telegramChatIds(client, masterId) {
-  const master = await all(client,
-    `SELECT ledger_recipients FROM users WHERE id = ? AND role = 'master' AND status = 'active'`, [masterId]);
-  const value = String(master[0]?.ledger_recipients ?? '');
-  return [...new Set(
-    value.split(/[;,\r\n]+/).map((v) => v.trim()).filter(isChatId)
-  )];
-}
-
-export async function telegramClosedLedgers(client = db) {
-  if (!config.telegram.botToken) {
-    if (!warned) {
-      console.warn('ledger telegram: set TELEGRAM_BOT_TOKEN to send close-time ledgers via Telegram');
-      warned = true;
-    }
-    return 0;
-  }
+export async function telegramClosedLedgers(client = db, { send = sendTelegramRaw } = {}) {
+  await closeDueTerms(client);
   const due = await all(
     client,
     `SELECT t.id, t.description, t.game, t.close_at, f.name AS folder_name, f.master_id
-     FROM terms t JOIN term_folders f ON f.id = t.folder_id
+     FROM terms t JOIN term_folders f ON f.id = t.folder_id JOIN users u ON u.id=f.master_id
      WHERE t.ledger_telegram_at IS NULL
        AND t.close_at IS NOT NULL
-       AND t.status NOT IN ('draft', 'cancelled')
-       AND f.master_id IS NOT NULL`
+       AND t.status IN ('closed', 'drawn', 'settled')
+       AND u.role='master' AND u.status='active'`
   );
   const now = Date.now();
   let sent = 0;
   for (const term of due) {
     if (Number.isNaN(Date.parse(term.close_at)) || Date.parse(term.close_at) > now) continue;
-    const masterSettings = await getMasterSettings(term.master_id);
+    const masterSettings = await getMasterSettings(term.master_id, client);
     if (masterSettings.telegram_auto_send !== true) continue;
-    const chatIds = await telegramChatIds(client, term.master_id);
-    if (chatIds.length === 0) continue;
+    let credentials;
+    try { credentials = await masterTelegramCredentials(client, term.master_id); }
+    catch { console.error(`ledger telegram term ${term.id}: bot configuration could not be decrypted`); continue; }
+    if (!credentials) continue;
+    if (Date.parse(term.close_at) < credentials.effectiveFromMs) continue;
 
     const ts = ledgerTimestamp(new Date(), { timeZone: 'Asia/Yangon' });
     const companyName = masterSettings.company_name || '';
@@ -102,16 +84,15 @@ export async function telegramClosedLedgers(client = db) {
     const text3d = send3d ? buildLedgerText(nums3d, { ...opts, breakLimit: break3d }) : null;
 
     let ok = true;
-    for (const chatId of chatIds) {
-      try {
-        if (text2d) await sendLedger(chatId, text2d);
-        if (text3d) await sendLedger(chatId, text3d);
-      } catch (err) {
-        console.error(`ledger telegram term ${term.id} chat ${chatId}:`, err.message);
-        ok = false;
-      }
+    try {
+      if (text2d) await sendLedger(credentials.token, credentials.groupId, text2d, send);
+      if (text3d) await sendLedger(credentials.token, credentials.groupId, text3d, send);
+    } catch (err) {
+      console.error(`ledger telegram term ${term.id}: sending failed`);
+      ok = false;
     }
-    // Mark as attempted regardless — prevents infinite retry on persistent errors.
+    // Failures remain pending, so correcting bot/group permissions allows the worker to retry.
+    if (!ok) continue;
     await client.execute({
       sql: `UPDATE terms SET ledger_telegram_at = datetime('now') WHERE id = ? AND ledger_telegram_at IS NULL`,
       args: [term.id],
@@ -121,8 +102,54 @@ export async function telegramClosedLedgers(client = db) {
   return sent;
 }
 
+export async function telegramSettlementNotifications(client = db, { send = sendTelegramRaw } = {}) {
+  const pending = await all(client, "SELECT key,value FROM settings WHERE key GLOB 'telegram_result_pending:*' ORDER BY key");
+  let sent = 0;
+  for (const row of pending) {
+    let claimedValue;
+    try {
+      const event = JSON.parse(row.value);
+      if (Number(event.leaseUntilMs ?? 0) > Date.now()) continue;
+      const claim = { ...event, leaseId: randomUUID(), leaseUntilMs: Date.now() + 120000 };
+      claimedValue = JSON.stringify(claim);
+      const acquired = await client.execute({ sql: 'UPDATE settings SET value=? WHERE key=? AND value=?',
+        args: [claimedValue, row.key, row.value] });
+      if (!acquired.rowsAffected) { claimedValue = null; continue; }
+      if (!(await all(client, "SELECT id FROM users WHERE id=? AND role='master' AND status='active'", [event.masterId])).length) continue;
+      const credentials = await masterTelegramCredentials(client, event.masterId);
+      if (!credentials) throw new Error('Missing bot');
+      const lines = [event.description || event.game];
+      if (event.result) {
+        lines.push('ပေါက်ဂဏန်း');
+        for (const result of event.result) lines.push(`${result.label || `အကွက် ${result.slot}`}: ${result.value}`);
+      }
+      if (event.summary) {
+        const s = event.summary;
+        lines.push(`အရောင်း  ${s.gross}`, `ကော်  -${s.commission}`, `လျော်  -${s.payout}`, '----------------', `Total  ${s.total}`);
+      }
+      await sendLedger(credentials.token, credentials.groupId, lines.join('\n'), send);
+      await client.execute({ sql: 'UPDATE settings SET key=?,value=?,updated_at=datetime(\'now\') WHERE key=? AND value=?',
+        args: [row.key.replace('telegram_result_pending:', 'telegram_result_sent:'), row.value, row.key, claimedValue] });
+      claimedValue = null;
+      sent++;
+    } catch {
+      if (claimedValue) await client.execute({ sql: 'UPDATE settings SET value=? WHERE key=? AND value=?', args: [row.value, row.key, claimedValue] });
+      console.error('ledger telegram: settlement notification failed');
+    }
+  }
+  return sent;
+}
+
+let running = false;
+export async function runLedgerTelegram() {
+  if (running) return;
+  running = true;
+  try { await telegramSettlementNotifications(); await telegramClosedLedgers(); }
+  catch { console.error('ledger telegram: worker failed'); }
+  finally { running = false; }
+}
+
 export function startLedgerTelegram(ms = 30_000) {
-  const run = () => telegramClosedLedgers().catch((e) => console.error('ledger telegram:', e.message));
-  run();
-  setInterval(run, ms).unref();
+  void runLedgerTelegram();
+  setInterval(runLedgerTelegram, ms).unref();
 }

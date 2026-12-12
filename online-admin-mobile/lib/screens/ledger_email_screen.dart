@@ -105,7 +105,7 @@ class _LedgerEmailScreenState extends State<LedgerEmailScreen> {
               Text(
                 'အပါတ်စဉ်ပိတ်ချိန်တွင် လယ်ဂျာပို့မည့် recipient များကို စီမံပါ။\n'
                 '• Email address — SMTP မှတဆင့် ပို့မည်\n'
-                '• Telegram Chat ID (ဂဏန်း) — Telegram Bot မှတဆင့် ပို့မည်',
+                '• Telegram အတွက် Settings → ကိုယ်ပိုင် Telegram Bot တွင် token နှင့် group ID သတ်မှတ်ပါ။ ဤစာရင်းရှိ chat ID များသို့ Telegram မပို့ပါ။',
                 style: TextStyle(color: Colors.grey[700]),
               ),
               const SizedBox(height: 14),

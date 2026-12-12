@@ -18,6 +18,25 @@ Map _table(int id, String suit) => {
 };
 
 void main() {
+  testWidgets('player hand opens in a fullscreen view', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final session = Session()..user = {'id': 1, 'role': 'user'};
+    await tester.pumpWidget(ChangeNotifierProvider<Session>.value(value: session,
+      child: MaterialApp(home: RussianTableScreen(roomId: 1, loadTableForTest: () async => _table(1, 'clubs')))));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    final cards = _hand('spades');
+    tester.widget<RussianTable>(find.byType(RussianTable)).onShowSeat!({
+      'user_id': 2, 'top': cards.take(3).toList(), 'middle': cards.skip(3).take(5).toList(), 'bottom': cards.skip(8).toList(),
+    });
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(Dialog)), const Size(800, 360));
+    expect(find.descendant(of: find.byType(Dialog), matching: find.byType(PlayingCardView)), findsNWidgets(13));
+    await tester.pumpWidget(const SizedBox.shrink());
+    session.dispose();
+  });
   testWidgets('saves execute in order when a player swaps during a slow save', (tester) async {
     tester.view.physicalSize = const Size(2400, 1080);
     tester.view.devicePixelRatio = 3;

@@ -94,7 +94,10 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final selectedId = widget.selectedId, groupStarts = widget.groupStarts;
     final seconds = widget.seconds, gameFee = widget.gameFee, loneRate = widget.loneRate;
     final mine = (game['myHand'] as List? ?? const []).whereType<Map>().toList();
-    final opponents = (game['players'] as List? ?? const []).where((id) => id != userId).toList();
+    final waiting = game['phase'] == null || game['phase'] == 'settled';
+    final memberIds = members.whereType<Map>().map((member) => member['id']).where((id) => id != null).toList();
+    final players = waiting ? memberIds : (game['players'] as List? ?? memberIds);
+    final opponents = players.where((id) => id != userId).toList();
     final turn = game['turnUserId'];
     final canDraw = game['phase'] == 'turn_draw' && turn == userId;
     final canTakeDiscard = canDraw && game['canTakeDiscard'] == true;
@@ -166,6 +169,8 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
               Align(alignment: shanSeatPosition(i), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),
                 count: (counts['${opponents[i]}'] as num?)?.toInt(), active: turn == opponents[i])),
+            if (waiting && players.contains(userId))
+              Align(alignment: Alignment.bottomCenter, child: _Seat(name: shanPlayerName(members, userId, userId: userId), count: null, active: false)),
             for (final entry in discards.entries)
               Align(key: ValueKey('discard-owner-${entry.key}'),
                 alignment: entry.key == '$userId' ? const Alignment(0, .52)

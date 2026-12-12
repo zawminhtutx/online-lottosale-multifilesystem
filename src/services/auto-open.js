@@ -17,9 +17,23 @@ export async function openDueTerms(client = db) {
   return due.length;
 }
 
+// A close-time ledger is only eligible after the term has actually transitioned to closed.
+export async function closeDueTerms(client = db, now = Date.now()) {
+  const rows = await all(client, "SELECT id,close_at FROM terms WHERE status='open' AND close_at IS NOT NULL");
+  const due = rows.filter(row => Number.isFinite(Date.parse(row.close_at)) && Date.parse(row.close_at) <= now);
+  if (!due.length) return 0;
+  let closed = 0;
+  for (const row of due) {
+    const result = await client.execute({ sql: "UPDATE terms SET status='closed' WHERE status='open' AND id=? AND close_at=?", args: [row.id, row.close_at] });
+    closed += result.rowsAffected;
+  }
+  if (closed) broadcast('terms');
+  return closed;
+}
+
 // Checks every [ms] (30 s by default); also run on start. Doesn't keep the process alive.
 export function startAutoOpen(ms = 30_000) {
-  const run = () => openDueTerms().catch((e) => console.error('auto open:', e.message));
+  const run = async () => { try { await openDueTerms(); await closeDueTerms(); } catch (e) { console.error('term scheduler:', e.message); } };
   run();
   setInterval(run, ms).unref();
 }

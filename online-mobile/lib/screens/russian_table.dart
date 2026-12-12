@@ -29,12 +29,14 @@ class RussianTable extends StatelessWidget {
     this.railOrder,
     this.onDropCard,
     this.onReorderCard,
+    this.onSwapCards,
     this.onShowSeat,
     this.check,
     this.seconds,
     this.arrangeOpen = false,
     this.onOpenArrange,
     this.onDone,
+    this.onSuggest,
     this.onCloseArrange,
     this.canSubmit = false,
     this.myPoints,
@@ -54,6 +56,7 @@ class RussianTable extends StatelessWidget {
   final List<RussianCard>? railOrder;
   final void Function(RussianCard card, String tier)? onDropCard;
   final void Function(RussianCard card, RussianCard before)? onReorderCard;
+  final void Function(RussianCard first, RussianCard second)? onSwapCards;
   final void Function(Map seat)? onShowSeat;
 
   /// The server's reading of this seat's own draft: the labels and the foul verdict.
@@ -62,6 +65,7 @@ class RussianTable extends StatelessWidget {
   final bool arrangeOpen;
   final VoidCallback? onOpenArrange;
   final VoidCallback? onDone;
+  final VoidCallback? onSuggest;
   final VoidCallback? onCloseArrange;
   final bool canSubmit;
   final int? myPoints;
@@ -82,7 +86,11 @@ class RussianTable extends StatelessWidget {
   }
 
   bool get _foul => showFoulWarning && check?['foul'] == true;
-  List<Map> get _others => ((game?['seats'] as List?) ?? const [])
+  List<Map> get _waitingSeats => members.whereType<Map>()
+      .where((member) => member['id'] != null)
+      .map((member) => <String, dynamic>{'user_id': member['id'], 'bot': member['is_bot'] == true || member['bot'] == true})
+      .toList();
+  List<Map> get _others => (game == null ? _waitingSeats : ((game?['seats'] as List?) ?? const []).cast<Map>())
       .cast<Map>()
       .where((seat) => seat['user_id'] != userId)
       .toList();
@@ -121,7 +129,7 @@ class RussianTable extends StatelessWidget {
 
               // The other players, round the top of the table, each with the back of their hand in
               // front of them — thirteen cards nobody else sees until the table is called.
-              if (game != null && !_revealed)
+              if (!_revealed)
                 for (var i = 0; i < _others.length && i < 3; i += 1)
                   Align(
                     alignment: _others.length == 1
@@ -130,10 +138,16 @@ class RussianTable extends StatelessWidget {
                         : i == 1 ? Alignment.topRight : Alignment.bottomRight,
                     child: _seat(
                       _others[i],
-                      backs: !_revealed,
+                      backs: game != null,
                       height: (railCard * .78).clamp(40.0, 58.0),
                     ),
                   ),
+
+              if (game == null)
+                for (final seat in _waitingSeats)
+                  if (seat['user_id'] == userId)
+                    Align(alignment: _others.length < 3 ? Alignment.bottomCenter : Alignment.bottomLeft,
+                      child: _seat(seat, backs: false, height: (railCard * .78).clamp(40.0, 58.0))),
 
               if (_revealed) ...[
                 for (var i = 0; i < _others.length && i < 3; i += 1)
@@ -383,7 +397,10 @@ class RussianTable extends StatelessWidget {
               ],
               Align(
                 alignment: Alignment.centerRight,
-                child: FilledButton.icon(
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                OutlinedButton.icon(onPressed: onSuggest, icon: const Icon(Icons.auto_fix_high, size: 18), label: const Text('ဖဲစီ')),
+                const SizedBox(width: 8),
+                FilledButton.icon(
                   onPressed: canSubmit ? onDone : null,
                   icon: const Icon(Icons.check_circle_outline, size: 18),
                   label: const Text('ပြီးပြီ'),
@@ -397,6 +414,7 @@ class RussianTable extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                   ),
                 ),
+                ]),
               ),
             ],
           ),
@@ -556,7 +574,10 @@ class RussianTable extends StatelessWidget {
                     duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic,
                     builder: (context, value, child) => Opacity(opacity: value,
                       child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child)),
-                    child: LongPressDraggable<RussianCard>(
+                    child: DragTarget<RussianCard>(
+                    onWillAcceptWithDetails: (details) => arrangement.tierOf(details.data) != null && !russianSameCard(details.data, placed),
+                    onAcceptWithDetails: (details) => onSwapCards?.call(details.data, placed),
+                    builder: (context, candidates, rejected) => Draggable<RussianCard>(
                     data: placed,
                     feedback: Material(
                       color: Colors.transparent,
@@ -574,7 +595,7 @@ class RussianTable extends StatelessWidget {
                         lifted: lifted.contains(russianCardKey(placed)),
                       ),
                     ),
-                    ),
+                    )),
                   ),
                 ),
               // The places still to fill, drawn as the ghost of a card so the lane keeps its shape.
@@ -701,7 +722,7 @@ class RussianTable extends StatelessWidget {
                   onAcceptWithDetails: (details) =>
                       onReorderCard?.call(details.data, each),
                   builder: (context, candidates, rejected) =>
-                      LongPressDraggable<RussianCard>(
+                      Draggable<RussianCard>(
                         data: each,
                         feedback: Material(
                           color: Colors.transparent,
@@ -772,7 +793,7 @@ class RussianTable extends StatelessWidget {
               ),
               // A tick as each seat finishes: at this table that is the whole of what anybody may know
               // about another hand until the cards are turned over.
-              Positioned(
+              if (game != null) Positioned(
                 right: -2,
                 bottom: -2,
                 child: Container(

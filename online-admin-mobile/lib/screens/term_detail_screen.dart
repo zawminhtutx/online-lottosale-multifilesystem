@@ -1412,6 +1412,8 @@ class _ResultsTab extends StatefulWidget {
 
 class _ResultsTabState extends State<_ResultsTab> {
   final _ctrl = TextEditingController();
+  final _telegramDiscount = TextEditingController();
+  bool _telegramResult = false, _telegramSummary = false;
   bool busy = false;
   // ငွေရှင်း: ticked (as it is from the start) = settle at once (winners paid); untick it to save the
   // result and close the term only ('drawn'), settled later with ငွေရှင်းမည် (Settle). A correction
@@ -1424,8 +1426,26 @@ class _ResultsTabState extends State<_ResultsTab> {
   @override
   void initState() {
     super.initState();
+    _telegramDiscount.text = is3d ? '25' : '15';
     final r = (widget.term['results'] as List? ?? const []).cast<Map>().where((r) => asInt(r['slot']) == slot).map((r) => '${r['value']}').firstOrNull;
     _ctrl.text = r ?? '';
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); _telegramDiscount.dispose(); super.dispose(); }
+
+  String? _telegramQuery({bool onlySave = false}) {
+    if (onlySave) return '';
+    final value = _telegramDiscount.text.trim();
+    if (_telegramSummary && (!RegExp(r'^(?:100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$').hasMatch(value))) {
+      errorSnack(context, 'Discount ကို ၀ မှ ၁၀၀% အတွင်း ဒဿမ ၂ နေရာအထိ ထည့်ပါ');
+      return null;
+    }
+    return Uri(queryParameters: {
+      if (_telegramResult) 'telegram_result': '1',
+      if (_telegramSummary) 'telegram_summary': '1',
+      if (_telegramSummary) 'telegram_discount': value,
+    }).query;
   }
 
   @override
@@ -1441,6 +1461,11 @@ class _ResultsTabState extends State<_ResultsTab> {
     // settled again on the new result.
     final correcting = widget.term['status'] == 'settled';
     final doSettle = correcting || settleNow;
+    if (!doSettle && (_telegramResult || _telegramSummary)) {
+      return errorSnack(context, 'Telegram ပို့ရန် ငွေရှင်းကို ရွေးပါ၊ သို့မဟုတ် ပို့ရန်ရွေးထားခြင်း ဖြုတ်ပါ');
+    }
+    final query = _telegramQuery(onlySave: !doSettle);
+    if (query == null) return;
     final note = correcting
         ? 'ယခင်ပေးပြီးသော ဆုငွေများကို user များထံမှ ပြန်နှုတ်ပြီး (သုံးပြီးသားဆိုလျှင် လက်ကျန် အနုတ် ဖြစ်နိုင်သည်) ဂဏန်းအသစ်ဖြင့် ငွေပြန်ရှင်းမည်။'
         : doSettle
@@ -1456,7 +1481,8 @@ class _ResultsTabState extends State<_ResultsTab> {
     }
     setState(() => busy = true);
     try {
-      final r = await Api.instance.put('/terms/${widget.term['id']}/results${doSettle ? '' : '?settle=0'}', [
+      final params = doSettle ? (query.isEmpty ? '' : '?$query') : '?settle=0';
+      final r = await Api.instance.put('/terms/${widget.term['id']}/results$params', [
         {'slot': slot, 'value': v, 'label': is3d ? '3D' : '2D'},
       ]) as Map;
       if (mounted) {
@@ -1476,10 +1502,12 @@ class _ResultsTabState extends State<_ResultsTab> {
   }
 
   Future<void> _settle() async {
+    final query = _telegramQuery();
+    if (query == null) return;
     if (!await confirm(context, 'ငွေရှင်းမလား?', message: 'ပေါက်သော စလစ်များကို ဆုငွေ ပေးမည်။ ပြန်ပြင်၍ မရပါ။', ok: 'ငွေရှင်းမည်', danger: true)) return;
     setState(() => busy = true);
     try {
-      final r = await Api.instance.post('/terms/${widget.term['id']}/settle') as Map;
+      final r = await Api.instance.post('/terms/${widget.term['id']}/settle${query.isEmpty ? '' : '?$query'}') as Map;
       if (mounted) {
         final money = context.read<Session>().money;
         snack(context, 'ငွေရှင်းပြီးပါပြီ — ပေါက် ${asInt(r['winning_tickets'])}/${asInt(r['tickets'])} စလစ် · ဆုငွေ ${money(asInt(r['payout']))} Ks');
@@ -1523,6 +1551,15 @@ class _ResultsTabState extends State<_ResultsTab> {
             onChanged: canEnter && !busy ? (v) => setState(() => settleNow = v ?? false) : null,
             title: const Text('ငွေရှင်း', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+          value: _telegramResult, onChanged: busy ? null : (v) => setState(() => _telegramResult = v ?? false),
+          title: const Text('ပေါက်ဂဏန်းကို Telegram bot မှ auto ပို့')),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+          value: _telegramSummary, onChanged: busy ? null : (v) => setState(() => _telegramSummary = v ?? false),
+          title: const Text('Ledger စာရင်းပို့')),
+        TextField(controller: _telegramDiscount, enabled: _telegramSummary && !busy,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Discount %', helperText: 'စုစုပေါင်းရောင်းကြေးမှ ကော်နှင့် လျော်ငွေ နုတ်မည်')),
         FilledButton.icon(
           onPressed: canEnter && !busy ? _saveResult : null,
           icon: const Icon(Icons.emoji_events),

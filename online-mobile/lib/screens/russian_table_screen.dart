@@ -248,15 +248,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   void _showHand(Map seat) {
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
+      builder: (context) => Dialog.fullscreen(child: Scaffold(
+        appBar: AppBar(title: Text(
           shanPlayerName(
             _members,
             seat['user_id'],
             userId: context.read<Session>().user?['id'],
           ),
-        ),
-        content: SingleChildScrollView(
+        )),
+        body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,21 +271,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                   runSpacing: 5,
                   children: ((seat[row.tier] as List?) ?? const [])
                       .cast<Map>()
-                      .map((card) => PlayingCardView(card: card, height: 62))
+                      .map((card) => PlayingCardView(card: card, height: (box.maxHeight / 4).clamp(70.0, 130.0)))
                       .toList(),
                 ),
                 const SizedBox(height: 10),
               ],
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('ပိတ်မည်'),
-          ),
-        ],
-      ),
+        ))),
+      )),
     );
   }
 
@@ -443,6 +437,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
       _lifted.remove(russianCardKey(card));
       _suggested = null;
     });
+    _sendDraft();
+  }
+
+  void _swapCards(RussianCard first, RussianCard second) {
+    final draft = _draft;
+    if (draft == null || !draft.swap(first, second)) return;
+    setState(() { _lifted.clear(); _suggested = null; });
+    if (_soundEnabled) unawaited(SoundService.instance.cardDrop());
     _sendDraft();
   }
 
@@ -737,6 +739,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       arrangeOpen: _arrangeOpen,
                       onOpenArrange: _openArrange,
                       onDone: _submit,
+                      onSuggest: busy ? null : _suggest,
                       canSubmit: !busy && (_draft?.complete ?? false),
                       myPoints: (table?['my_points'] as num?)?.toInt(),
                       onCloseArrange: () => setState(() => _arrangeOpen = false),
@@ -749,6 +752,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       railOrder: _railOrder,
                       onDropCard: _dropCard,
                       onReorderCard: _reorderCard,
+                      onSwapCards: _swapCards,
                       onShowSeat: _showHand,
                       check: _check,
                       seconds: _seconds,

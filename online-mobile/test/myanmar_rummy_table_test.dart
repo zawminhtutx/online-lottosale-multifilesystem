@@ -7,6 +7,28 @@ import 'package:online_lotto_mobile/screens/myanmar_rummy_declare_dialog.dart';
 import 'package:online_lotto_mobile/widgets/playing_card.dart';
 
 void main() {
+  testWidgets('waiting and settled tables show only current room members', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const members = [{'id': 1, 'name': 'Me'}, {'id': 2, 'name': 'Aung'}, {'id': 3, 'name': 'Mya'}];
+    Widget table(Map game, List people) => MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: game, members: people, userId: 1, selectedId: null,
+      onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {},
+    )));
+    await tester.pumpWidget(table(const {}, members));
+    expect(find.text('သင်'), findsOneWidget);
+    expect(find.text('Aung'), findsOneWidget);
+    expect(find.text('Mya'), findsOneWidget);
+    expect(find.byType(PlayingCardView), findsNothing);
+    await tester.pumpWidget(table(const {'phase': 'settled', 'players': [1, 2, 4]}, members));
+    await tester.pump();
+    expect(find.text('Aung'), findsOneWidget);
+    expect(find.text('Mya'), findsOneWidget);
+    expect(find.text('4'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('empty table waits without showing cards or draw piles', (tester) async {
     tester.view.physicalSize = const Size(2400, 1080);
     tester.view.devicePixelRatio = 3;
