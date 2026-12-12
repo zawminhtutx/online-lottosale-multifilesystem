@@ -82,6 +82,9 @@ test('a Russian private room charges the disclosed hourly price and offers its t
   assert.equal(status.body.hour_price, 7);
   assert.ok(status.body.expires_at_ms > status.body.server_now_ms);
   await api(`/russian/rooms/${made.body.id}/close`, { token: tokens['rs-one'], method: 'POST', body: {} });
+  assert.ok((await api('/admin-game-rooms/russian/closed', { token: admin })).body.some(row => row.id === made.body.id));
+  assert.equal((await api(`/admin-game-rooms/russian/${made.body.id}`, { token: admin, method: 'DELETE' })).status, 200);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM russian_rooms WHERE id=?', args: [made.body.id] })).rows[0].status, 'closed');
   await db.execute("DELETE FROM settings WHERE key IN ('russian_settings','russian_room_hour_price')");
 });
 

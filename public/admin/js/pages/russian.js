@@ -1,4 +1,5 @@
 import { api } from '/common/js/api.js';
+import { closedRoomsSection } from './closed-game-rooms.js';
 import { confirmDialog, dateTime, field, h, input, money, mount, openModal, pageHeader, select, table, toast }
   from '/common/js/ui.js';
 
@@ -40,9 +41,9 @@ export default function russian(main) { return renderRussian(main, false); }
 async function renderRussian(main, settingsOnly) {
   const title = 'ရာရှင် (၁၃ ချပ်)';
   mount(main, pageHeader(title), h('p', {}, 'Loading…'));
-  let settings, rooms;
+  let settings, rooms, closed;
   try {
-    [settings, rooms] = await Promise.all([api.get('/russian/settings'), api.get('/russian/rooms-admin')]);
+    [settings, rooms, closed] = await Promise.all([api.get('/russian/settings'), api.get('/russian/rooms-admin'), api.get('/admin-game-rooms/russian/closed')]);
   } catch (error) {
     mount(main, pageHeader(title), h('p', {}, `ဖွင့်မရပါ: ${error.message}`));
     return;
@@ -98,7 +99,7 @@ async function renderRussian(main, settingsOnly) {
     { label: 'အခြေအနေ', render: (room) => room.playing ? 'ကစားနေသည်' : 'အလွတ်' },
     { label: 'ဖွင့်ချိန်', render: (room) => dateTime(room.created_at) },
     { label: '', render: (room) => h('div', { class: 'actions' },
-      h('button', { class: 'btn btn-sm', onclick: () => editRoom(room) }, 'ပြင်'),
+      room.kind === 'public' ? h('button', { class: 'btn btn-sm', onclick: () => editRoom(room) }, 'ပြင်') : null,
       h('button', { class: 'btn btn-sm btn-danger', onclick: () => closeRoom(room) }, 'ပိတ်')) },
   ];
   mount(main, pageHeader(title, 'ဖဲ ၁၃ ချပ်ကို အပေါ်၊ အလယ်၊ အောက် စီ၍ နှိုင်းယှဉ်ကစားသည်။',
@@ -106,5 +107,6 @@ async function renderRussian(main, settingsOnly) {
   h('div', { class: 'card' }, h('h2', {}, 'အများသုံး စားပွဲများ'),
     table(columns, rooms.filter((room) => room.kind === 'public'), { empty: 'အများသုံး စားပွဲ မရှိသေးပါ။' })),
   h('div', { class: 'card' }, h('h2', {}, 'ကစားသမား ဖွင့်ထားသော စားပွဲများ'),
-    table(columns.slice(0, -1), rooms.filter((room) => room.kind !== 'public'), { empty: 'ကစားသမား စားပွဲ မရှိပါ။' })));
+    table(columns, rooms.filter((room) => room.kind !== 'public'), { empty: 'ကစားသမား စားပွဲ မရှိပါ။' })),
+  closedRoomsSection('russian', closed, reload));
 }

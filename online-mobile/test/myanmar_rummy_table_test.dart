@@ -72,7 +72,7 @@ void main() {
     expect(find.text('Ko Ko'), findsOneWidget);
     expect(find.text('13 ချပ်'), findsNWidgets(2));
     expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:spades:A'), findsOneWidget);
-    expect(find.text('JOKER'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rummy-red-joker')), findsOneWidget);
     expect(find.text('အထက်ဖဲ'), findsOneWidget);
     expect(find.text('အောက်ဖဲ'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:spades:7'), findsOneWidget);

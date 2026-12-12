@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/closed_game_rooms.dart';
 import '../services/api.dart';
 
 const _suits = {'diamonds': '♦', 'clubs': '♣', 'hearts': '♥', 'spades': '♠'};
@@ -21,6 +22,7 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
   List rooms = [];
   String? error;
   bool busy = false;
+  int revision = 0;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -37,6 +39,7 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
     setState(() => busy = true);
     try {
       await action();
+      if (mounted) setState(() => revision++);
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('သိမ်းပြီးပါပြီ')));
     } catch (e) {
@@ -147,6 +150,7 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
               trailing: IconButton(icon: const Icon(Icons.close), tooltip: 'စားပွဲပိတ်မည်', onPressed: busy ? null : () => _close(room as Map)),
             )),
           ],
+          ClosedGameRooms(game: 'rummy', revision: revision),
         ])),
   );
 }

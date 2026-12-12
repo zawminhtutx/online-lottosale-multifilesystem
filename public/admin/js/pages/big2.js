@@ -1,4 +1,5 @@
 import { api } from '/common/js/api.js';
+import { closedRoomsSection } from './closed-game-rooms.js';
 import { confirmDialog, dateTime, field, h, input, money, mount, openModal, pageHeader, select, table, toast }
   from '/common/js/ui.js';
 
@@ -53,9 +54,9 @@ export default function big2(main) { return renderBig2(main, false); }
 async function renderBig2(main, settingsOnly) {
   mount(main, pageHeader('ဘစ်ဂျူး (Big 2)'), h('p', {}, 'Loading…'));
   let settings;
-  let rooms;
+  let rooms, closed;
   try {
-    [settings, rooms] = await Promise.all([api.get('/big2/settings'), api.get('/big2/rooms-admin')]);
+    [settings, rooms, closed] = await Promise.all([api.get('/big2/settings'), api.get('/big2/rooms-admin'), api.get('/admin-game-rooms/big2/closed')]);
   } catch (e) {
     mount(main, pageHeader('ဘစ်ဂျူး (Big 2)'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`));
     return;
@@ -165,8 +166,8 @@ async function renderBig2(main, settingsOnly) {
     { label: 'အခြေအနေ', render: (room) => (room.playing ? 'ကစားနေသည်' : 'အလွတ်') },
     { label: 'ဖွင့်သည့်အချိန်', render: (room) => dateTime(room.created_at) },
     { label: '', render: (room) => h('div', { class: 'actions' },
-      h('button', { class: 'btn btn-sm', onclick: () => edit(room) }, 'ပြင်'),
-      h('button', { class: 'btn btn-sm btn-danger', onclick: () => remove(room) }, 'ဖျက်')) },
+      room.kind === 'public' ? h('button', { class: 'btn btn-sm', onclick: () => edit(room) }, 'ပြင်') : null,
+      h('button', { class: 'btn btn-sm btn-danger', onclick: () => remove(room) }, 'ပိတ်')) },
   ];
 
   const houseRooms = rooms.filter((room) => room.kind === 'public');
@@ -181,7 +182,8 @@ async function renderBig2(main, settingsOnly) {
       table(columns, houseRooms, { empty: 'အများသုံး စားပွဲ မရှိသေးပါ — "စားပွဲအသစ်" ကို နှိပ်ပါ။' })),
     h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', {}, 'ကစားသမား ဖွင့်ထားသော စားပွဲများ')),
-      table(columns.slice(0, -1), playerRooms, { empty: 'ကစားသမား ဖွင့်ထားသော စားပွဲ မရှိပါ' })),
+      table(columns, playerRooms, { empty: 'ကစားသမား ဖွင့်ထားသော စားပွဲ မရှိပါ' })),
+    closedRoomsSection('big2', closed, rerender),
     h('p', { class: 'muted' },
       'ကဒ်ကျန် ၈ ချပ်အထက် ၂ ဆ၊ ၁၀ ချပ်အထက် ၃ ဆ၊ ၁၃ ချပ် (ဖဲမချရသူ) ၄ ဆ ပေးရမည်။ '
       + 'ပွဲစမည်ဆိုသည်နှင့် ဆုံးရှုံးနိုင်သည့် အမြင့်ဆုံးပမာဏကို ကစားသမားတိုင်း၏ ပွိုင့်မှ ကြိုဖြတ်ထားမည် — ပွဲပြီးမှ ပြန်ရှင်းမည်။'));

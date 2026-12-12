@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { db, withTransaction } from '../db.js';
+import { all, db, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
 import { config } from '../config.js';
 import { onlineShanEnabled } from '../services/shan-online-public.js';
+import { roomBankerBankroll } from '../services/shan-room.js';
 import { shanPointsGameReady } from '../services/game-points.js';
-import { closePublicRoom, createPublicRoom, joinPublicRoom, listPublicRooms, publicRoom, updatePublicRoom }
+import { closeAdminShanRoom, closePublicRoom, createPublicRoom, joinPublicRoom, listPublicRooms, publicRoom, updatePublicRoom }
   from '../services/shan-public-rooms.js';
 
 // The admin's own rooms, and the lobby the players walk into.
@@ -43,6 +44,24 @@ async function gameEnabled(_req, _res, next) {
 }
 
 router.get('/public-rooms', requireRole('admin'), async (_req, res) => res.json(await listPublicRooms(db)));
+
+router.get('/rooms-admin', requireRole('admin'), async (_req, res) => {
+  const rooms = await all(db, `SELECT r.id,r.owner_id,r.kind,r.room_type,
+  r.status,r.created_at,r.expires_at,r.banker_bankroll,r.banker_mode,
+  (SELECT value FROM settings WHERE key='shan_room_name:' || r.id) AS name,
+  (SELECT COUNT(*) FROM shan_room_members m WHERE m.room_id=r.id) AS member_count,
+  (SELECT t.hands_played FROM shan_banker_turns t WHERE t.room_id=r.id AND t.status='active') AS hands_played,
+  (SELECT t.remaining_bankroll FROM shan_banker_turns t WHERE t.room_id=r.id AND t.status='active') AS remaining_bankroll,
+  (SELECT t.banker_is_bot FROM shan_banker_turns t WHERE t.room_id=r.id AND t.status='active') AS banker_is_bot
+  , CASE WHEN r.kind='public' OR EXISTS (SELECT 1 FROM settings s WHERE s.key IN ('shan_local_public_room','shan_online_public_room')
+    AND s.value=CAST(r.id AS TEXT)) THEN 1 ELSE 0 END AS is_public
+  FROM shan_rooms r WHERE r.status='open' ORDER BY r.id DESC`);
+  res.json(await Promise.all(rooms.map(async room => room.is_public
+    ? { ...room, banker_bankroll: await roomBankerBankroll(db, Number(room.id)) } : room)));
+});
+
+router.post('/rooms-admin/:roomId/close', requireRole('admin'), async (req, res) =>
+  res.json(await withTransaction(tx => closeAdminShanRoom(tx, idSchema.parse(req.params.roomId)))));
 
 router.post('/public-rooms', requireRole('admin'), async (req, res) => {
   const body = createSchema.parse(req.body);

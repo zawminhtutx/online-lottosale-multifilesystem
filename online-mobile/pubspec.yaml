@@ -73,6 +73,7 @@ flutter:
     - assets/sounds/
     - assets/icon/icon.png
     - assets/shan/dealer.png
+    - assets/rummy/joker.jpeg
 
   # Poppins Light (300), bundled (works offline) — the whole app's font. Every weight uses the
   # Light file, so text styled bold still shows as Light 300 (no faked bold).

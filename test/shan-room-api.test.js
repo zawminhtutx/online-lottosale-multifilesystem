@@ -84,6 +84,29 @@ test('game state migration creates protected round tables', async () => {
   assert.equal(Number(topup.rows[0].n), 1);
 });
 
+test('admin can close a player Shan room and remove it from the room list while retaining its ledger', async () => {
+  const owner = Number((await db.execute("SELECT id FROM users WHERE username='first'")).rows[0].id);
+  await db.execute({ sql: 'UPDATE game_point_wallets SET balance=10000 WHERE user_id=?', args: [owner] });
+  const room = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id,kind) VALUES (?,'private') RETURNING id", args: [owner] })).rows[0].id);
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [room, owner] });
+  const turn = await withTransaction(tx => startHumanBanker(tx, { roomId: room, userId: owner, bankroll: 1000 }));
+  const hand = await withTransaction(tx => openNextHand(tx, Number(turn.id)));
+  assert.equal((await request('POST', `/api/shan/rooms-admin/${room}/close`, first, {})).status, 403);
+  const list = await request('GET', '/api/shan/rooms-admin', admin);
+  assert.ok(list.body.some(entry => Number(entry.id) === room && entry.is_public === 0));
+  await db.execute({ sql: "UPDATE shan_hands SET status='playing' WHERE id=?", args: [hand.id] });
+  assert.equal((await request('POST', `/api/shan/rooms-admin/${room}/close`, admin, {})).status, 400);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_rooms WHERE id=?', args: [room] })).rows[0].status, 'open');
+  await db.execute({ sql: "UPDATE shan_hands SET status='betting' WHERE id=?", args: [hand.id] });
+  assert.equal((await request('POST', `/api/shan/rooms-admin/${room}/close`, admin, {})).status, 200);
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [owner] })).rows[0].balance), 10000);
+  assert.ok((await request('GET', '/api/admin-game-rooms/shan/closed', admin)).body.some(entry => Number(entry.id) === room));
+  assert.equal((await request('DELETE', `/api/admin-game-rooms/shan/${room}`, admin)).status, 200);
+  assert.equal((await request('GET', '/api/admin-game-rooms/shan/closed', admin)).body.some(entry => Number(entry.id) === room), false);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_banker_turns WHERE id=?', args: [turn.id] })).rows[0].status, 'finished');
+  assert.ok(Number((await db.execute({ sql: "SELECT COUNT(*) AS n FROM game_point_transactions WHERE user_id=? AND note LIKE ?", args: [owner, `%Shan%${room}%`] })).rows[0].n) > 0);
+});
+
 test('local public room persists empty and starts a solo bot hand automatically', async () => {
   const user = Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id);
   await db.execute({ sql: 'UPDATE users SET balance = 100000 WHERE id = ?', args: [user] });

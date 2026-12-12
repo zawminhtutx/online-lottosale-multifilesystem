@@ -1,4 +1,5 @@
 import { api } from '/common/js/api.js';
+import { closedRoomsSection } from './closed-game-rooms.js';
 import { h, mount, pageHeader, table, toast, money, dateTime, field, input, select, openModal, confirmDialog }
   from '/common/js/ui.js';
 
@@ -66,8 +67,8 @@ function roomForm(room) {
 
 export default async function gameRooms(main) {
   mount(main, pageHeader('ကစားခန်းများ'), h('p', {}, 'Loading…'));
-  let rooms;
-  try { rooms = await api.get('/shan/public-rooms'); }
+  let rooms, closed;
+  try { [rooms, closed] = await Promise.all([api.get('/shan/rooms-admin'), api.get('/admin-game-rooms/shan/closed')]); }
   catch (e) {
     mount(main, pageHeader('ကစားခန်းများ'), h('p', {}, `ဖွင့်မရပါ: ${e.message}`),
       h('button', { class: 'btn', onclick: () => gameRooms(main) }, 'ပြန်စမ်းမည်'));
@@ -126,12 +127,12 @@ export default async function gameRooms(main) {
   // lost, and a bot's turn is closed so the house gets its bankroll back.
   const remove = async (room) => {
     const ok = await confirmDialog(
-      `#${room.id} ${room.name ?? ''} ကို ဖျက်မလား? ထဲမှာရှိသူများ ထွက်ရမည်ဖြစ်ပြီး ကစားခန်းသည် ပြန်မပေါ်တော့ပါ။`,
-      { title: 'ကစားခန်း ဖျက်မည်', confirmLabel: 'ဖျက်မည်' });
+      `#${room.id} ${room.name ?? ''} ကို ပိတ်မလား? လက်ရှိပွဲပြီးမှ ပိတ်နိုင်ပါမည်။`,
+      { title: 'ကစားခန်း ပိတ်မည်', confirmLabel: 'ပိတ်မည်' });
     if (!ok) return;
     try {
-      await api.post(`/shan/public-rooms/${room.id}/close`, {});
-      toast('ကစားခန်း ဖျက်ပြီးပါပြီ', 'good');
+      await api.post(`/shan/rooms-admin/${room.id}/close`, {});
+      toast('ကစားခန်း ပိတ်ပြီးပါပြီ', 'good');
       await reload();
     } catch (e) { toast(`ဖျက်မရပါ: ${e.message}`, 'bad'); }
   };
@@ -139,22 +140,22 @@ export default async function gameRooms(main) {
   const list = table([
     { label: '#', render: (room) => `#${room.id}` },
     { label: 'ခန်းအမည်', render: (room) => room.name ?? '—' },
-    { label: 'အမျိုးအစား', render: (room) => typeLabel(room.room_type) },
+    { label: 'အမျိုးအစား', render: (room) => room.is_public ? `အများသုံး ${typeLabel(room.room_type)}` : 'Player room' },
     { label: 'ဒိုင်တည်ငွေ', align: 'right',
-      render: (room) => `${money(room.banker_bankroll)} point` },
-    { label: 'ဒိုင်စနစ်', render: (room) => bankerModeLabel(room.banker_mode) },
-    { label: 'ကစားသမား', align: 'right', render: (room) => `${room.member_count}/${room.seats}` },
+      render: (room) => room.is_public && room.banker_bankroll != null ? `${money(room.banker_bankroll)} point` : '—' },
+    { label: 'ဒိုင်စနစ်', render: (room) => room.is_public ? bankerModeLabel(room.banker_mode) : 'အလှည့်ကျ' },
+    { label: 'ကစားသမား', align: 'right', render: (room) => `${room.member_count}/6` },
     { label: 'ဒိုင်', render: bankerLine },
     { label: 'ဖွင့်သည့်အချိန်', render: (room) => dateTime(room.created_at) },
     { label: '', render: (room) => h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(room) }, 'ပြင်မည်'),
-        h('button', { type: 'button', class: 'btn btn-sm btn-danger', onclick: () => remove(room) }, 'ဖျက်မည်')) },
+        room.kind === 'public' ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => edit(room) }, 'ပြင်မည်') : null,
+        h('button', { type: 'button', class: 'btn btn-sm btn-danger', onclick: () => remove(room) }, 'ပိတ်မည်')) },
   ], rooms, { empty: 'အများသုံး ကစားခန်း မရှိသေးပါ — "ခန်းအသစ်" ကို နှိပ်ပါ။' });
 
   mount(main,
-    pageHeader('ကစားခန်းများ',
-      'ကစားသမားတိုင်း ဖိတ်စာ မလိုဘဲ ဝင်ကစားနိုင်သော အများသုံး ကစားခန်းများ။ ကစားသမား ကိုယ်တိုင် ဆောက်သော ခန်းမှာ private ဖြစ်ပြီး ဖိတ်ထားသူများသာ ဝင်နိုင်သည် — ဤစာမျက်နှာတွင် မပါပါ။',
+    pageHeader('ရှမ်းကိုးမီး ကစားခန်းများ',
+      'အများသုံးနှင့် player ဖွင့်ထားသော room များကို ကြည့်ရှု၍ ပိတ်နိုင်သည်။ ပွဲကစားဆဲဖြစ်လျှင် ငွေရှင်းပြီးမှ ပိတ်ပါ။',
       h('button', { type: 'button', class: 'btn btn-primary', onclick: openNew }, '+ ခန်းအသစ်')),
     h('button', { type: 'button', class: 'btn', onclick: rentSettings }, 'Private room အခန်းခ သတ်မှတ်မည်'),
-    list);
+    list, closedRoomsSection('shan', closed, reload));
 }

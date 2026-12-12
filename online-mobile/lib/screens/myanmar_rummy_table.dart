@@ -289,5 +289,5 @@ class _Card extends StatelessWidget {
   final Map? card;
   final double height;
   @override
-  Widget build(BuildContext context) => PlayingCardView(card: card, height: height);
+  Widget build(BuildContext context) => PlayingCardView(card: card, height: height, rummyJokerArtwork: true);
 }

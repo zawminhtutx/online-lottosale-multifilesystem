@@ -100,7 +100,7 @@ startApp({
     { href: '#/settings', icon: '⚙', label: 'Settings', active: (p) => p === '/settings', visible: masterNav },
     { href: '#/game-room', icon: '🎲', label: 'Game Room', active: (p) => p === '/game-room', visible: adminNav,
       children: [
-        { href: '#/game-rooms', label: 'ကစားခန်းများ', active: (p) => p === '/game-rooms' },
+        { href: '#/game-rooms', label: 'ရှမ်းကိုးမီး ကစားခန်းများ', active: (p) => p === '/game-rooms' },
         { href: '#/big2', label: 'ဘစ်ဂျူး (Big 2)', active: (p) => p === '/big2' },
         { href: '#/russian', label: 'ရာရှင် (၁၃ ချပ်)', active: (p) => p === '/russian' },
         { href: '#/myanmar-rummy', label: 'ပိုကာ (၁၃ ချပ်ပိတ်)', active: (p) => p === '/myanmar-rummy' },

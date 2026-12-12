@@ -72,6 +72,23 @@ test('room rent confirms price, charges the creator and one renewing member, and
   await db.execute("DELETE FROM settings WHERE key='big2_room_hour_price'");
 });
 
+test('admin closes a player Big 2 room and archives it without deleting game history', async () => {
+  await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('big2_settings','{\"enabled\":true}')");
+  const made = await request('POST', '/api/big2/rooms', tokens['big2-one'], { name: 'Private archive test', per_card: 100 });
+  assert.equal(made.status, 201);
+  const room = made.body.id;
+  assert.equal((await request('DELETE', `/api/admin-game-rooms/big2/${room}`, admin)).status, 400);
+  assert.equal((await request('POST', `/api/big2/rooms-admin/${room}/close`, tokens['big2-two'], {})).status, 403);
+  assert.equal((await request('POST', `/api/big2/rooms-admin/${room}/close`, admin, {})).status, 200);
+  const closed = await request('GET', '/api/admin-game-rooms/big2/closed', admin);
+  assert.ok(closed.body.some(row => row.id === room && row.name === 'Private archive test'));
+  assert.equal((await request('DELETE', `/api/admin-game-rooms/big2/${room}`, tokens['big2-one'])).status, 403);
+  assert.equal((await request('DELETE', `/api/admin-game-rooms/big2/${room}`, admin)).status, 200);
+  assert.equal((await request('GET', '/api/admin-game-rooms/big2/closed', admin)).body.some(row => row.id === room), false);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM big2_rooms WHERE id=?', args: [room] })).rows[0].status, 'closed');
+  await db.execute("DELETE FROM settings WHERE key='big2_settings'");
+});
+
 async function request(method, path, token, body) {
   const response = await fetch(base + path, {
     method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

@@ -1,4 +1,5 @@
 import { api } from '/common/js/api.js';
+import { closedRoomsSection } from './closed-game-rooms.js';
 import { confirmDialog, field, h, input, mount, openModal, pageHeader, select, table, toast } from '/common/js/ui.js';
 
 const suits = [['diamonds', '♦'], ['clubs', '♣'], ['hearts', '♥'], ['spades', '♠']];
@@ -10,8 +11,8 @@ export default function rummyRooms(main) { return render(main, false); }
 
 async function render(main, settingsOnly) {
   mount(main, pageHeader('ပိုကာ'), h('p', {}, 'Loading…'));
-  let settings, rooms;
-  try { [settings, rooms] = await Promise.all([api.get('/myanmar-rummy/settings'), api.get('/myanmar-rummy/rooms-admin')]); }
+  let settings, rooms, closed;
+  try { [settings, rooms, closed] = await Promise.all([api.get('/myanmar-rummy/settings'), api.get('/myanmar-rummy/rooms-admin'), api.get('/admin-game-rooms/rummy/closed')]); }
   catch (error) { mount(main, pageHeader('ပိုကာ'), h('p', {}, `ဖွင့်မရပါ: ${error.message}`)); return; }
   const reload = () => render(main, settingsOnly);
   if (settingsOnly) {
@@ -85,5 +86,6 @@ async function render(main, settingsOnly) {
   ];
   mount(main, pageHeader('ပိုကာ စားပွဲများ', '', h('button', { class: 'btn btn-primary', onclick: openRoom }, '+ စားပွဲအသစ်')),
     h('div', { class: 'card' }, h('h2', {}, 'အများသုံး စားပွဲများ'), table(columns, rooms.filter((r) => r.kind === 'public'), { empty: 'စားပွဲ မရှိသေးပါ။' })),
-    h('div', { class: 'card' }, h('h2', {}, 'ကစားသမား စားပွဲများ'), table(columns, rooms.filter((r) => r.kind === 'private'), { empty: 'စားပွဲ မရှိသေးပါ။' })));
+    h('div', { class: 'card' }, h('h2', {}, 'ကစားသမား စားပွဲများ'), table(columns, rooms.filter((r) => r.kind === 'private'), { empty: 'စားပွဲ မရှိသေးပါ။' })),
+    closedRoomsSection('rummy', closed, reload));
 }

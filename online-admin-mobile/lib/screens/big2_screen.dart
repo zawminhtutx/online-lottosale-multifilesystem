@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api.dart';
 import '../services/format.dart';
 import '../widgets/common.dart';
+import '../widgets/closed_game_rooms.dart';
 
 // ဘစ်ဂျူး (Big 2) — the house's second game, arranged from here as it is from the dashboard's
 // Game Room → ဘစ်ဂျူး (Big 2) page (docs/big2-rules.md).
@@ -33,6 +34,7 @@ class Big2Screen extends StatefulWidget {
 class _Big2ScreenState extends State<Big2Screen> {
   final _loader = GlobalKey<LoaderState<Map<String, dynamic>>>();
   bool saving = false;
+  int revision = 0;
 
   Future<Map<String, dynamic>> _load() async {
     final settings = Map<String, dynamic>.from(await Api.instance.get('/big2/settings') as Map);
@@ -49,6 +51,7 @@ class _Big2ScreenState extends State<Big2Screen> {
     setState(() => saving = true);
     try {
       await action();
+      if (mounted) setState(() => revision++);
       await _loader.currentState?.reload();
       _say(done);
     } catch (e) {
@@ -216,16 +219,15 @@ class _Big2ScreenState extends State<Big2Screen> {
       style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
     Text('ဖွင့်သည့်အချိန် ${dateTime(room['created_at'])}',
       style: TextStyle(color: Colors.grey[600], fontSize: 12)),
-    if (house) ...[
+    ...[
       const SizedBox(height: 6),
       Row(children: [
-        OutlinedButton.icon(onPressed: saving ? null : () => _edit(room, settings),
-          icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('ပြင်မည်')),
-        const SizedBox(width: 8),
+        if (house) ...[OutlinedButton.icon(onPressed: saving ? null : () => _edit(room, settings),
+          icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('ပြင်မည်')), const SizedBox(width: 8)],
         OutlinedButton.icon(
           onPressed: saving ? null : () => _delete(room),
-          icon: const Icon(Icons.delete_outline, size: 18),
-          label: const Text('ဖျက်မည်'),
+          icon: const Icon(Icons.close, size: 18),
+          label: const Text('ပိတ်မည်'),
           style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
         ),
       ]),
@@ -276,6 +278,7 @@ class _Big2ScreenState extends State<Big2Screen> {
             child: Text('ကစားသမား ဖွင့်ထားသော စားပွဲများ', style: TextStyle(fontWeight: FontWeight.w800))),
           if (players.isEmpty) const Text('ကစားသမား ဖွင့်ထားသော စားပွဲ မရှိပါ'),
           for (final room in players) _roomCard(room, settings, house: false),
+          ClosedGameRooms(game: 'big2', revision: revision),
         ]);
       },
     ),

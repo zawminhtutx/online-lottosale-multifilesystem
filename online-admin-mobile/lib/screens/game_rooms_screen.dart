@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api.dart';
 import '../services/format.dart';
 import '../widgets/common.dart';
+import '../widgets/closed_game_rooms.dart';
 
 // The house's own rooms. Anybody walks into one, with no invitation and no rent: that is what makes
 // them the house's rather than a player's, whose room is private and invitation-only and is never
@@ -39,8 +40,9 @@ class GameRoomsScreen extends StatefulWidget {
 class _GameRoomsScreenState extends State<GameRoomsScreen> {
   final _loader = GlobalKey<LoaderState<List<dynamic>>>();
   bool saving = false;
+  int revision = 0;
 
-  Future<List<dynamic>> _load() async => await Api.instance.get('/shan/public-rooms') as List;
+  Future<List<dynamic>> _load() async => await Api.instance.get('/shan/rooms-admin') as List;
 
   void _say(String message) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -51,6 +53,7 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
     setState(() => saving = true);
     try {
       await action();
+      if (mounted) setState(() => revision++);
       await _loader.currentState?.reload();
       _say(done);
     } catch (e) {
@@ -142,55 +145,52 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
   // lost, and a bot's turn is closed so the house gets its bankroll back.
   Future<void> _delete(Map room) async {
     final name = '#${room['id']} ${room['name'] ?? ''}'.trim();
-    if (!await confirm(context, 'ကစားခန်း ဖျက်မည်',
-      message: '$name ကို ဖျက်မလား? ထဲမှာရှိသူများ ထွက်ရမည်ဖြစ်ပြီး ကစားခန်းသည် ပြန်မပေါ်တော့ပါ။',
-      ok: 'ဖျက်မည်', danger: true)) {
+    if (!await confirm(context, 'ကစားခန်း ပိတ်မည်',
+      message: '$name ကို ပိတ်မလား? လက်ရှိပွဲရှိလျှင် ငွေရှင်းပြီးမှ ပိတ်နိုင်ပါမည်။',
+      ok: 'ပိတ်မည်', danger: true)) {
       return;
     }
-    await _run(() => Api.instance.post('/shan/public-rooms/${room['id']}/close', {}), 'ကစားခန်း ဖျက်ပြီးပါပြီ');
+    await _run(() => Api.instance.post('/shan/rooms-admin/${room['id']}/close', {}), 'ကစားခန်း ပိတ်ပြီးပါပြီ');
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('ကစားခန်းများ'), actions: [
+    appBar: AppBar(title: const Text('ရှမ်းကိုးမီး ကစားခန်းများ'), actions: [
       IconButton(onPressed: saving ? null : _open, icon: const Icon(Icons.add), tooltip: 'ခန်းအသစ်'),
     ]),
     body: Loader<List<dynamic>>(
       key: _loader,
       load: _load,
-      builder: (context, rooms, reload) => rooms.isEmpty
-        ? EmptyView('အများသုံး ကစားခန်း မရှိသေးပါ',
-            icon: Icons.casino_outlined,
-            action: FilledButton.icon(onPressed: saving ? null : _open, icon: const Icon(Icons.add), label: const Text('ခန်းအသစ်')))
-        : ListView(padding: const EdgeInsets.all(12), children: [
+      builder: (context, rooms, reload) => ListView(padding: const EdgeInsets.all(12), children: [
             const Padding(padding: EdgeInsets.only(bottom: 10), child: Text(
-              'ကစားသမားတိုင်း ဖိတ်စာ မလိုဘဲ ဝင်ကစားနိုင်သော ခန်းများ။ ကစားသမား ကိုယ်တိုင် ဆောက်သော ခန်းမှာ private ဖြစ်ပြီး ဖွင့်ထားသူကသာ ဖိတ်နိုင်သည် — ဤစာရင်းတွင် မပါပါ။',
+              'အများသုံးနှင့် player ဖွင့်ထားသော room များကို ကြည့်ရှု၍ ပိတ်နိုင်သည်။',
               style: TextStyle(fontSize: 12.5))),
+            if (rooms.isEmpty) const Text('ဖွင့်ထားသော room မရှိပါ'),
             for (final room in rooms.cast<Map>())
               SectionCard(children: [
                 Row(children: [
                   Expanded(child: Text('#${room['id']} ${room['name'] ?? ''}'.trim(),
                     style: const TextStyle(fontWeight: FontWeight.w800))),
-                  StatusChip(roomTypeLabel(room['room_type']),
+                  StatusChip(asInt(room['is_public']) == 1 ? roomTypeLabel(room['room_type']) : 'Player room',
                     room['room_type'] == 'normal' ? const Color(0xFF2563EB) : const Color(0xFF7C3AED)),
                 ]),
                 const SizedBox(height: 4),
-                Text('ဒိုင်တည်ငွေ ${asInt(room['banker_bankroll'])} point — ဒိုင်လုပ်သူတိုင်း ဤတည်ငွေအတိအကျ'),
-                Text('${bankerModeLabel(room['banker_mode'])} · ကစားသမား ${asInt(room['member_count'])}/${asInt(room['seats'])} · ${bankerLine(room)}',
+                if (asInt(room['is_public']) == 1) Text('ဒိုင်တည်ငွေ ${asInt(room['banker_bankroll'])} point'),
+                Text('${bankerModeLabel(room['banker_mode'])} · ကစားသမား ${asInt(room['member_count'])}/6 · ${bankerLine(room)}',
                   style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
                 Text('ဖွင့်သည့်အချိန် ${dateTime(room['created_at'])}',
                   style: TextStyle(color: Colors.grey[600], fontSize: 12)),
                 const SizedBox(height: 6),
                 Row(children: [
-                  OutlinedButton.icon(onPressed: saving ? null : () => _edit(room),
-                    icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('ပြင်မည်')),
-                  const SizedBox(width: 8),
+                  if (room['kind'] == 'public') ...[OutlinedButton.icon(onPressed: saving ? null : () => _edit(room),
+                    icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('ပြင်မည်')), const SizedBox(width: 8)],
                   TextButton.icon(
                     style: TextButton.styleFrom(foregroundColor: Colors.red),
                     onPressed: saving ? null : () => _delete(room),
-                    icon: const Icon(Icons.delete_outline, size: 18), label: const Text('ဖျက်မည်')),
+                    icon: const Icon(Icons.close, size: 18), label: const Text('ပိတ်မည်')),
                 ]),
               ]),
+            ClosedGameRooms(game: 'shan', revision: revision),
           ]),
     ),
   );

@@ -3,7 +3,7 @@ import { badRequest, notFound } from '../errors.js';
 import { canCoverMinimumBet } from './shan-settlement.js';
 import { currentMinimumBetPercent } from './shan-bet-policy.js';
 import { ROOM_SEATS, requireRoomSeat, roomBankerBankroll } from './shan-room.js';
-import { finishTestBotBanker } from './shan-banker.js';
+import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
 import { startOnlinePublicBotIfNeeded } from './shan-online-public.js';
 
 // The admin's own rooms: open to everybody, no invitation, no rent (db/migrations/039).
@@ -129,4 +129,26 @@ export async function closePublicRoom(tx, roomId) {
   await tx.execute({ sql: `UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'`, args: [roomId] });
   await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [nameKey(roomId)] });
   return { id: roomId };
+}
+
+// Admins can manage both player and house tables. Settle a waiting banker before closing, but do
+// not interrupt a hand or remove a held wager; their settlement must complete first.
+export async function closeAdminShanRoom(tx, roomId) {
+  if (!await one(tx, "SELECT id FROM shan_rooms WHERE id=? AND status='open'", [roomId])) throw notFound('Room not found');
+  if (await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id=h.turn_id
+    WHERE t.room_id=? AND t.status='active' AND (h.status='playing' OR EXISTS
+      (SELECT 1 FROM shan_bets b WHERE b.hand_id=h.id AND b.status='held')) LIMIT 1`, [roomId])) {
+    throw badRequest('လက်ရှိကစားပွဲနှင့် ငွေရှင်းခြင်း ပြီးဆုံးမှ အခန်းပိတ်နိုင်ပါမည်');
+  }
+  const turn = await one(tx, "SELECT id, banker_is_bot, banker_taken_over FROM shan_banker_turns WHERE room_id=? AND status='active'", [roomId]);
+  if (turn) {
+    await tx.execute({ sql: "UPDATE shan_hands SET status='settled',settled_at=datetime('now') WHERE turn_id=? AND status='betting'", args: [turn.id] });
+    await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id=?', args: [roomId] });
+    if (turn.banker_is_bot) await finishTestBotBanker(tx, Number(turn.id), { emptyRoom: true });
+    else if (turn.banker_taken_over) await finishDisconnectedBanker(tx, Number(turn.id));
+    else await finishHumanBanker(tx, Number(turn.id), { force: true });
+  } else await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id=?', args: [roomId] });
+  await tx.execute({ sql: "UPDATE shan_rooms SET status='closed' WHERE id=?", args: [roomId] });
+  await tx.execute({ sql: "UPDATE shan_invites SET status='cancelled' WHERE room_id=? AND status='pending'", args: [roomId] });
+  return { id: roomId, closed: true };
 }

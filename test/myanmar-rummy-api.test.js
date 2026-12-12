@@ -58,6 +58,12 @@ test('rummy API uses authenticated participants, server policy and private views
     const adminRoom = await api(users[0], '/rooms-admin', 'POST', { name: 'house', seats: 3, settings: roomSettings });
     assert.equal(adminRoom.status, 201);
     assert.equal((await api(users[0], `/rooms-admin/${adminRoom.body.id}/close`, 'POST', {})).status, 200);
+    const archiveUrl = `http://127.0.0.1:${server.address().port}/api/admin-game-rooms/rummy`;
+    const archiveHeaders = { Authorization: `Bearer ${users[0].token}` };
+    assert.ok((await (await fetch(`${archiveUrl}/closed`, { headers: archiveHeaders })).json()).some(row => row.id === adminRoom.body.id));
+    assert.equal((await fetch(`${archiveUrl}/${adminRoom.body.id}`, { method: 'DELETE', headers: archiveHeaders })).status, 200);
+    assert.equal((await (await fetch(`${archiveUrl}/closed`, { headers: archiveHeaders })).json()).some(row => row.id === adminRoom.body.id), false);
+    assert.equal((await db.execute({ sql: 'SELECT status FROM myanmar_rummy_rooms WHERE id=?', args: [adminRoom.body.id] })).rows[0].status, 'closed');
     assert.equal((await api(users[4], `/rooms/${roomId}/table`)).status, 403);
     for (const user of users.slice(2, 4)) assert.equal((await api(user, `/rooms/${roomId}/join`, 'POST', {})).status, 200);
     assert.equal((await api(users[1], `/rooms/${roomId}/start`, 'POST', {})).status, 400); // wallet gate stays closed

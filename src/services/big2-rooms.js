@@ -152,7 +152,6 @@ export async function closeBig2Room(tx, roomId, { userId = null, admin = false }
   }
   await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ?', args: [roomId] });
   await tx.execute({ sql: `UPDATE big2_rooms SET status = 'closed', closed_at = datetime('now') WHERE id = ?`, args: [roomId] });
-  await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [nameKey(roomId)] });
   return { ok: true };
 }
 
