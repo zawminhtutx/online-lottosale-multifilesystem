@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/private_room_timer.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -285,6 +286,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
             seconds: _seconds,
             myPoints: (table!['my_points'] as num?)?.toInt(),
           )),
+          if (room['kind'] == 'private') Positioned(top: 48, right: 8, child: PrivateRoomTimer(game: 'big2', roomId: widget.roomId)),
 
           // The way out, the table's name, and the drawer of figures. Leaving is its own button:
           // walking off the screen used to leave the player sitting at the table, counted among its

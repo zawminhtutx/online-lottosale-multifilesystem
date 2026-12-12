@@ -1,4 +1,5 @@
 import { all, one } from '../../db.js';
+import { requirePrivateRoomTime } from '../../services/private-room-rent.js';
 import { badRequest, forbidden, notFound } from '../../errors.js';
 import { applyGamePoints, gamePointsEnabled } from '../../services/game-points.js';
 import { newRummyRound } from './engine.js';
@@ -13,6 +14,7 @@ import { fundRummyBot, rummyBotIds } from './bot-accounts.js';
 // calls it. It is fail-closed until an explicit server-owned money-ready flag exists. That flag must
 // not be enabled in production until wallet release/settlement and all rules are complete.
 export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy, now = Date.now(), deck }) {
+  await requirePrivateRoomTime(tx, 'rummy', roomId, now);
   const ready = await one(tx, "SELECT value FROM settings WHERE key = 'myanmar_rummy_money_ready'");
   if (ready?.value !== '1') throw badRequest('ပိုကာ ငွေရှင်းစနစ် မပြီးသေးပါ');
   if (!await gamePointsEnabled(tx)) throw badRequest('Game point wallet မဖွင့်ရသေးပါ');
@@ -38,7 +40,8 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   const state = newRummyRound({ players, now, deck,
     rules: { requirePure: settings.requirePure, allowAllJokers: settings.allowAllJokers,
       maxJokersPerMeld: settings.maxJokersPerMeld, allowDiscardDrawn: settings.allowDiscardDrawn,
-      gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards } });
+      gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards,
+      specialDiscardVersion: 1 } });
   const round = await insertRummyRound(tx, roomId, state);
   const bots = room.kind === 'public' ? await rummyBotIds(tx, roomId) : [];
   for (const player of reservations.filter(player => bots.includes(player.userId))) {

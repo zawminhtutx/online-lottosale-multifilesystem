@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { privateRoomRentTerms, startPrivateRoomRent } from '../services/private-room-rent.js';
 import { z } from 'zod';
 import { all, db, one, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
@@ -121,7 +122,7 @@ players.use(async (_req, _res, next) => {
 
 // What the game is, before any table is opened: whether it is on, and what a table may be played
 // for. The app asks for this before it shows the form for a new table.
-players.get('/features', async (_req, res) => res.json({ enabled: true, terms: await russianRoomTerms(db) }));
+players.get('/features', async (_req, res) => res.json({ enabled: true, terms: await russianRoomTerms(db), rent: await privateRoomRentTerms(db, 'russian') }));
 
 players.get('/rooms', async (req, res) => res.json(await russianLobby(db, req.user.id)));
 
@@ -133,12 +134,17 @@ players.post('/rooms', async (req, res) => {
     name: z.string().trim().min(1).max(60).optional(),
     seats: z.number().int().min(2).max(4).optional(),
     arrange_seconds: z.number().int().min(30).max(300).optional(),
+    rent_hours: z.number().int().min(1).max(24).optional(),
+    rent_price: z.number().int().min(0).safe().optional(),
     ...stakeBody,
   }).strict().parse(req.body);
-  res.status(201).json(await withTransaction((tx) => createRussianRoom(tx, {
+  res.status(201).json(await withTransaction(async (tx) => { const room = await createRussianRoom(tx, {
     userId: req.user.id, name: body.name, seats: body.seats,
     arrangeSeconds: body.arrange_seconds, stakes: stakesOf(body),
-  })));
+  });
+    await startPrivateRoomRent(tx, { game: 'russian', roomId: room.id, userId: req.user.id, hours: body.rent_hours ?? 1, expectedPrice: body.rent_price ?? 0 });
+    return room;
+  }));
 });
 
 players.post('/rooms/:roomId/join', async (req, res) =>

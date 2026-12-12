@@ -23,6 +23,7 @@ class Big2RoomsScreen extends StatefulWidget {
 class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   List<dynamic> rooms = [];
   Map terms = const {};
+  Map rent = const {};
   bool loading = true, busy = false;
   String? error;
   Timer? _timer;
@@ -47,7 +48,7 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       final features = await Api.instance.get('/big2/features') as Map;
       final list = await Api.instance.get('/big2/rooms') as List;
       if (!mounted) return;
-      setState(() { terms = features['terms'] as Map; rooms = list; error = null; loading = false; });
+      setState(() { terms = features['terms'] as Map; rent = features['rent'] as Map? ?? const {}; rooms = list; error = null; loading = false; });
     } catch (e) {
       if (!mounted) return;
       setState(() { error = '$e'; loading = false; });
@@ -76,12 +77,16 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
     final perCard = TextEditingController(text: '${terms['per_card'] ?? 100}');
     final baseStake = TextEditingController(text: '${terms['base_stake'] ?? 0}');
     var seats = 4;
+    var rentHours = 1;
     var settleAll = terms['settle_all'] == true;
     final made = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => AlertDialog(
         title: const Text('ဘစ်ဂျူး စားပွဲ ဖွင့်မည်'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<int>(initialValue: rentHours, decoration: InputDecoration(labelText: 'အခန်းအချိန် (တစ်နာရီ ${rent['hour_price'] ?? 0} point)'),
+            items: [for (var n = 1; n <= 24; n++) DropdownMenuItem(value: n, child: Text('$n နာရီ — ${n * ((rent['hour_price'] as num?)?.toInt() ?? 0)} point'))],
+            onChanged: (v) => setLocal(() => rentHours = v ?? 1)),
           TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'စားပွဲအမည်', hintText: 'ဥပမာ သူငယ်ချင်းများ')),
           DropdownButtonFormField<int>(
             initialValue: seats,
@@ -116,6 +121,8 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       'per_card': int.tryParse(perCard.text.trim()) ?? 0,
       'base_stake': int.tryParse(baseStake.text.trim()) ?? 0,
       'settle_all': settleAll,
+      'rent_hours': rentHours,
+      'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
     }));
   }
 

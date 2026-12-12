@@ -45,6 +45,7 @@ before(async () => {
     await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
+  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   // With the ledger on, the house's cut of a win is recorded rather than quietly dropped, and the
   // house wallet can fund a bot's hold (services/russian-bot.js).
   await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_house_ledger_enabled', '1')");
@@ -68,6 +69,20 @@ after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
   db.close();
   try { rmSync(directory, { recursive: true, force: true }); } catch { /* Windows may hold the file */ }
+});
+
+test('a Russian private room charges the disclosed hourly price and offers its timer', async () => {
+  await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('russian_settings','{\"enabled\":true}'),('russian_room_hour_price','7')");
+  const before = await points('rs-one');
+  const made = await api('/russian/rooms', { token: tokens['rs-one'], method: 'POST', body: { name: 'Rent', rent_hours: 2, rent_price: 7 } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(await points('rs-one'), before - 14);
+  const status = await api(`/private-room-rent/russian/rooms/${made.body.id}`, { token: tokens['rs-one'] });
+  assert.equal(status.status, 200);
+  assert.equal(status.body.hour_price, 7);
+  assert.ok(status.body.expires_at_ms > status.body.server_now_ms);
+  await api(`/russian/rooms/${made.body.id}/close`, { token: tokens['rs-one'], method: 'POST', body: {} });
+  await db.execute("DELETE FROM settings WHERE key IN ('russian_settings','russian_room_hour_price')");
 });
 
 test('the game is not offered to players until the admin switches it on', async () => {

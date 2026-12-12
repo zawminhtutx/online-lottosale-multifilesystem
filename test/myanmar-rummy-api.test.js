@@ -46,11 +46,13 @@ test('rummy API uses authenticated participants, server policy and private views
     settings.enabled = true; settings.policy.maxGameFee = 100; settings.policy.maxLoneRate = 10;
     assert.equal((await api(users[0], '/settings', 'PUT', settings)).status, 200);
     assert.equal((await api(users[1], '/features')).body.indicator_cards, true);
+    await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('rummy_room_hour_price','2')");
     const roomSettings = { gameFee: 10, loneRate: 1, loneCards: { faces: [{ rank: '7', suit: 'diamonds' }], includeJokers: true },
       turnSeconds: 30, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
-    const created = await api(users[1], '/rooms', 'POST', { name: 'test', seats: 3, settings: roomSettings });
+    const created = await api(users[1], '/rooms', 'POST', { name: 'test', seats: 3, settings: roomSettings, rent_hours: 2, rent_price: 2 });
     assert.equal(created.status, 201);
     const roomId = created.body.id;
+    assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [users[1].id] })).rows[0].balance), 96);
     assert.equal((await api(users[1], '/rooms-admin')).status, 403);
     assert.equal((await api(users[0], '/rooms-admin')).body[0].id, roomId);
     const adminRoom = await api(users[0], '/rooms-admin', 'POST', { name: 'house', seats: 3, settings: roomSettings });
@@ -113,7 +115,7 @@ test('rummy API uses authenticated participants, server policy and private views
     assert.equal(restartedTable.body.lastResult.kind, 'wrong_show');
     assert.deepEqual(restartedTable.body.lastResult.players.map(player => player.username).sort(), ['p1', 'p2', 'p3']);
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), 3);
-    assert.equal(Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total), 256);
+    assert.equal(Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total), 252);
     assert.equal((await api(users[1], `/rounds/${roundId}/actions`, 'POST', { revision: 1,
       action: { type: 'declare', discardId: ids[0], groups: [ids.slice(1)] } })).status, 400);
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), 3);

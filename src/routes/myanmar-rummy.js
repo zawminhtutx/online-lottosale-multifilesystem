@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { privateRoomRentTerms, startPrivateRoomRent } from '../services/private-room-rent.js';
 import { z } from 'zod';
 import { requireRole } from '../auth.js';
 import { all, db, one, withTransaction } from '../db.js';
@@ -18,8 +19,9 @@ const id = z.coerce.number().int().positive().safe();
 const roomInput = z.object({ name: z.string().trim().min(1).max(60), seats: z.number().int().min(3).max(5), settings: settingsSchema }).strict();
 const cardId = z.string().min(1).max(40);
 const actionInput = z.object({ revision: z.number().int().nonnegative().safe(), action: z.discriminatedUnion('type', [
-  z.object({ type: z.literal('draw'), source: z.enum(['stock', 'discard']) }).strict(),
+  z.object({ type: z.literal('draw'), source: z.enum(['stock', 'discard']), discardId: cardId.optional() }).strict(),
   z.object({ type: z.literal('discard'), cardId }).strict(),
+  z.object({ type: z.literal('discard_pair'), cardIds: z.array(cardId).length(2) }).strict(),
   z.object({ type: z.literal('declare'), discardId: cardId, groups: z.array(z.array(cardId).max(13)).max(13) }).strict(),
 ]) }).strict();
 const notify = (roomId) => broadcast('myanmar_rummy', { room_id: roomId });
@@ -63,7 +65,7 @@ players.use(async (_req, _res, next) => {
   if (!settings.enabled) return next(notFound());
   next();
 });
-players.get('/features', async (_req, res) => res.json({ enabled: true, indicator_cards: true, policy: (await readRummySettings(db)).policy }));
+players.get('/features', async (_req, res) => res.json({ enabled: true, indicator_cards: true, policy: (await readRummySettings(db)).policy, rent: await privateRoomRentTerms(db, 'rummy') }));
 players.get('/rooms', async (req, res) => {
   const rooms = await all(db, `SELECT r.id,r.name,r.kind,r.seats,r.owner_id,r.settings_json,
     COUNT(CASE WHEN m.user_id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key GLOB 'rummy_bot_[0-9]*') THEN m.user_id END) AS player_count,
@@ -74,9 +76,14 @@ players.get('/rooms', async (req, res) => {
   res.json(rooms.map(({ settings_json, ...room }) => ({ ...room, settings: JSON.parse(settings_json), joined: Boolean(room.joined) })));
 });
 players.post('/rooms', async (req, res) => {
-  const body = roomInput.parse(req.body);
-  const room = await withTransaction(async (tx) => createRummyRoom(tx, { actor: req.user,
-    room: { ...body, kind: 'private' }, adminPolicy: (await readRummySettings(tx)).policy }));
+  const { rent_hours, rent_price, ...body } = roomInput.extend({ rent_hours: z.number().int().min(1).max(24).optional(),
+    rent_price: z.number().int().min(0).safe().optional() }).parse(req.body);
+  const room = await withTransaction(async (tx) => {
+    const created = await createRummyRoom(tx, { actor: req.user,
+      room: { ...body, kind: 'private' }, adminPolicy: (await readRummySettings(tx)).policy });
+    await startPrivateRoomRent(tx, { game: 'rummy', roomId: created.id, userId: req.user.id, hours: rent_hours ?? 1, expectedPrice: rent_price ?? 0 });
+    return created;
+  });
   notify(room.id); res.status(201).json(room);
 });
 players.post('/rooms/:roomId/join', async (req, res) => {
@@ -140,7 +147,7 @@ players.post('/rounds/:roundId/actions', async (req, res) => {
     return applyRummyAction(tx, { roundId, userId: req.user.id, ...body });
   }); }
   catch (error) {
-    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_not_available','card_not_owned','cannot_return_drawn_discard','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
+    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_not_available','card_not_owned','cannot_return_drawn_discard','cannot_return_eaten_card','cannot_feed_below','invalid_discard_pair','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
     throw error;
   }
   const round = await readRummyRound(db, roundId);

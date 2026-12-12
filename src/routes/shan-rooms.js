@@ -7,8 +7,8 @@ import { config } from '../config.js';
 import { joinOnlinePublicRoom, onlineShanEnabled } from '../services/shan-online-public.js';
 import { finishTestBotBanker } from '../services/shan-banker.js';
 import { gamePointBalances } from '../services/game-points.js';
-import { chargeRoomTime, roomHourPrice, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
-import { requireRoomSeat } from '../services/shan-room.js';
+import { chargeRoomTime, renewShanRoomTime, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
+import { requireRoomSeat, roomBankerBankroll } from '../services/shan-room.js';
 
 export const router = Router();
 router.use(requireRole('user', 'agent', 'master'));
@@ -46,19 +46,18 @@ router.post('/public-room/join', async (req, res) => {
 });
 
 // Opening a room buys its time: the hours are charged to the player's game points up front and the
-// room closes itself when they run out. While the price is zero the room is free and never expires.
+// room closes itself when they run out. A zero price makes the time free.
 router.post('/rooms', async (req, res) => {
   const { name, hours } = z.object({
     name: z.string().trim().min(1).max(60).optional(),
     hours: z.number().int().min(1).max(24).optional(),
   }).strict().parse(req.body);
   const room = await withTransaction(async (tx) => {
-    const price = await roomHourPrice(tx);
     const row = await one(tx, `INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id, owner_id, status, created_at`, [req.user.id]);
     await tx.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [row.id, req.user.id] });
     if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_room_name:${row.id}`, name] });
     row.name = name ?? null;
-    const rent = await chargeRoomTime(tx, { userId: req.user.id, roomId: row.id, hours: price === 0 ? null : (hours ?? 1) });
+    const rent = await chargeRoomTime(tx, { userId: req.user.id, roomId: row.id, hours: hours ?? 1 });
     row.expires_at = rent.expiresAt;
     row.paid_hours = rent.hours;
     row.paid_points = rent.points;
@@ -98,6 +97,7 @@ router.get('/rooms/:roomId', async (req, res) => {
     FROM shan_rooms r WHERE r.id = ? AND r.status = 'open' AND (${MY_ROOM_SQL})`,
     [req.user.id, roomId, req.user.id, req.user.id, req.user.id]);
   if (!room) throw notFound('Room not found');
+  room.banker_bankroll = await roomBankerBankroll(db, roomId);
   room.members = await all(db, `SELECT u.id, u.username, u.name, u.name_mm FROM shan_room_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, u.id`, [roomId]);
   // The table shows each seat's player and point balance, so the room view
@@ -112,6 +112,14 @@ router.get('/rooms/:roomId', async (req, res) => {
     member.points = balances.get(Number(member.id)) ?? 0;
   }
   res.json(room);
+});
+
+router.post('/rooms/:roomId/renew', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const body = z.object({ hours: z.number().int().min(1).max(24), expected_expires_at: z.string().min(1).max(40),
+    expected_price: z.number().int().min(0).safe() }).strict().parse(req.body);
+  res.json(await withTransaction((tx) => renewShanRoomTime(tx, { userId: req.user.id, roomId, hours: body.hours,
+    expectedExpiresAt: body.expected_expires_at, expectedPrice: body.expected_price })));
 });
 
 router.post('/rooms/:roomId/close', async (req, res) => {

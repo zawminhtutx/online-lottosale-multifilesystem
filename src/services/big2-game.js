@@ -1,4 +1,5 @@
 import { all, one } from '../db.js';
+import { requirePrivateRoomTime } from './private-room-rent.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { applyGamePoints, gamePointBalance } from './game-points.js';
 import {
@@ -93,6 +94,7 @@ export function publicGame(state, game, userId) {
 // out of their wallet first, so nobody plays a hand they cannot pay for; what is left of the hold
 // is given back when the game settles.
 export async function startBig2Game(tx, { roomId, userId }) {
+  await requirePrivateRoomTime(tx, 'big2', roomId);
   const room = await one(tx, `SELECT id, owner_id, kind, seats, per_card, base_stake, settle_all
     FROM big2_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');

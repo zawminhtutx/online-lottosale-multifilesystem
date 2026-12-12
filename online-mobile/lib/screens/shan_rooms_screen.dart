@@ -27,7 +27,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   Timer? _tick;
   bool _acting = false;
   bool onlinePublic = false;
-  // What opening a room costs: points an hour and the hours on offer (empty while rooms are free).
+  // What opening a room costs: points an hour and the hours on offer.
   Map<String, dynamic> roomRent = const {};
   bool gameAvailable = false;
   int _revision = 0;
@@ -123,7 +123,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   }
 
   // A room is rented by the hour: the points come out of the opener's wallet up front and the room
-  // closes itself when the time is up. While the price is zero there is nothing to choose.
+  // closes itself when the time is up, including when the selected hours are free.
   Future<void> _createRoom() async {
     final controller = TextEditingController();
     final price = (roomRent['hour_price'] as num?)?.toInt() ?? 0;
@@ -133,8 +133,8 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
       title: const Text('Room ဖွဲ့မည်'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         TextField(controller: controller, autofocus: true, maxLength: 60, decoration: const InputDecoration(labelText: 'Room အမည်', hintText: 'Room အမည် ထည့်ပါ')),
-        if (price > 0) ...[
-          const Text('ဖွင့်ချိန် ရွေးပါ — ပွိုင့်ကို ကြိုတင် ဖြတ်မည်။ နာရီပြည့်ပါက room အလိုအလျောက် ပိတ်ပါမည်။'),
+        ...[
+          const Text('ဖွင့်ချိန် ရွေးပါ — အခန်းခရှိလျှင် ပွိုင့်ကို ကြိုတင် ဖြတ်မည်။ နာရီပြည့်ပါက room အလိုအလျောက် ပိတ်ပါမည်။'),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             for (final option in options)
@@ -144,8 +144,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                 onSelected: (_) => refresh(() => hours = (option['hours'] as num).toInt()),
               ),
           ]),
-        ] else
-          const Text('Room ဖွင့်ခ မရှိပါ — အချိန်ကန့်သတ်ချက်လည်း မရှိပါ။'),
+        ],
       ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပယ်ဖျက်')),
@@ -153,7 +152,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
           onPressed: () {
             final value = controller.text.trim();
             if (value.isEmpty) return;
-            Navigator.pop(ctx, {'name': value, if (price > 0) 'hours': hours});
+            Navigator.pop(ctx, {'name': value, 'hours': hours});
           },
           child: Text(price > 0 ? 'ဖွင့်မည် (${price * hours} point)' : 'ဖွဲ့မည်'),
         ),
@@ -183,9 +182,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
     final normal = room['room_type'] == 'normal';
     final seats = (room['seats'] as num?)?.toInt() ?? 6;
     final taken = (room['member_count'] as num?)?.toInt() ?? 0;
-    final stake = normal
-        ? 'ဒိုင်တည်ငွေ ${(room['banker_bankroll'] as num?)?.toInt() ?? 0} point'
-        : 'ဒိုင်တည်ငွေ — ဒိုင်လုပ်သူ စိတ်ကြိုက်';
+    final stake = 'ဒိုင်တည်ငွေ ${(room['banker_bankroll'] as num?)?.toInt() ?? 0} point';
     return '${normal ? 'ရိုးရိုး' : 'VIP'} · $stake · ကစားသမား $taken/$seats';
   }
 

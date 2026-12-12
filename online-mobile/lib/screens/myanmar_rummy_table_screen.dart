@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/private_room_timer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +29,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   int? announcedResult;
   final cardVoice = RummyCardVoice();
   bool voiceEnabled = true, voiceUnavailableReported = false;
+  bool roomClosed = false;
 
   @override
   void initState() {
@@ -115,7 +117,15 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
           }
         });
       }
-    } catch (e) { if (mounted && !quiet) setState(() => error = '$e'); }
+    } catch (e) {
+      if (mounted && !roomClosed && e is ApiException && e.status == 404) {
+        roomClosed = true;
+        final route = ModalRoute.of(context);
+        final navigator = Navigator.of(context);
+        GameMessages.of(context).showSnackBar(const SnackBar(content: Text('အခန်းပိတ်လိုက်ပါပြီ')));
+        if (route != null) navigator.removeRoute(route);
+      } else if (mounted && !quiet) { setState(() => error = '$e'); }
+    }
     finally { loading = false; }
   }
 
@@ -131,6 +141,10 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final rawGame = table?['game'] as Map?;
     final game = rawGame?['phase'] == 'settled' ? null : rawGame;
     if (game == null) return;
+    if (action['type'] == 'discard' && (game['restrictedDiscardIds'] as List? ?? const []).contains(action['cardId'])) {
+      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('စားဖဲ သို့မဟုတ် အောက်အိမ်စားထားသော ဖဲနှင့်တူသောကြောင့် တစ်ချပ်တည်း မပစ်နိုင်ပါ')));
+      return;
+    }
     if (action['type'] == 'draw') {
       if (busy) return;
       setState(() => busy = true);
@@ -243,6 +257,42 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     unawaited(SoundService.instance.cardDrop());
   }
 
+  String _faceName(Map card) {
+    const suits = {'spades': '♠', 'hearts': '♥', 'diamonds': '♦', 'clubs': '♣'};
+    return '${card['rank']}${suits[card['suit']] ?? ''}';
+  }
+
+  Future<void> _discardPair(List<Map> hand) async {
+    final pairs = <List<Map>>[];
+    for (var i = 0; i < hand.length; i++) {
+      for (var j = i + 1; j < hand.length; j++) {
+        if (hand[i]['joker'] != true && hand[j]['joker'] != true && hand[i]['rank'] == hand[j]['rank'] && hand[i]['suit'] == hand[j]['suit']) {
+          pairs.add([hand[i], hand[j]]);
+        }
+      }
+    }
+    if (pairs.isEmpty) {
+      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('နံပါတ်နှင့် အပွင့်တူ ဖဲနှစ်ချပ် မရှိပါ')));
+      return;
+    }
+    final selectedPair = await showDialog<List<Map>>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('တွဲပစ်မည့်ဖဲ ရွေးပါ'),
+      children: [for (final pair in pairs) SimpleDialogOption(onPressed: () => Navigator.pop(context, pair),
+        child: Text('${_faceName(pair.first)}  × ၂'))]));
+    if (!mounted || selectedPair == null) return;
+    await _action({'type': 'discard_pair', 'cardIds': selectedPair.map((card) => '${card['id']}').toList()});
+  }
+
+  Future<void> _takePair(List<Map> choices, List members) async {
+    final available = choices.where((choice) => choice['available'] == true && choice['card'] is Map).toList();
+    final choice = await showDialog<Map>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('စားမည့် တွဲပစ်ဖဲ ရွေးပါ'),
+      children: [for (final item in available) SimpleDialogOption(onPressed: () => Navigator.pop(context, item),
+        child: Text('${_faceName(item['card'] as Map)} • ${shanPlayerName(members, item['owner'])}${item['winningOnly'] == true ? ' • နိုင်မှ ချက်ချင်းစားနိုင်' : ''}'))]));
+    if (!mounted || choice == null) return;
+    await _action({'type': 'draw', 'source': 'discard', 'discardId': (choice['card'] as Map)['id']});
+  }
+
   Future<bool> _leave() async {
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('စားပွဲမှ ထွက်မလား။'),
@@ -301,6 +351,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final myTurn = game?['turnUserId'] == myId;
     final hand = (game?['myHand'] as List? ?? const []).whereType<Map>().toList()
       ..sort((a, b) => order.indexOf('${a['id']}').compareTo(order.indexOf('${b['id']}')));
+    final pairChoices = (game?['pairChoices'] as List? ?? const []).whereType<Map>().where((item) => item['available'] == true).toList();
     final deadline = (game?['deadlineMs'] as num?)?.toInt();
     final serverNow = (game?['serverNowMs'] as num?)?.toInt();
     final seconds = deadline == null || serverNow == null ? null : ((deadline - serverNow) / 1000).ceil().clamp(0, 300);
@@ -314,6 +365,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         onSelect: _selectCard,
         onDraw: (source) { if (!busy) _action({'type': 'draw', 'source': source}); },
         onReorder: _moveCard),
+      if (room?['kind'] == 'private') Positioned(top: 52, left: 8, child: PrivateRoomTimer(game: 'rummy', roomId: widget.roomId)),
       Positioned(top: 4, left: 4, child: SafeArea(child: IconButton(color: Colors.white, icon: const Icon(Icons.arrow_back),
         onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); }))),
       Positioned(top: 5, right: 8, child: SafeArea(child: Wrap(spacing: 5, children: [
@@ -330,9 +382,11 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
           FilledButton(onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'}), child: const Text('ဖဲဆွဲ')),
           if (game?['canTakeDiscard'] == true) FilledButton(onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
             child: Text(game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်')),
+          if (pairChoices.isNotEmpty) FilledButton(onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const []), child: const Text('တွဲဖဲစားမည်')),
         ],
         if (myTurn && game?['phase'] == 'turn_discard') ...[
           FilledButton(onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected}), child: const Text('ပစ်မည်')),
+          if (game?.containsKey('pairChoices') == true) FilledButton(onPressed: busy ? null : () => _discardPair(hand), child: const Text('တွဲပစ်မည်')),
         ],
       ]))),
     ])));

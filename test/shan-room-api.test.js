@@ -18,7 +18,7 @@ const { signToken } = await import('../src/auth.js');
 const { withTransaction } = await import('../src/db.js');
 const { holdBet } = await import('../src/services/shan-bets.js');
 const { settleHeldBet } = await import('../src/services/shan-payouts.js');
-const { startHumanBanker, finishHumanBanker, startTestBotBanker } = await import('../src/services/shan-banker.js');
+const { startHumanBanker, finishHumanBanker, startTestBotBanker, topUpBankerBankroll } = await import('../src/services/shan-banker.js');
 const { nextBanker } = await import('../src/services/shan-rotation.js');
 const { bankerDraw, catchPlayer, dealHand, finishHand, playerDraw, playerStand } = await import('../src/services/shan-deal.js');
 const { advanceBotIfReady, runBotStep } = await import('../src/services/shan-bot-turn.js');
@@ -27,13 +27,33 @@ const { startNextLocalBot } = await import('../src/services/shan-local-rotation.
 const { createPublicRoom, joinPublicRoom, listPublicRooms, updatePublicRoom } = await import('../src/services/shan-public-rooms.js');
 const { reconcileLocalDisconnects, resetLocalRecoveryGrace } = await import('../src/services/shan-local-recovery.js');
 const { reconcileLocalBotClock } = await import('../src/services/shan-local-clock.js');
+const { renewShanRoomTime } = await import('../src/services/shan-room-time.js');
 let server, base, first, second, outsider, admin;
+
+test('a seated player can renew a private room once without double charging', async () => {
+  const ids = (await db.execute("SELECT id FROM users WHERE username IN ('first','second') ORDER BY id")).rows.map((r) => Number(r.id));
+  const [owner, payer] = ids;
+  const expires = '2099-01-01 00:00:00';
+  const room = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id,kind,expires_at,paid_hours,paid_points) VALUES (?,'private',?,1,10) RETURNING id", args: [owner, expires] })).rows[0].id);
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [room, payer] });
+  await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('shan_room_hour_price','10')");
+  await db.execute({ sql: 'UPDATE game_point_wallets SET balance=100 WHERE user_id=?', args: [payer] });
+  await assert.rejects(withTransaction((tx) => renewShanRoomTime(tx, { userId: owner, roomId: room, hours: 1, expectedExpiresAt: expires, expectedPrice: 10 })), /private room/);
+  await assert.rejects(withTransaction((tx) => renewShanRoomTime(tx, { userId: payer, roomId: room, hours: 1, expectedExpiresAt: expires, expectedPrice: 9 })), /ပြောင်းလဲ/);
+  const renew = () => withTransaction((tx) => renewShanRoomTime(tx, { userId: payer, roomId: room, hours: 2, expectedExpiresAt: expires, expectedPrice: 10 }));
+  assert.equal((await renew()).points, 20);
+  await assert.rejects(renew(), /ဆက်ယူပြီး/);
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [payer] })).rows[0].balance), 80);
+  await db.execute({ sql: "UPDATE shan_rooms SET status='closed' WHERE id=?", args: [room] });
+  await db.execute("UPDATE settings SET value='0' WHERE key='shan_room_hour_price'");
+});
 
 before(async () => {
   for (const path of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/030_shan_rooms.sql', '../db/migrations/031_shan_game_state.sql', '../db/migrations/038_shan_room_time.sql', '../db/migrations/039_shan_room_kinds.sql']) {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
+  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   await enablePointFixture(db);
   // After the point fixture: migration 035 in it rebuilds shan_banker_turns by `SELECT *`,
   // so the turn's top-up column is added once that rebuild is behind us.
@@ -109,7 +129,8 @@ test('local public room persists empty and starts a solo bot hand automatically'
   game = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body;
   assert.equal(game.turn, null);
   assert.equal(game.next_banker.user_id, user);
-  assert.equal((await request('POST', `/api/shan/local/rooms/${room}/banker`, first, { bankroll: 5000, accept_rules: true })).status, 201);
+  const fixedBankroll = (await request('GET', `/api/shan/rooms/${room}`, first)).body.banker_bankroll;
+  assert.equal((await request('POST', `/api/shan/local/rooms/${room}/banker`, first, { bankroll: fixedBankroll, accept_rules: true })).status, 201);
   game = (await request('GET', `/api/shan/rooms/${room}/game`, first)).body;
   assert.equal(game.hand.bets.length, 1);
   assert.equal(game.hand.bets[0].is_bot, true);
@@ -772,13 +793,14 @@ test('a banker plays on with a bankroll below the minimum bet and rotates at nou
 // The admin's own rooms. A ရိုးရိုး room fixes what every banker puts up, so the game is the same
 // size whoever sits down — including the house bot; a VIP room leaves it to whoever takes the chair,
 // as a player's own private room always has.
-test('a normal room fixes the banker bankroll and a vip room leaves it to the banker', async () => {
+test('public rooms fix the banker bankroll while private rooms allow the banker to choose', async () => {
   const adminId = Number((await db.execute("SELECT id FROM users WHERE role = 'admin'")).rows[0].id);
   const player = Number((await db.execute("SELECT id FROM users WHERE username = 'second'")).rows[0].id);
   await db.execute({ sql: 'UPDATE game_point_wallets SET balance = 60000 WHERE user_id = ?', args: [player] });
 
   const normal = await withTransaction((tx) => createPublicRoom(tx, { adminId, name: 'ရိုးရိုး', roomType: 'normal', bankerBankroll: 5000 }));
   const vip = await withTransaction((tx) => createPublicRoom(tx, { adminId, name: 'VIP', roomType: 'vip' }));
+  const vipBankroll = JSON.parse((await db.execute("SELECT value FROM settings WHERE key = 'shan_bot_settings'")).rows[0].value).bankroll;
   assert.equal(normal.banker_bankroll, 5000);
   assert.equal(vip.banker_bankroll, null);
   // Opened to everybody: the lobby offers both, and walking in needs no invitation.
@@ -798,11 +820,21 @@ test('a normal room fixes the banker bankroll and a vip room leaves it to the ba
   assert.equal(botTurn.initial_bankroll, 5000);
   await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?`, args: [botTurn.id] });
 
-  // A VIP room is the banker's own affair, and so is a player's private room.
+  // VIP uses the server bot bankroll when no room-specific figure was configured.
   await withTransaction((tx) => joinPublicRoom(tx, vip.id, player));
-  const own = await withTransaction((tx) => startHumanBanker(tx, { roomId: vip.id, userId: player, bankroll: 12000 }));
-  assert.equal(own.initial_bankroll, 12000);
+  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: vip.id, userId: player, bankroll: vipBankroll + 1 })), /အတိအကျ/);
+  const own = await withTransaction((tx) => startHumanBanker(tx, { roomId: vip.id, userId: player, bankroll: vipBankroll }));
+  assert.equal(own.initial_bankroll, vipBankroll);
   await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?`, args: [own.id] });
+
+  const privateRoom = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id, room_type, banker_bankroll) VALUES (?, 'normal', 5000) RETURNING id", args: [player] })).rows[0].id);
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [privateRoom, player] });
+  const privateTurn = await withTransaction((tx) => startHumanBanker(tx, { roomId: privateRoom, userId: player, bankroll: 1000 }));
+  const toppedUp = await withTransaction((tx) => topUpBankerBankroll(tx, { turnId: privateTurn.id, userId: player, points: 100 }));
+  assert.equal(toppedUp.remaining_bankroll, 1100);
+  await db.execute({ sql: "UPDATE shan_banker_turns SET status = 'finished' WHERE id = ?", args: [privateTurn.id] });
+  await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [privateRoom] });
+  await db.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [privateRoom] });
 
   // The type, and the figure with it, is between games only.
   await db.execute({ sql: `INSERT INTO shan_banker_turns(room_id, banker_is_bot, initial_bankroll, remaining_bankroll, status) VALUES (?, 1, 5000, 5000, 'active')`, args: [normal.id] });
@@ -810,7 +842,7 @@ test('a normal room fixes the banker bankroll and a vip room leaves it to the ba
   await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE room_id = ?`, args: [normal.id] });
   const retyped = await withTransaction((tx) => updatePublicRoom(tx, normal.id, { roomType: 'vip' }));
   assert.equal(retyped.room_type, 'vip');
-  assert.equal(retyped.banker_bankroll, null);
+  assert.equal(retyped.banker_bankroll, 5000);
   for (const id of [normal.id, vip.id]) {
     await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [id] });
     await db.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [id] });
@@ -1004,14 +1036,14 @@ test('a rented room is paid for by the hour and closes itself when the time is u
   const priceSetting = async (value) => db.execute({ sql: "INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_room_hour_price', ?)", args: [String(value)] });
   const sqliteUtc = (at) => new Date(at).toISOString().slice(0, 19).replace('T', ' ');
 
-  // While the price is zero a room is free and never expires, as it always was.
+  // Free rooms still have a timer and can be renewed without a charge.
   await priceSetting(0);
   const free = await request('POST', '/api/shan/rooms', first, {});
   assert.equal(free.status, 201);
-  assert.equal(free.body.expires_at, null);
-  assert.equal((await request('GET', `/api/shan/rooms/${free.body.id}`, first)).body.time_left_ms, null);
-  assert.equal((await request('GET', '/api/shan/rooms', first)).body
-    .find((row) => row.id === free.body.id).time_left_ms, null);
+  assert.ok(free.body.expires_at);
+  assert.ok((await request('GET', `/api/shan/rooms/${free.body.id}`, first)).body.time_left_ms > 0);
+  assert.ok((await request('GET', '/api/shan/rooms', first)).body
+    .find((row) => row.id === free.body.id).time_left_ms > 0);
   await request('POST', `/api/shan/rooms/${free.body.id}/leave`, first, {});
 
   await priceSetting(1000);

@@ -38,11 +38,11 @@ function roomForm(room) {
     value: String(room?.banker_bankroll ?? DEFAULT_BANKROLL) });
   const bankrollField = field('ဒိုင်တည်ငွေ (point)', bankroll,
     'ဒိုင်လုပ်သူတိုင်း — bot အပါအဝင် — ဤတည်ငွေအတိအကျ ထည့်ရမည်။ အနည်းဆုံးလောင်းကြေးသည် ဤတည်ငွေ၏ ၁၀% ဖြစ်သည်။');
-  const type = select('room_type', [['normal', 'ရိုးရိုး — ဒိုင်တည်ငွေ သတ်မှတ်'], ['vip', 'VIP — ဒိုင်လုပ်သူ စိတ်ကြိုက်']],
+  const type = select('room_type', [['normal', 'ရိုးရိုး'], ['vip', 'VIP']],
     room?.room_type ?? 'normal');
   const paint = () => {
-    bankrollField.hidden = type.value !== 'normal';
-    bankroll.required = type.value === 'normal';
+    bankrollField.hidden = false;
+    bankroll.required = true;
   };
   type.addEventListener('change', paint);
   paint();
@@ -58,7 +58,7 @@ function roomForm(room) {
   const payload = (values) => ({
     room_type: values.room_type,
     banker_mode: values.banker_mode,
-    ...(values.room_type === 'normal' ? { banker_bankroll: Number(values.banker_bankroll) } : {}),
+    banker_bankroll: Number(values.banker_bankroll),
     ...(room ? { name: values.name.trim() } : values.name.trim() ? { name: values.name.trim() } : {}),
   });
   return { body, payload };
@@ -75,6 +75,22 @@ export default async function gameRooms(main) {
   }
 
   const reload = () => gameRooms(main);
+
+  const rentSettings = async () => {
+    const games = [['russian', 'ရာရှင်'], ['rummy', 'ပိုကာ'], ['big2', 'Big 2']];
+    try {
+      const current = await Promise.all(games.map(([game]) => api.get(`/private-room-rent/${game}/terms`)));
+      openModal({ title: 'Private room အခန်းခ (တစ်နာရီ point)',
+        body: h('div', {}, ...games.map(([game, label], index) => field(label,
+          input(game, { type: 'number', min: 0, max: 1000000000, required: true, value: String(current[index].hour_price) })))),
+        submitLabel: 'သိမ်းမည်',
+        onSubmit: async (values) => {
+          for (const [game] of games) await api.put(`/private-room-rent/${game}/terms`, { hour_price: Number(values[game]) });
+          toast('အခန်းခ သိမ်းပြီးပါပြီ', 'good');
+        },
+      });
+    } catch (e) { toast(`အခန်းခ ဖတ်မရပါ: ${e.message}`, 'bad'); }
+  };
 
   const openNew = () => {
     const { body, payload } = roomForm(null);
@@ -125,7 +141,7 @@ export default async function gameRooms(main) {
     { label: 'ခန်းအမည်', render: (room) => room.name ?? '—' },
     { label: 'အမျိုးအစား', render: (room) => typeLabel(room.room_type) },
     { label: 'ဒိုင်တည်ငွေ', align: 'right',
-      render: (room) => (room.room_type === 'normal' ? `${money(room.banker_bankroll)} point` : 'ဒိုင်လုပ်သူ စိတ်ကြိုက်') },
+      render: (room) => `${money(room.banker_bankroll)} point` },
     { label: 'ဒိုင်စနစ်', render: (room) => bankerModeLabel(room.banker_mode) },
     { label: 'ကစားသမား', align: 'right', render: (room) => `${room.member_count}/${room.seats}` },
     { label: 'ဒိုင်', render: bankerLine },
@@ -139,5 +155,6 @@ export default async function gameRooms(main) {
     pageHeader('ကစားခန်းများ',
       'ကစားသမားတိုင်း ဖိတ်စာ မလိုဘဲ ဝင်ကစားနိုင်သော အများသုံး ကစားခန်းများ။ ကစားသမား ကိုယ်တိုင် ဆောက်သော ခန်းမှာ private ဖြစ်ပြီး ဖိတ်ထားသူများသာ ဝင်နိုင်သည် — ဤစာမျက်နှာတွင် မပါပါ။',
       h('button', { type: 'button', class: 'btn btn-primary', onclick: openNew }, '+ ခန်းအသစ်')),
+    h('button', { type: 'button', class: 'btn', onclick: rentSettings }, 'Private room အခန်းခ သတ်မှတ်မည်'),
     list);
 }

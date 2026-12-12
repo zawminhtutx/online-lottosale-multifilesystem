@@ -26,6 +26,7 @@ import { router as shanRoomRoutes } from './routes/shan-rooms.js';
 import { router as big2Routes } from './routes/big2.js';
 import { router as russianRoutes } from './routes/russian.js';
 import { router as myanmarRummyRoutes } from './routes/myanmar-rummy.js';
+import { router as privateRoomRentRoutes } from './routes/private-room-rent.js';
 import { router as shanPublicRoomRoutes } from './routes/shan-public-rooms.js';
 import { router as shanSettingsRoutes } from './routes/shan-settings.js';
 import { router as shanGameViewRoutes } from './routes/shan-game-view.js';
@@ -141,6 +142,7 @@ app.use('/api', big2Routes);
 // (routes/russian.js).
 app.use('/api', russianRoutes);
 app.use('/api', myanmarRummyRoutes);
+app.use('/api', privateRoomRentRoutes);
 
 // Client-side routes of the online web app (/login, /terms, /sale/3, ...) load its index.html.
 app.get(/^\/(?!api\/|admin\/|agent\/|common\/).*/, (req, res, next) => {

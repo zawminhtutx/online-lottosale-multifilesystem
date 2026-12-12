@@ -11,6 +11,7 @@ class MyanmarRummyRoomsScreen extends StatefulWidget {
 class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   List rooms = const [];
   Map? policy;
+  Map rent = const {};
   String? error;
   bool loading = true, busy = false;
 
@@ -20,7 +21,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     try {
       final features = await Api.instance.get('/myanmar-rummy/features') as Map;
       final list = await Api.instance.get('/myanmar-rummy/rooms') as List;
-      if (mounted) setState(() { policy = features['policy'] as Map; rooms = list; error = null; loading = false; });
+      if (mounted) setState(() { policy = features['policy'] as Map; rent = features['rent'] as Map? ?? const {}; rooms = list; error = null; loading = false; });
     } catch (e) {
       if (mounted) setState(() { error = e is ApiException && e.status == 404 ? 'ပိုကာကို ဖွင့်မထားသေးပါ။' : '$e'; loading = false; });
     }
@@ -44,11 +45,15 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     final selected = <int>{for (var i = 0; i < allowed.length; i++) i};
     var jokers = (policy?['loneCards'] as Map?)?['allowJokers'] == true;
     var seats = 3;
-    var pure = true, allowDiscardDrawn = true, allowAllJokers = false;
+    var rentHours = 1;
+    var pure = true, allowAllJokers = false;
     var jokerLimit = 2;
     final result = await showDialog<Map>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
       title: const Text('ပိုကာ စားပွဲဖွင့်မည်'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButtonFormField<int>(initialValue: rentHours, decoration: InputDecoration(labelText: 'အခန်းအချိန် (တစ်နာရီ ${rent['hour_price'] ?? 0} point)'),
+          items: [for (var n = 1; n <= 24; n++) DropdownMenuItem(value: n, child: Text('$n နာရီ — ${n * ((rent['hour_price'] as num?)?.toInt() ?? 0)} point'))],
+          onChanged: (v) => update(() => rentHours = v ?? 1)),
         TextField(controller: name, decoration: const InputDecoration(labelText: 'စားပွဲအမည်')),
         TextField(controller: fee, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'ဂိမ်းကြေး (အများဆုံး ${policy?['maxGameFee']})')),
         TextField(controller: rate, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'လုံးဖဲတစ်လုံးနှုန်း (အများဆုံး ${policy?['maxLoneRate']})')),
@@ -58,7 +63,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
           items: [for (final n in [0, 1, 2, 3, 4]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => jokerLimit = v ?? 2)),
         SwitchListTile(dense: true, title: const Text('Pure sequence လိုအပ်သည်'), value: pure, onChanged: (v) => update(() => pure = v)),
         SwitchListTile(dense: true, title: const Text('Joker သာပါသော ဖဲအုပ်ခွင့်ပြုသည်'), value: allowAllJokers, onChanged: (v) => update(() => allowAllJokers = v)),
-        SwitchListTile(dense: true, title: const Text('ဖွင့်ဖဲမှဆွဲသောဖဲ ပြန်ပစ်ခွင့်ပြုသည်'), value: allowDiscardDrawn, onChanged: (v) => update(() => allowDiscardDrawn = v)),
+        const Text('စားဖဲနှင့် အောက်အိမ်စားဖဲတူကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
         for (var i = 0; i < allowed.length; i++) CheckboxListTile(dense: true, value: selected.contains(i),
           title: Text('${allowed[i]['rank']} ${allowed[i]['suit']}'), onChanged: (value) => update(() { if (value == true) { selected.add(i); } else { selected.remove(i); } })),
         if ((policy?['loneCards'] as Map?)?['allowJokers'] == true)
@@ -69,10 +74,11 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
           final amount = int.tryParse(fee.text), loneRate = int.tryParse(rate.text);
           if (name.text.trim().isEmpty || amount == null || loneRate == null || amount < 0 || loneRate < 0 ||
               amount > (policy?['maxGameFee'] as num? ?? 0) || loneRate > (policy?['maxLoneRate'] as num? ?? 0)) { return; }
-          Navigator.pop(context, {'name': name.text.trim(), 'seats': seats, 'settings': {
+          Navigator.pop(context, {'name': name.text.trim(), 'seats': seats, 'rent_hours': rentHours,
+            'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0, 'settings': {
             'gameFee': amount, 'loneRate': loneRate, 'loneCards': {'faces': selected.map((i) => allowed[i]).toList(), 'includeJokers': jokers},
             'requirePure': pure, 'allowAllJokers': allowAllJokers,
-            'maxJokersPerMeld': jokerLimit, 'allowDiscardDrawn': allowDiscardDrawn,
+            'maxJokersPerMeld': jokerLimit, 'allowDiscardDrawn': false,
           }});
         }, child: const Text('ဖွင့်မည်'))],
     )));

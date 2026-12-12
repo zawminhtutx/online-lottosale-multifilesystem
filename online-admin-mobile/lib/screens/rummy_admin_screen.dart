@@ -85,7 +85,7 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
     final lone = policy['loneCards'] as Map;
     final selected = ((lone['allowedFaces'] as List).cast<Map>()).map(_faceKey).toSet();
     var seats = 4, maxJokers = 2;
-    var pure = true, allJokers = false, returnDiscard = true, includeJokers = lone['allowJokers'] == true;
+    var pure = true, allJokers = false, includeJokers = lone['allowJokers'] == true;
     final name = TextEditingController(); final fee = TextEditingController(text: '0'); final rate = TextEditingController(text: '0');
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
@@ -100,7 +100,7 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
             items: [for (final n in [0, 1, 2, 3, 4]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => maxJokers = v!)),
           SwitchListTile(title: const Text('Pure sequence လိုအပ်သည်'), value: pure, onChanged: (v) => update(() => pure = v)),
           SwitchListTile(title: const Text('Joker သာပါသောအုပ် ခွင့်ပြုမည်'), value: allJokers, onChanged: (v) => update(() => allJokers = v)),
-          SwitchListTile(title: const Text('ဆွဲထားသော ဖွင့်ဖဲ ပြန်ပစ်ခွင့်'), value: returnDiscard, onChanged: (v) => update(() => returnDiscard = v)),
+          const Text('စားဖဲနှင့် အောက်အိမ်စားဖဲတူကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
           SwitchListTile(title: const Text('Joker လုံးဖဲ'), value: includeJokers, onChanged: lone['allowJokers'] == true ? (v) => update(() => includeJokers = v) : null),
           const Text('ဤစားပွဲရှိ လုံးဖဲများ'),
           Wrap(spacing: 4, children: [for (final face in (lone['allowedFaces'] as List).cast<Map>())
@@ -115,7 +115,7 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
             }
             Navigator.pop(ctx, {'name': name.text.trim(), 'seats': seats, 'settings': {'gameFee': a, 'loneRate': b,
               'loneCards': {'faces': _faces(selected), 'includeJokers': includeJokers}, 'requirePure': pure,
-              'allowAllJokers': allJokers, 'maxJokersPerMeld': maxJokers, 'allowDiscardDrawn': returnDiscard}});
+              'allowAllJokers': allJokers, 'maxJokersPerMeld': maxJokers, 'allowDiscardDrawn': false}});
           }, child: const Text('ဖွင့်မည်'))],
       )));
     name.dispose(); fee.dispose(); rate.dispose();

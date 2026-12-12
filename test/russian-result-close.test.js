@@ -25,6 +25,7 @@ test('close settles the game without starting another and preserves the room', a
       await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
     }
     await applyLateUserColumns(db);
+    await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
     await db.execute({ sql: 'INSERT INTO settings(key,value) VALUES (?,?)', args: ['russian_settings', JSON.stringify({ enabled: true })] });
     const user = (await db.execute("INSERT INTO users(username,password_hash,role,name) VALUES ('close-test','!', 'user','Player') RETURNING id,role")).rows[0];
     const second = (await db.execute("INSERT INTO users(username,password_hash,role,name) VALUES ('close-test-2','!', 'user','Player 2') RETURNING id")).rows[0];

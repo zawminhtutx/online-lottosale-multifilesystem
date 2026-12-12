@@ -54,6 +54,7 @@ async function settleRound(tx, roundId, kind) {
     ...state.stock, ...state.discard, ...state.muck, ...(state.lowerIndicator ? [state.lowerIndicator] : [])].map((card) => card?.id);
   const expectedCards = new Set(createRummyDeck().map((card) => card.id));
   const validHands = state.players.every((userId) => state.hands[userId]?.length === 13 ||
+    (state.rules.specialDiscardVersion === 1 && state.skipDiscard?.[userId] === true && state.hands[userId]?.length === 12) ||
     (kind === 'abandonment' && userId === state.turnUserId && state.hands[userId]?.length === 14));
   if (!validHands || cardIds.length !== 108 ||
       new Set(cardIds).size !== 108 || cardIds.some((id) => !expectedCards.has(id))) {

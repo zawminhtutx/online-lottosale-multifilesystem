@@ -34,9 +34,13 @@ export function disconnectedBankerDeadline(disconnectedAt, now) {
 // (db/migrations/039, services/shan-public-rooms.js).
 export async function roomBankerBankroll(tx, roomId) {
   const room = await one(tx, 'SELECT room_type, banker_bankroll FROM shan_rooms WHERE id = ?', [roomId]);
-  if (!room || room.room_type !== 'normal') return null;
+  if (!room || !await isPublicShanRoom(tx, roomId)) return null;
   const bankroll = Number(room.banker_bankroll);
-  return Number.isSafeInteger(bankroll) && bankroll >= 50 ? bankroll : null;
+  if (Number.isSafeInteger(bankroll) && bankroll >= 50) return bankroll;
+  const setting = await one(tx, "SELECT value FROM settings WHERE key = 'shan_bot_settings'");
+  const fallback = setting ? JSON.parse(setting.value).bankroll : 50;
+  if (!Number.isSafeInteger(fallback) || fallback < 50 || fallback > 1000000000) throw badRequest('Invalid public room bankroll setting');
+  return fallback;
 }
 
 // Is this room the house's, rather than a player's own? Public either way a room can be: the admin

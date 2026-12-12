@@ -8,6 +8,7 @@ import { startLocalRecovery, startOnlineRecovery } from './services/shan-local-r
 import { startLocalBotClock, startOnlineBotClock } from './services/shan-local-clock.js';
 import { startRussianClock } from './services/russian-clock.js';
 import { startRummyRecovery } from './games/myanmar-rummy/recovery.js';
+import { startPrivateRoomClock } from './services/private-room-rent.js';
 
 const localTest = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
 const server = app.listen(config.port, localTest ? '127.0.0.1' : undefined, () => {
@@ -21,6 +22,7 @@ if (localTest) { startLocalRecovery(); startLocalBotClock(); }
 else { startOnlineRecovery(); startOnlineBotClock(); }
 startRussianClock();
 startRummyRecovery();
+startPrivateRoomClock();
 startAutoOpen(); // draft terms become Active at their open time
 startLedgerMail(); // closed master terms email 00-99 / 000-999 to the chosen accounts
 startLedgerTelegram(); // closed master terms telegram 00-99 / 000-999 to the chosen chat IDs

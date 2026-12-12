@@ -4,6 +4,12 @@ export const RUMMY_RANKS = Object.freeze(['2', '3', '4', '5', '6', '7', '8', '9'
 export const RUMMY_SUITS = Object.freeze(['diamonds', 'clubs', 'hearts', 'spades']);
 export const RUMMY_HAND_SIZE = 13;
 
+// Compare faces, not physical card IDs: the two decks carry separate copies of each face.
+export function sameRummyFace(first, second) {
+  return Boolean(first && second && first.joker === false && second.joker === false &&
+    first.rank === second.rank && first.suit === second.suit);
+}
+
 // IDs distinguish the two physical copies of a face and all four printed jokers.
 export function createRummyDeck() {
   const cards = [];

@@ -1,4 +1,5 @@
 import { all, one } from '../db.js';
+import { requirePrivateRoomTime } from './private-room-rent.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import {
   ascending, cardKey, dealHands, handHolds, isPermutationOf, MIN_PLAYERS, TIERS,
@@ -108,6 +109,7 @@ export function publicRussianGame(game, state, seats, userId, { now = Date.now()
 // ---------------------------------------------------------------- dealing
 
 export async function startRussianGame(tx, { roomId, userId, now = Date.now(), automatic = false }) {
+  await requirePrivateRoomTime(tx, 'russian', roomId, now);
   const room = await one(tx, `SELECT id, owner_id, kind, mode, seats, arrange_seconds,
     top_rate, middle_rate, bottom_rate, top_trips_times, quads_times, straight_flush_times
     FROM russian_rooms WHERE id = ? AND status = 'open'`, [roomId]);

@@ -68,6 +68,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   int _roomDialogs = 0;
   // When the room's rented time runs out, on this phone's clock. Null: the room never expires.
   int? _roomEndsAtMs;
+  Map? _lastTimedRoom;
+  String? _warnedExpiry;
+  final Set<int> _warnedMinutes = {};
+  bool _renewPromptOpen = false;
   bool _roomClosed = false;
   // A hand is being bet on or played: at a shared table nobody should wait five seconds to see
   // another player's stake or move, so the table is read every second while one is live.
@@ -87,6 +91,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
+      _checkRoomRenewal();
       // The room's own clock has run down: ask at once rather than on the five-second tick, so that
       // a room closing itself takes its players out of the table within the second.
       final ends = _roomEndsAtMs;
@@ -141,9 +146,55 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
 
   Future<dynamic> _load() async {
     final room = await Api.instance.get('/shan/rooms/${widget.roomId}') as Map;
+    _lastTimedRoom = room;
     final left = (room['time_left_ms'] as num?)?.toInt();
     _roomEndsAtMs = left == null ? null : DateTime.now().millisecondsSinceEpoch + left;
     return room;
+  }
+
+  void _checkRoomRenewal() {
+    final room = _lastTimedRoom;
+    final expiry = room?['expires_at'] as String?;
+    final ends = _roomEndsAtMs;
+    if (room == null || room['kind'] != 'private' || expiry == null || ends == null) return;
+    if (_warnedExpiry != expiry) { _warnedExpiry = expiry; _warnedMinutes.clear(); }
+    final left = ends - DateTime.now().millisecondsSinceEpoch;
+    final warning = left > 0 && left <= 5 * 60000 ? 5 : left > 0 && left <= 10 * 60000 ? 10 : 0;
+    if (warning == 0 || _warnedMinutes.contains(warning) || _renewPromptOpen || _busy || _roomDialogs > 0 ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    _warnedMinutes.add(warning);
+    _renewPromptOpen = true;
+    unawaited(SystemSound.play(SystemSoundType.alert));
+    unawaited(_offerRoomRenewal(expiry, warning));
+  }
+
+  Future<void> _offerRoomRenewal(String expiry, int minutes) async {
+    try {
+      final features = await Api.instance.get('/shan/features') as Map;
+      final rent = features['room_rent'] as Map;
+      final price = (rent['hour_price'] as num).toInt();
+      final options = (rent['options'] as List).cast<Map>();
+      if (!mounted || options.isEmpty) return;
+      final hours = await _showRoomDialog<int>((ctx) => SimpleDialog(
+        title: Text('အခန်းအချိန် $minutes မိနစ်ခန့် ကျန်ပါသည်'),
+        children: [
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: Text('အခန်းဆက်ယူမလား? ရွေးချယ်သူ၏ point မှ အခန်းခ နုတ်ပါမည်။')),
+          for (final option in options) SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, (option['hours'] as num).toInt()),
+            child: Text('${option['hours']} နာရီ — ${option['points']} point')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx), child: const Text('ယခုမဆက်ယူပါ')),
+        ],
+      ));
+      if (hours == null || !mounted) return;
+      await Api.instance.post('/shan/rooms/${widget.roomId}/renew', {
+        'hours': hours, 'expected_expires_at': expiry, 'expected_price': price,
+      });
+      if (!mounted) return;
+      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('အခန်းအချိန် ဆက်ယူပြီးပါပြီ')));
+      await _poll();
+    } catch (e) {
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally { _renewPromptOpen = false; }
   }
 
   // The room closes itself when its hours are up, and its owner may shut it; either way the server
@@ -574,7 +625,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
         'လူဒိုင် offline ဖြစ်ကြောင်း သိပြီး ၁၅ စက္ကန့်အတွင်း ပြန်မလာလျှင် '
         'လက်ရှိပွဲကို အလိုအလျောက် ရှင်း၍ ဒိုင်အလှည့် အဆုံးသတ်မည်။ ကျန်မတည်ငွေကို သတ်မှတ်ထားသော အမြတ်ခ နုတ်ပြီး ပြန်ပေးမည်။ '
         '${localTest ? 'ဤလုပ်ဆောင်ချက်ကို local test mode တွင်သာ စမ်းသပ်နိုင်သည်။' : widget.onlinePublic ? '' : 'ဤလုပ်ဆောင်ချက်ကို ယခု room တွင် မဖွင့်ရသေးပါ။'}'
-        '${fixedBankroll != null ? '\n\nဤကစားခန်းသည် ရိုးရိုးခန်း ဖြစ်သည် — ဒိုင်တည်ငွေ $fixedBankroll point အတိအကျ ထည့်ရမည်။' : ''}',
+        '${fixedBankroll != null ? '\n\nဤကစားခန်းတွင် ဒိုင်တည်ငွေ $fixedBankroll point အတိအကျ ထည့်ရမည်။' : ''}',
       )),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလက်ခံပါ')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖတ်ပြီး လက်ခံသည်'))],

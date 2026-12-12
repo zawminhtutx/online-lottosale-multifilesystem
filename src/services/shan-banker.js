@@ -124,7 +124,7 @@ export async function topUpBankerBankroll(tx, { turnId, userId, points }) {
   if (!turn) throw notFound('Active banker turn not found');
   if (turn.banker_user_id !== userId) throw forbidden('ဒိုင်လုပ်သူသာ မတည်ငွေ ထပ်ထည့်နိုင်သည်');
   if ((await roomBankerBankroll(tx, turn.room_id)) !== null) {
-    throw badRequest('ရိုးရိုး ကစားခန်းတွင် ဒိုင်တည်ငွေ အတိအကျ ဖြစ်ရမည် — ထပ်ထည့်လို့ မရပါ');
+    throw badRequest('အများသုံး ကစားခန်းတွင် ဒိုင်တည်ငွေ အတိအကျ ဖြစ်ရမည် — ထပ်ထည့်လို့ မရပါ');
   }
   const total = turn.remaining_bankroll + points;
   if (!Number.isSafeInteger(total)) throw badRequest('ထပ်ထည့်ငွေ များလွန်းပါသည်');

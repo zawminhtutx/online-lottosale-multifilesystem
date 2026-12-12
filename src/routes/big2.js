@@ -4,6 +4,7 @@ import { all, db, one, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
 import { gamePointBalance } from '../services/game-points.js';
+import { privateRoomRentTerms, startPrivateRoomRent } from '../services/private-room-rent.js';
 import { big2Enabled, big2Settings, saveBig2Settings } from '../services/big2-settings.js';
 import {
   big2Lobby, big2Room, big2RoomTerms, closeBig2Room, createBig2Room, joinBig2Room, leaveBig2Room, openBig2Rooms,
@@ -88,7 +89,7 @@ players.use(async (_req, _res, next) => {
 });
 
 // What the game is, before any table is opened: whether it is on, and what a table may be played for.
-players.get('/features', async (_req, res) => res.json({ enabled: true, terms: await big2RoomTerms(db) }));
+players.get('/features', async (_req, res) => res.json({ enabled: true, terms: await big2RoomTerms(db), rent: await privateRoomRentTerms(db, 'big2') }));
 
 players.get('/rooms', async (req, res) => res.json(await big2Lobby(db, req.user.id)));
 
@@ -99,15 +100,20 @@ players.post('/rooms', async (req, res) => {
     per_card: z.number().int().min(0).optional(),
     base_stake: z.number().int().min(0).optional(),
     settle_all: z.boolean().optional(),
+    rent_hours: z.number().int().min(1).max(24).optional(),
+    rent_price: z.number().int().min(0).safe().optional(),
   }).strict().parse(req.body);
   const terms = await big2RoomTerms(db);
-  res.status(201).json(await withTransaction((tx) => createBig2Room(tx, {
+  res.status(201).json(await withTransaction(async (tx) => { const room = await createBig2Room(tx, {
     userId: req.user.id, name: body.name,
     seats: body.seats ?? 4,
     perCard: body.per_card ?? terms.per_card,
     baseStake: body.base_stake ?? terms.base_stake,
     settleAll: body.settle_all ?? terms.settle_all,
-  })));
+  });
+    await startPrivateRoomRent(tx, { game: 'big2', roomId: room.id, userId: req.user.id, hours: body.rent_hours ?? 1, expectedPrice: body.rent_price ?? 0 });
+    return room;
+  }));
 });
 
 players.post('/rooms/:roomId/join', async (req, res) =>

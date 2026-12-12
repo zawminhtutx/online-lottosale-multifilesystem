@@ -15,6 +15,7 @@ const { startRummyRoundWithHolds } = await import('../src/games/myanmar-rummy/st
 const { advanceRummyBots } = await import('../src/games/myanmar-rummy/bot-runner.js');
 const { readRummyRound } = await import('../src/games/myanmar-rummy/store.js');
 const { applyRummyAction } = await import('../src/games/myanmar-rummy/actions.js');
+const { rummyDiscardRestriction } = await import('../src/games/myanmar-rummy/discard-rules.js');
 
 test('public seats replace bots, and funded bots play and settle atomically', async () => {
   try {
@@ -60,7 +61,9 @@ test('public seats replace bots, and funded bots play and settle atomically', as
       await withTransaction(tx => applyRummyAction(tx, { roundId: started.roundId, userId: humans[0], revision: round.state.revision, action: { type: 'draw', source: 'stock' } }));
       round = await readRummyRound(db, started.roundId);
       if (round.state.phase === 'turn_discard') {
-        await withTransaction(tx => applyRummyAction(tx, { roundId: started.roundId, userId: humans[0], revision: round.state.revision, action: { type: 'discard', cardId: round.state.hands[humans[0]][0].id } }));
+        const legal = round.state.hands[humans[0]].find(card => !rummyDiscardRestriction(round.state, humans[0], card));
+        assert.ok(legal, 'test player must have a legal discard');
+        await withTransaction(tx => applyRummyAction(tx, { roundId: started.roundId, userId: humans[0], revision: round.state.revision, action: { type: 'discard', cardId: legal.id } }));
       }
       await withTransaction(tx => advanceRummyBots(tx, started.roundId));
       round = await readRummyRound(db, started.roundId);

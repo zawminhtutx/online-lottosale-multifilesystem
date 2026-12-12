@@ -195,6 +195,10 @@ export async function closeRussianRoom(tx, roomId, { userId = null, admin = fals
   if (!room) throw notFound('Room not found');
   if (!admin && Number(room.owner_id) !== userId) throw forbidden('ကစားခန်း ဖွင့်ထားသူသာ ပိတ်နိုင်သည်');
   if (!admin && room.kind === 'public') throw forbidden('အများသုံး ကစားခန်းကို admin သာ ပိတ်နိုင်သည်');
+  // The result is already financially settled at showdown. Once its viewing period has elapsed,
+  // closing the room must not depend on a participant separately dismissing the result first.
+  await tx.execute({ sql: `UPDATE russian_games SET status = 'settled', settled_at = datetime('now')
+    WHERE room_id = ? AND status = 'showdown' AND showdown_until_ms <= ?`, args: [roomId, Date.now()] });
   if (await one(tx, `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId])) {
     throw badRequest('ကစားနေသော ပွဲ ရှိနေပါသည် — ပွဲပြီးမှ ပိတ်နိုင်ပါမည်');
   }

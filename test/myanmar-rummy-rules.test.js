@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRummyDeck, dealRummyRound, shuffleRummyDeck } from '../src/games/myanmar-rummy/cards.js';
+import { createRummyDeck, dealRummyRound, sameRummyFace, shuffleRummyDeck } from '../src/games/myanmar-rummy/cards.js';
 import { findCompleteRummyHand, rummyMeldInterpretations, suggestRummyDeclaration, validateRummyDeclaration } from '../src/games/myanmar-rummy/melds.js';
 import { DEFAULT_LONE_CARDS, countIndicatorLoneUnits, countLoneCardUnits, isLoneCard, settleLoneCardUnits, validateLoneCardRate, validateLoneCardSelection } from '../src/games/myanmar-rummy/lone-cards.js';
 import { noWinnerFee, wrongShowCompensation, wrongShowGameFee } from '../src/games/myanmar-rummy/compensation.js';
@@ -9,6 +9,14 @@ import { previewWinnerSettlement, previewWrongShowSettlement } from '../src/game
 const rules = { requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2 };
 const card = (rank, suit, copy = 0) => `d${copy}:${suit}:${rank}`;
 const c = (rank) => card(rank, 'clubs');
+test('matching faces distinguish suits, ranks and physical cards', () => {
+  const deck = new Map(createRummyDeck().map(value => [value.id, value]));
+  assert.equal(sameRummyFace(deck.get('d0:spades:A'), deck.get('d1:spades:A')), true);
+  assert.equal(sameRummyFace(deck.get('d0:spades:A'), deck.get('d0:hearts:A')), false);
+  assert.equal(sameRummyFace(deck.get('d0:spades:A'), deck.get('d1:spades:2')), false);
+  assert.equal(sameRummyFace(deck.get('joker:0'), deck.get('joker:1')), false);
+  assert.equal(sameRummyFace(null, deck.get('d0:spades:A')), false);
+});
 const d = (rank) => card(rank, 'diamonds');
 const h = (rank) => card(rank, 'hearts');
 const s = (rank) => card(rank, 'spades');

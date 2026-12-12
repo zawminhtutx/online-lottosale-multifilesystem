@@ -23,6 +23,7 @@ class RussianRoomsScreen extends StatefulWidget {
 class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   List<dynamic> rooms = [];
   Map terms = const {};
+  Map rent = const {};
   bool loading = true, busy = false;
   String? error;
   Timer? _timer;
@@ -47,7 +48,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       final features = await Api.instance.get('/russian/features') as Map;
       final list = await Api.instance.get('/russian/rooms') as List;
       if (!mounted) return;
-      setState(() { terms = features['terms'] as Map; rooms = list; error = null; loading = false; });
+      setState(() { terms = features['terms'] as Map; rent = features['rent'] as Map? ?? const {}; rooms = list; error = null; loading = false; });
     } catch (e) {
       if (!mounted) return;
       setState(() { error = '$e'; loading = false; });
@@ -74,6 +75,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   Future<void> _create() async {
     final name = TextEditingController();
     var seats = (terms['seats'] as num?)?.toInt() ?? 4;
+    var rentHours = 1;
     final rate = {
       for (final tier in ['top', 'middle', 'bottom'])
         tier: TextEditingController(text: '${asInt(terms['${tier}_rate'])}'),
@@ -99,6 +101,9 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => AlertDialog(
         title: const Text('ရာရှင် စားပွဲ ဖွင့်မည်'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<int>(initialValue: rentHours, decoration: InputDecoration(labelText: 'အခန်းအချိန် (တစ်နာရီ ${rent['hour_price'] ?? 0} point)'),
+            items: [for (var n = 1; n <= 24; n++) DropdownMenuItem(value: n, child: Text('$n နာရီ — ${n * ((rent['hour_price'] as num?)?.toInt() ?? 0)} point'))],
+            onChanged: (v) => setLocal(() => rentHours = v ?? 1)),
           TextField(controller: name, maxLength: 60,
             decoration: const InputDecoration(labelText: 'စားပွဲအမည်', hintText: 'ဥပမာ သူငယ်ချင်းများ')),
           DropdownButtonFormField<int>(
@@ -170,6 +175,8 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
       'seats': seats,
       'arrange_seconds': 60,
+      'rent_hours': rentHours,
+      'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
       for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': figure(rate[tier]!),
       for (final kind in ['top_trips', 'quads', 'straight_flush'])
         '${kind}_times': figure(times[kind]!) < 1 ? 1 : figure(times[kind]!),
@@ -230,7 +237,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
                         if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
                       ].join(' · ')),
                       trailing: Wrap(spacing: 4, children: [
-                        if (room['owner_id'] == me && room['kind'] != 'public' && asInt(room['member_count']) <= 1)
+                        if (room['owner_id'] == me && room['kind'] != 'public')
                           IconButton(
                             tooltip: 'စားပွဲ ဖျက်မည်',
                             icon: const Icon(Icons.delete_outline),

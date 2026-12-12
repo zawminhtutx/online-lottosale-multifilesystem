@@ -11,10 +11,11 @@ delete process.env.TURSO_AUTH_TOKEN;
 const { db, withTransaction } = await import('../src/db.js');
 const { createRummyDeck } = await import('../src/games/myanmar-rummy/cards.js');
 const { newRummyRound } = await import('../src/games/myanmar-rummy/engine.js');
-const { insertRummyRound, readRummyRound } = await import('../src/games/myanmar-rummy/store.js');
+const { insertRummyRound, readRummyRound, writeRummyRound } = await import('../src/games/myanmar-rummy/store.js');
 const { applyRummyAction, settleMissedRummyWin } = await import('../src/games/myanmar-rummy/actions.js');
 const { findCompleteRummyHand } = await import('../src/games/myanmar-rummy/melds.js');
 const { startRummyRoundWithHolds } = await import('../src/games/myanmar-rummy/start-round.js');
+const { applyGamePoints } = await import('../src/services/game-points.js');
 
 test('drawing a winning card settles once and stops further turns', async () => {
   try {
@@ -98,5 +99,46 @@ test('drawing a winning card settles once and stops further turns', async () => 
     assert.equal(missedResult.settlement.winnerId, players[0]);
     assert.equal((await readRummyRound(db, Number(missedRound.id))).state.phase, 'settled');
     assert.equal(await withTransaction(tx => settleMissedRummyWin(tx, Number(missedRound.id))), null);
+    // Player B may immediately win by taking a just-discarded pair card while A has 12 cards.
+    const special = newRummyRound({ players, rules: { ...rules, gameFee: 10, specialDiscardVersion: 1, allowDiscardDrawn: false } });
+    const pair = ['d0:spades:J', 'd1:spades:J'];
+    const bHand = [...winner.slice(0, 12), extra];
+    const remainingCards = deck.filter(card => !pair.includes(card.id) && !bHand.includes(card.id));
+    special.hands[players[0]] = [...pair.map(id => byId.get(id)), ...remainingCards.splice(0, 12)];
+    special.hands[players[1]] = bHand.map(id => byId.get(id));
+    special.hands[players[2]] = remainingCards.splice(0, 13);
+    special.discard = [remainingCards.shift()]; special.discardOwners = [null];
+    special.upperIndicator = special.discard[0]; special.lowerIndicator = remainingCards.shift(); special.stock = remainingCards;
+    const specialRound = await insertRummyRound(db, Number(room.id), special);
+    const beforeBalances = new Map((await db.execute('SELECT user_id,balance FROM game_point_wallets')).rows.map(row => [Number(row.user_id), Number(row.balance)]));
+    await withTransaction(async tx => {
+      for (const player of players) {
+        await applyGamePoints(tx, player, -20, 'bet', { requestId: `pair_hold_${specialRound.id}_${player}` });
+        await tx.execute({ sql: 'INSERT INTO myanmar_rummy_reservations(round_id,user_id,points) VALUES (?,?,20)', args: [Number(specialRound.id), player] });
+      }
+    });
+    const readyToDiscard = { ...special, phase: 'turn_discard', revision: 1 };
+    await withTransaction(tx => writeRummyRound(tx, Number(specialRound.id), 0, readyToDiscard));
+    const discarded = await withTransaction(tx => applyRummyAction(tx, { roundId: Number(specialRound.id), userId: players[0], revision: 1,
+      action: { type: 'discard_pair', cardIds: pair } }));
+    assert.equal(discarded.view.myHand.length, 12);
+    const current = await readRummyRound(db, Number(specialRound.id));
+    await db.execute(`CREATE TRIGGER pair_test_failed_payout BEFORE INSERT ON game_point_transactions
+      WHEN NEW.user_id = ${players[2]} AND NEW.type = 'win' BEGIN SELECT RAISE(ABORT, 'simulated pair payout failure'); END`);
+    await assert.rejects(withTransaction(tx => applyRummyAction(tx, { roundId: Number(specialRound.id), userId: players[1], revision: current.state.revision,
+      action: { type: 'draw', source: 'discard', discardId: pair[0] } })), /simulated pair payout failure/);
+    const rolledBack = await readRummyRound(db, Number(specialRound.id));
+    assert.equal(rolledBack.state.phase, 'turn_draw');
+    assert.equal(rolledBack.state.hands[players[0]].length, 12);
+    assert.equal(rolledBack.state.hands[players[1]].length, 13);
+    assert.ok(rolledBack.state.discard.some(card => card.id === pair[0]));
+    await db.execute('DROP TRIGGER pair_test_failed_payout');
+    const immediate = await withTransaction(tx => applyRummyAction(tx, { roundId: Number(specialRound.id), userId: players[1], revision: current.state.revision,
+      action: { type: 'draw', source: 'discard', discardId: pair[0] } }));
+    assert.equal(immediate.settlement.kind, 'normal_win');
+    assert.equal(immediate.settlement.winnerId, players[1]);
+    assert.equal((await readRummyRound(db, Number(specialRound.id))).state.hands[players[0]].length, 12);
+    const afterBalances = new Map((await db.execute('SELECT user_id,balance FROM game_point_wallets')).rows.map(row => [Number(row.user_id), Number(row.balance)]));
+    assert.deepEqual(players.map(player => afterBalances.get(player) - beforeBalances.get(player)), [-10, 20, -10]);
   } finally { db.close(); }
 });

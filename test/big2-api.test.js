@@ -27,6 +27,7 @@ before(async () => {
     await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
+  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   // With the ledger on, the house's cut of a win is recorded rather than quietly dropped.
   await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_house_ledger_enabled', '1')");
   for (const name of ['big2-one', 'big2-two', 'big2-three']) {
@@ -46,6 +47,29 @@ after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
   db.close();
   try { rmSync(directory, { recursive: true, force: true }); } catch { /* Windows may hold the file */ }
+});
+
+test('room rent confirms price, charges the creator and one renewing member, and rejects stale renewals', async () => {
+  await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('big2_settings','{\"enabled\":true}')");
+  assert.equal((await request('PUT', '/api/private-room-rent/big2/terms', admin, { hour_price: 10 })).status, 200);
+  const creator = tokens['big2-one'], payer = tokens['big2-two'];
+  const before = await points('big2-one');
+  const room = await request('POST', '/api/big2/rooms', creator, { per_card: 100, rent_hours: 2, rent_price: 10 });
+  assert.equal(room.status, 201, JSON.stringify(room.body));
+  assert.equal(await points('big2-one'), before - 20);
+  const roomId = room.body.id;
+  assert.equal((await request('POST', `/api/big2/rooms/${roomId}/join`, payer, {})).status, 200);
+  const status = await request('GET', `/api/private-room-rent/big2/rooms/${roomId}`, payer);
+  assert.equal(status.status, 200);
+  const body = { hours: 1, expected_price: 10, expected_expiry: status.body.expires_at_ms };
+  const payerBefore = await points('big2-two');
+  assert.equal((await request('POST', `/api/private-room-rent/big2/rooms/${roomId}/renew`, payer, body)).status, 200);
+  assert.equal((await request('POST', `/api/private-room-rent/big2/rooms/${roomId}/renew`, payer, body)).status, 400);
+  assert.equal(await points('big2-two'), payerBefore - 10);
+  assert.equal((await request('POST', '/api/big2/rooms', creator, { per_card: 100, rent_hours: 1, rent_price: 9 })).status, 400);
+  await request('POST', `/api/big2/rooms/${roomId}/close`, creator, {});
+  await db.execute("DELETE FROM settings WHERE key='big2_settings'");
+  await db.execute("DELETE FROM settings WHERE key='big2_room_hour_price'");
 });
 
 async function request(method, path, token, body) {

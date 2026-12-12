@@ -79,7 +79,7 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
             decoration: const InputDecoration(labelText: 'အမျိုးအစား'),
             items: const [
               DropdownMenuItem(value: 'normal', child: Text('ရိုးရိုး — ဒိုင်တည်ငွေ သတ်မှတ်')),
-              DropdownMenuItem(value: 'vip', child: Text('VIP — ဒိုင်လုပ်သူ စိတ်ကြိုက်')),
+              DropdownMenuItem(value: 'vip', child: Text('VIP — ဒိုင်တည်ငွေ သတ်မှတ်')),
             ],
             onChanged: (value) { if (value != null) { setLocal(() => type = value); } },
           ),
@@ -95,7 +95,7 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
           const Padding(padding: EdgeInsets.only(top: 8), child: Text(
             'အလှည့်ကျ — ကစားသမား ၃ ဦးအောက်တွင်သာ bot ဒိုင်ဝင်မည်။ Bot တစ်ဦးတည်း — ကစားသမား ၃ ဦးထက် ပိုနေလျှင်လည်း bot သာ ဒိုင်လုပ်မည်။',
             style: TextStyle(fontSize: 12))),
-          if (type == 'normal') ...[
+          ...[
             TextField(controller: bankroll, keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'ဒိုင်တည်ငွေ (point)')),
             const Padding(padding: EdgeInsets.only(top: 8), child: Text(
@@ -108,11 +108,11 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
           FilledButton(
             onPressed: () {
               final figure = int.tryParse(bankroll.text.trim());
-              if (type == 'normal' && (figure == null || figure < 50)) return;
+              if (figure == null || figure < 50) return;
               Navigator.pop(ctx, <String, Object?>{
                 'room_type': type,
                 'banker_mode': bankerMode,
-                if (type == 'normal') 'banker_bankroll': figure,
+                'banker_bankroll': figure,
                 // Opening a room with no name leaves it unnamed; editing one can clear the name.
                 if (room != null || name.text.trim().isNotEmpty) 'name': name.text.trim(),
               });
@@ -175,9 +175,7 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
                     room['room_type'] == 'normal' ? const Color(0xFF2563EB) : const Color(0xFF7C3AED)),
                 ]),
                 const SizedBox(height: 4),
-                Text(room['room_type'] == 'normal'
-                  ? 'ဒိုင်တည်ငွေ ${asInt(room['banker_bankroll'])} point — ဒိုင်လုပ်သူတိုင်း ဤတည်ငွေအတိအကျ'
-                  : 'ဒိုင်တည်ငွေ — ဒိုင်လုပ်သူ စိတ်ကြိုက်'),
+                Text('ဒိုင်တည်ငွေ ${asInt(room['banker_bankroll'])} point — ဒိုင်လုပ်သူတိုင်း ဤတည်ငွေအတိအကျ'),
                 Text('${bankerModeLabel(room['banker_mode'])} · ကစားသမား ${asInt(room['member_count'])}/${asInt(room['seats'])} · ${bankerLine(room)}',
                   style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
                 Text('ဖွင့်သည့်အချိန် ${dateTime(room['created_at'])}',

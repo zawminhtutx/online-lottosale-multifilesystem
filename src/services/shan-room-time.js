@@ -7,8 +7,8 @@ import { finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
 // player at the table sees the time left, and the room closes itself when the hour is up — at a
 // safe moment, never in the middle of a settled-but-unpaid hand.
 //
-// A price of zero leaves rooms free and without an expiry, which is how they worked before, so the
-// admin turns renting on by setting a price (ရှမ်းကိုးမီး Settings).
+// New private rooms have an expiry even when the hourly price is zero. Existing rooms without an
+// expiry retain their previous lifetime.
 
 const DEFAULT_MAX_HOURS = 6;
 const HOUR_MS = 60 * 60 * 1000;
@@ -23,7 +23,7 @@ const settingNumber = async (tx, key, fallback) => {
   return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 };
 
-// Points per hour. Zero means rooms are free and never expire.
+// Points per hour. Zero makes the selected duration free.
 export const roomHourPrice = (tx) => settingNumber(tx, 'shan_room_hour_price', 0);
 export const roomMaxHours = async (tx) => {
   const hours = await settingNumber(tx, 'shan_room_max_hours', DEFAULT_MAX_HOURS);
@@ -35,24 +35,48 @@ export async function roomRentTerms(tx) {
     hour_price: price,
     max_hours: maxHours,
     // The hours a player may buy, with what each costs: the dashboard and the app both show this.
-    options: price === 0 ? [] : Array.from({ length: maxHours }, (_, index) => ({ hours: index + 1, points: price * (index + 1) })),
+    options: Array.from({ length: maxHours }, (_, index) => ({ hours: index + 1, points: price * (index + 1) })),
   };
 }
 
-// Charges the room's time to the player who opened it and says when it runs out. Free while the
-// price is zero: no charge, no expiry.
+// Charges the creator and sets the expiry. A zero price still has a selected duration.
 export async function chargeRoomTime(tx, { userId, roomId, hours, now = new Date() }) {
   const price = await roomHourPrice(tx);
-  if (price === 0) return { points: 0, hours: null, expiresAt: null };
   const maxHours = await roomMaxHours(tx);
   if (!Number.isSafeInteger(hours) || hours < 1 || hours > maxHours) throw badRequest(`Room time must be between 1 and ${maxHours} hours`);
   const points = price * hours;
   if (!Number.isSafeInteger(points)) throw badRequest('Room price is too large');
-  await applyGamePoints(tx, userId, -points, 'room', { note: `Shan room ${roomId}: ${hours} hour(s)` });
+  if (points) await applyGamePoints(tx, userId, -points, 'room', { note: `Shan room ${roomId}: ${hours} hour(s)` });
   const expiresAt = sqliteUtc(new Date(new Date(now).getTime() + hours * HOUR_MS));
   await tx.execute({ sql: 'UPDATE shan_rooms SET expires_at = ?, paid_hours = ?, paid_points = ? WHERE id = ?',
     args: [expiresAt, hours, points, roomId] });
   return { points, hours, expiresAt };
+}
+
+// The expiry the player saw is a concurrency token: two players responding to the same warning
+// cannot both be charged for the same renewal. All writes happen in the caller's transaction.
+export async function renewShanRoomTime(tx, { userId, roomId, hours, expectedExpiresAt, expectedPrice, now = new Date() }) {
+  const room = await one(tx, `SELECT r.expires_at FROM shan_rooms r JOIN shan_room_members m ON m.room_id=r.id
+    WHERE r.id=? AND r.kind='private' AND r.status='open' AND m.user_id=?
+      AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.key IN ('shan_online_public_room','shan_local_public_room')
+        AND s.value=CAST(r.id AS TEXT))`, [roomId, userId]);
+  if (!room || !room.expires_at) throw badRequest('သက်တမ်းတိုးနိုင်သော private room မဟုတ်ပါ');
+  if (room.expires_at !== expectedExpiresAt) throw badRequest('အခန်းကို ဆက်ယူပြီးဖြစ်သည် — အချိန်အသစ်ကို ပြန်စစ်ပါ');
+  const price = await roomHourPrice(tx);
+  if (price !== expectedPrice) throw badRequest('အခန်းခ ပြောင်းလဲသွားသည် — ပြန်စစ်ပါ');
+  const maxHours = await roomMaxHours(tx);
+  if (!Number.isSafeInteger(hours) || hours < 1 || hours > maxHours) throw badRequest('အခန်းအချိန် မမှန်ပါ');
+  const points = price * hours;
+  if (!Number.isSafeInteger(points)) throw badRequest('အခန်းခ များလွန်းပါသည်');
+  const oldMs = Date.parse(`${room.expires_at.replace(' ', 'T')}Z`);
+  if (!Number.isFinite(oldMs) || oldMs <= new Date(now).getTime()) throw badRequest('အခန်းသက်တမ်း ကုန်သွားပါပြီ');
+  const expiresAt = sqliteUtc(oldMs + hours * HOUR_MS);
+  const updated = await one(tx, `UPDATE shan_rooms SET expires_at=?, paid_hours=COALESCE(paid_hours,0)+?,
+    paid_points=COALESCE(paid_points,0)+? WHERE id=? AND status='open' AND expires_at=? RETURNING id`,
+  [expiresAt, hours, points, roomId, expectedExpiresAt]);
+  if (!updated) throw badRequest('အခန်းကို ဆက်ယူပြီးဖြစ်သည်');
+  if (points) await applyGamePoints(tx, userId, -points, 'room', { note: `Shan room ${roomId}: renewal ${hours} hour(s)` });
+  return { expires_at: expiresAt, hours, points };
 }
 
 // Milliseconds left on the clock, for the table's timer. Null when the room never expires.

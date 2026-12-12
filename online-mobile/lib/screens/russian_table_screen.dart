@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/private_room_timer.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -754,6 +755,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                       showFoulWarning: _warnFoul,
                     ),
                   ),
+                  if (room['kind'] == 'private') Positioned(top: 48, right: 8, child: PrivateRoomTimer(game: 'russian', roomId: widget.roomId)),
                   if (!_arrangeOpen)
                     Positioned(
                       top: 0,
@@ -1174,13 +1176,16 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
                   : () async {
                       final navigator = Navigator.of(context);
                       navigator.pop();
-                      await _act(
-                        () => Api.instance.post(
-                          '/russian/rooms/${widget.roomId}/close',
-                          {},
-                        ),
-                      );
-                      if (mounted) navigator.maybePop();
+                      final messenger = GameMessages.of(context);
+                      setState(() => busy = true);
+                      try {
+                        await Api.instance.post('/russian/rooms/${widget.roomId}/close', {});
+                        if (mounted) navigator.maybePop();
+                      } catch (e) {
+                        messenger.showSnackBar(SnackBar(content: Text('$e')));
+                      } finally {
+                        if (mounted) setState(() => busy = false);
+                      }
                     },
             ),
         ],

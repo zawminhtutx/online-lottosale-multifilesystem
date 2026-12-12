@@ -1,6 +1,7 @@
 import { forbidden, notFound } from '../../errors.js';
-import { declareRummy, discardRummyCard, drawRummyCard, viewRummyRound } from './engine.js';
+import { declareRummy, discardRummyCard, discardRummyPair, drawRummyCard, viewRummyRound } from './engine.js';
 import { arrangeRummyHand, findCompleteRummyHand, suggestRummyDeclaration } from './melds.js';
+import { rummyDiscardRestriction } from './discard-rules.js';
 import { settleRummyNormalWin, settleRummyWrongShow, settleRummyNoWinner } from './settle-round.js';
 import { readRummyRound, writeRummyRound } from './store.js';
 
@@ -46,22 +47,33 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
     }
   }
   let next;
-  if (action?.type === 'draw') next = drawRummyCard(round.state, { userId, source: action.source, revision, now });
+  if (action?.type === 'draw') next = drawRummyCard(round.state, { userId, source: action.source, discardId: action.discardId, revision, now });
   else if (action?.type === 'discard') next = discardRummyCard(round.state, { userId, cardId: action.cardId, revision, now });
+  else if (action?.type === 'discard_pair') next = discardRummyPair(round.state, { userId, cardIds: action.cardIds, revision, now });
   else if (action?.type === 'declare') next = declareRummy(round.state, { userId, discardId: action.discardId, groups: action.groups, revision, now });
   else throw new RangeError('Invalid rummy action');
   // Only the authenticated drawing player receives the private card, even if an automatic win
   // moves it out of the hand before the response is built.
-  const drawnCard = action?.type === 'draw' && next.phase === 'turn_discard'
+  const drawnCard = action?.type === 'draw' && next.hands[userId].length > round.state.hands[userId].length
     ? structuredClone(next.hands[userId].at(-1)) : null;
+  if (action?.type === 'draw' && next.rules.specialDiscardVersion === 1 && next.phase === 'turn_draw' && drawnCard) {
+    const found = findCompleteRummyHand(next.hands[userId].map(card => card.id), next.rules);
+    if (found.status === 'search_limit') throw new Error('rummy_auto_win_search_limit');
+    if (found.status === 'found') {
+      next.phase = 'scoring_pending'; next.winnerId = userId; next.winningGroups = found.groups;
+      next.autoInitialWin = true; next.turnUserId = null;
+    }
+  }
   await writeRummyRound(tx, roundId, round.state.revision, next);
   if (action?.type === 'draw' && next.phase === 'turn_discard') {
     const hand = next.hands[userId].map(card => card.id);
     const forbiddenDiscard = !next.rules.allowDiscardDrawn && next.lastDraw?.source === 'discard' ? next.lastDraw.id : null;
     let suggestion = suggestRummyDeclaration(hand, next.rules);
-    if (suggestion.status === 'found' && suggestion.discardId === forbiddenDiscard) {
+    const disallowed = id => next.rules.specialDiscardVersion === 1
+      ? !!rummyDiscardRestriction(next, userId, next.hands[userId].find(card => card.id === id)) : id === forbiddenDiscard;
+    if (suggestion.status === 'found' && disallowed(suggestion.discardId)) {
       suggestion = { status: 'not_found' };
-      for (const discardId of hand.filter(id => id !== forbiddenDiscard)) {
+      for (const discardId of hand.filter(id => !disallowed(id))) {
         const candidate = suggestRummyDeclaration(hand, next.rules, { onlyDiscardId: discardId });
         if (candidate.status !== 'not_found') { suggestion = candidate; break; }
       }
