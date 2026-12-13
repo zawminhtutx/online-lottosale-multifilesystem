@@ -135,21 +135,37 @@ export async function topUpBankerBankroll(tx, { turnId, userId, points }) {
     initial_bankroll: turn.initial_bankroll, hands_played: turn.hands_played };
 }
 
-export async function finishHumanBanker(tx, turnId, { force = false } = {}) {
+export async function finishHumanBanker(tx, turnId, { force = false, emptyRoom = false } = {}) {
   if (!Number.isSafeInteger(turnId) || turnId < 1) throw badRequest('Invalid banker turn');
   const turn = await one(tx, `SELECT * FROM shan_banker_turns WHERE id = ? AND banker_is_bot = 0 AND status = 'active'`, [turnId]);
   if (!turn) throw notFound('Active banker turn not found');
   if (turn.banker_taken_over) throw badRequest('Banker has been replaced');
-  // force: the room's rented time is up, so the turn ends where it stands. Every settled hand is
-  // still checked below — only the "five hands or broke" rule is waived.
-  if (!force && turn.hands_played < 5 && !bankerTurnIsOver(turn.remaining_bankroll)) throw badRequest('Banker turn is not complete');
+  // emptyRoom: the banker is alone in a private room and is walking out — refund the bankroll.
+  if (emptyRoom && await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id <> ? LIMIT 1',
+    [turn.room_id, turn.banker_user_id])) {
+    throw badRequest('Room is not empty');
+  }
+  // force / emptyRoom: end where the turn stands. Settled hands are still checked below — only the
+  // "five hands or broke" rule is waived.
+  if (!force && !emptyRoom && turn.hands_played < 5 && !bankerTurnIsOver(turn.remaining_bankroll)) {
+    throw badRequest('Banker turn is not complete');
+  }
+  if (emptyRoom) {
+    await tx.execute({ sql: `UPDATE shan_hands SET status = 'settled', settled_at = datetime('now')
+      WHERE turn_id = ? AND status = 'betting'
+        AND NOT EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = shan_hands.id AND b.status = 'held')`, args: [turnId] });
+  }
   const unsettled = await one(tx, `SELECT h.id FROM shan_hands h WHERE h.turn_id = ? AND
     (h.status <> 'settled' OR EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.status = 'held')) LIMIT 1`, [turnId]);
   if (unsettled) throw badRequest('Hand is not settled');
   const fees = await shanTurnFees(tx, turnId);
   const { commission, bankerReturn } = closeBankerTurn(bankerPutIn(turn), turn.remaining_bankroll, fees.banker_profit_fee_percent);
   await creditShanHouseFee(tx, { amount: commission, requestId: `shan_house_human_fee_turn_${turnId}`, turnId, note: `Banker profit fee for turn ${turnId}` });
-  if (bankerReturn) await applyGamePoints(tx, turn.banker_user_id, bankerReturn, 'refund', { note: `Shan banker turn ${turnId}: bankroll return; fee ${commission}` });
+  if (bankerReturn) await applyGamePoints(tx, turn.banker_user_id, bankerReturn, 'refund', {
+    note: emptyRoom
+      ? `Shan banker turn ${turnId}: solo leave bankroll return; fee ${commission}`
+      : `Shan banker turn ${turnId}: bankroll return; fee ${commission}`,
+  });
   await tx.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished', commission = ?, finished_at = datetime('now') WHERE id = ?`, args: [commission, turnId] });
   return { turnId, bankerReturn, commission };
 }

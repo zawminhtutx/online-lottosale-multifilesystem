@@ -817,24 +817,44 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   Widget _dealOverlay() {
+    // Fly backs from table center toward seat ring — same house motion as Shan/Rummy deal.
+    const targets = <Alignment>[
+      Alignment(0, .72),
+      Alignment(-.78, -.05),
+      Alignment(0, -.72),
+      Alignment(.78, -.05),
+    ];
     return Positioned.fill(
       child: IgnorePointer(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 1200),
+          duration: const Duration(milliseconds: 1400),
           builder: (context, t, _) {
             return Stack(children: [
               for (var i = 0; i < 4; i++)
-                Align(
-                  alignment: Alignment.lerp(Alignment.center, Alignment(0, .5 + i * .02), Curves.easeOut.transform(t))!,
-                  child: Opacity(
-                    opacity: (1 - t).clamp(0.2, 1),
-                    child: Transform.rotate(
-                      angle: (1 - t) * .2 * (i.isEven ? 1 : -1),
-                      child: PlayingCardView(card: null, height: 40),
-                    ),
-                  ),
-                ),
+                for (var c = 0; c < 4; c++)
+                  () {
+                    final start = (i * 4 + c) * .035;
+                    final local = ((t - start) / (1 - start)).clamp(0.0, 1.0);
+                    final fly = Curves.easeOutCubic.transform(local);
+                    final dest = Alignment.lerp(Alignment.center, targets[i], fly)!;
+                    return Align(
+                      alignment: dest,
+                      child: Opacity(
+                        opacity: local <= 0.02 ? 0 : (1 - fly * .15).clamp(.35, 1),
+                        child: Transform.translate(
+                          offset: Offset(0, -36 * (1 - fly)),
+                          child: Transform.rotate(
+                            angle: (1 - fly) * .45 * (c.isEven ? 1 : -1),
+                            child: Transform.scale(
+                              scale: .55 + .45 * fly,
+                              child: PlayingCardView(card: null, height: 42),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
             ]);
           },
         ),

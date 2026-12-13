@@ -95,21 +95,35 @@ class Big2Table extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    for (final card in mine)
-                      TweenAnimationBuilder<double>(
-                        key: ValueKey('hand-${game?['id']}-${big2CardValue(card)}'),
-                        tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 340),
-                        curve: Curves.easeOutCubic,
-                        builder: (context, value, child) => Opacity(opacity: value,
-                          child: Transform.translate(offset: Offset(0, -24 * (1 - value)), child: child)),
-                        child: GestureDetector(
-                          onTap: () => onToggle(card),
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 3),
-                            child: _card(card, height: cardHeight, lifted: selected.contains(big2CardValue(card))),
+                    for (var i = 0; i < mine.length; i++)
+                      () {
+                        final card = mine[i];
+                        return TweenAnimationBuilder<double>(
+                          key: ValueKey('hand-${game?['id']}-${big2CardValue(card)}'),
+                          tween: Tween(begin: 0, end: 1),
+                          duration: Duration(milliseconds: 520 + i * 70),
+                          curve: Curves.easeOutBack,
+                          builder: (context, value, child) {
+                            final start = (i * 70) / (520 + i * 70);
+                            final local = ((value - start) / (1 - start)).clamp(0.0, 1.0);
+                            final fly = Curves.easeOutCubic.transform(local);
+                            return Opacity(
+                              opacity: local <= 0.02 ? 0 : 1,
+                              child: Transform.translate(
+                                offset: Offset(0, -70 * (1 - fly)),
+                                child: Transform.scale(scale: .7 + .3 * fly, child: child),
+                              ),
+                            );
+                          },
+                          child: GestureDetector(
+                            onTap: () => onToggle(card),
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 3),
+                              child: _card(card, height: cardHeight, lifted: selected.contains(big2CardValue(card))),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      }(),
                   ]),
                 ),
               ),

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'shan_assets.dart';
 import 'shan_palette.dart';
 
-/// Painted chip stack sized by stake bands. Swap to PNG later via [assetPrefix].
+/// Chip stack using generated PNGs (falls back to painted discs).
 class ShanChipStack extends StatelessWidget {
   const ShanChipStack({
     super.key,
@@ -35,7 +36,7 @@ class ShanChipStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = colorForStake(stake);
+    final asset = ShanAssets.chipForStake(stake);
     final n = _n;
     return SizedBox(
       width: size + (n - 1) * size * .28,
@@ -47,7 +48,12 @@ class ShanChipStack extends StatelessWidget {
             Positioned(
               left: i * size * .28,
               bottom: i * 2.5,
-              child: _ChipDisc(color: color, size: size, label: i == n - 1 ? _short(stake) : null),
+              child: _ChipDisc(
+                asset: asset,
+                color: colorForStake(stake),
+                size: size,
+                label: i == n - 1 ? _short(stake) : null,
+              ),
             ),
         ],
       ),
@@ -62,52 +68,53 @@ class ShanChipStack extends StatelessWidget {
 }
 
 class _ChipDisc extends StatelessWidget {
-  const _ChipDisc({required this.color, required this.size, this.label});
+  const _ChipDisc({required this.asset, required this.color, required this.size, this.label});
+  final String asset;
   final Color color;
   final double size;
   final String? label;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => SizedBox(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            center: const Alignment(-.3, -.35),
-            radius: 1.05,
-            colors: [Color.lerp(color, Colors.white, .28)!, color, Color.lerp(color, Colors.black, .25)!],
-          ),
-          border: Border.all(color: Colors.white, width: size * .08),
-          boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 3, offset: Offset(0, 2))],
-        ),
-        child: Center(
-          child: Container(
-            width: size * .55,
-            height: size * .55,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: .75), width: 1),
-            ),
-            alignment: Alignment.center,
-            child: label == null
-                ? null
-                : Text(
-                    label!,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: size * .22,
-                      fontWeight: FontWeight.w900,
-                      height: 1,
-                      shadows: const [Shadow(color: Colors.black54, blurRadius: 1)],
-                    ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            ClipOval(
+              child: Image.asset(
+                asset,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                    border: Border.all(color: Colors.white, width: size * .08),
                   ),
-          ),
+                ),
+              ),
+            ),
+            if (label != null)
+              Text(
+                label!,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: size * .22,
+                  fontWeight: FontWeight.w900,
+                  height: 1,
+                  shadows: const [Shadow(color: Colors.black87, blurRadius: 2)],
+                ),
+              ),
+          ],
         ),
       );
 }
 
-/// Three chips used during catch transfer (legacy visual).
+/// Three chips used during catch transfer.
 class ShanTransferChips extends StatelessWidget {
   const ShanTransferChips({super.key, this.size = 22});
   final double size;
@@ -116,16 +123,15 @@ class ShanTransferChips extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final c in [ShanPalette.chipRed, ShanPalette.chipBlue, ShanPalette.chipGold])
-            Container(
-              width: size,
-              height: size,
-              margin: const EdgeInsets.symmetric(horizontal: 1),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: c,
-                border: Border.all(color: Colors.white, width: 2),
-                boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4)],
+          for (final asset in [ShanAssets.chipRed, ShanAssets.chipBlue, ShanAssets.chipGold])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: ClipOval(
+                child: Image.asset(asset, width: size, height: size, fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: size, height: size,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: ShanPalette.chipGold),
+                  )),
               ),
             ),
         ],
@@ -140,7 +146,7 @@ class ShanChipFly extends StatelessWidget {
     required this.from,
     required this.to,
     this.label,
-    this.duration = const Duration(milliseconds: 650),
+    this.duration = const Duration(milliseconds: 720),
   });
 
   final int stake;
@@ -155,14 +161,15 @@ class ShanChipFly extends StatelessWidget {
         duration: duration,
         curve: Curves.easeOutCubic,
         builder: (context, t, child) {
-          final align = Alignment.lerp(from, to, t)!;
+          final align = Alignment.lerp(from, to, Curves.easeOutBack.transform(t))!;
+          final lift = (1 - (2 * t - 1).abs()) * 40;
           return Align(
             alignment: align,
-            child: Opacity(
-              opacity: .35 + .65 * t,
-              child: Transform.scale(
-                scale: .7 + .3 * t,
-                child: child,
+            child: Transform.translate(
+              offset: Offset(0, -lift),
+              child: Opacity(
+                opacity: .35 + .65 * t,
+                child: Transform.scale(scale: .65 + .35 * t, child: child),
               ),
             ),
           );
@@ -170,7 +177,7 @@ class ShanChipFly extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ShanChipStack(stake: stake, size: 24),
+            ShanChipStack(stake: stake, size: 26),
             if (label != null)
               Text(
                 label!,

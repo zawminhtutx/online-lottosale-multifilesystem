@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/game_assets.dart';
+import 'shan/shan_assets.dart';
 import 'shan/shan_palette.dart';
 
 /// The common face and back used by every card game in the mobile app.
@@ -194,41 +195,27 @@ class PlayingCardBack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(height * .055);
+    final width = height * .72;
     return Container(
-      width: height * .72,
+      width: width,
       height: height,
-      padding: EdgeInsets.all(height * .04),
       decoration: BoxDecoration(
-        color: ShanPalette.cream,
         borderRadius: radius,
+        border: Border.all(color: ShanPalette.goldSoft, width: 1.4),
         boxShadow: const [
           BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(1, 2)),
         ],
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [ShanPalette.backRed, ShanPalette.backRedDark],
-          ),
-          borderRadius: BorderRadius.circular(height * .04),
-          border: Border.all(color: ShanPalette.goldSoft, width: height * .018),
-        ),
-        child: Center(
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(Icons.auto_awesome, color: ShanPalette.gold.withValues(alpha: .35), size: height * .45),
-              Text(
-                '♠',
-                style: TextStyle(
-                  color: ShanPalette.gold,
-                  fontSize: height * .34,
-                  shadows: const [Shadow(color: Color(0xff4b1725), blurRadius: 2)],
-                ),
-              ),
-            ],
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Image.asset(
+          ShanAssets.cardBack,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => ColoredBox(
+            color: ShanPalette.backRedDark,
+            child: Center(
+              child: Text('♠', style: TextStyle(color: ShanPalette.gold, fontSize: height * .34)),
+            ),
           ),
         ),
       ),

@@ -473,15 +473,16 @@ class _PotChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 620),
+        duration: const Duration(milliseconds: 780),
         curve: Curves.easeOutCubic,
         builder: (context, t, child) {
-          // Slide from seat-ish offset into the pot row.
-          final dy = (from.y.clamp(-1.0, 1.0)) * 28 * (1 - t);
-          final dx = (from.x.clamp(-1.0, 1.0)) * 36 * (1 - t);
+          final ease = Curves.easeOutBack.transform(t);
+          final dy = (from.y.clamp(-1.0, 1.0)) * 56 * (1 - ease);
+          final dx = (from.x.clamp(-1.0, 1.0)) * 72 * (1 - ease);
+          final lift = (1 - (2 * t - 1).abs()) * 24;
           return Transform.translate(
-            offset: Offset(dx, dy),
-            child: Opacity(opacity: .4 + .6 * t, child: Transform.scale(scale: .75 + .25 * t, child: child)),
+            offset: Offset(dx, dy - lift),
+            child: Opacity(opacity: .3 + .7 * t, child: Transform.scale(scale: .55 + .45 * ease, child: child)),
           );
         },
         child: Padding(

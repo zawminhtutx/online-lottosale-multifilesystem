@@ -26,8 +26,8 @@ class RussianDealAnimation extends StatefulWidget {
 class _RussianDealAnimationState extends State<RussianDealAnimation>
     with SingleTickerProviderStateMixin {
   static const _cardsPerSeat = 13;
-  static const _gap = 62.0;
-  static const _flight = 210.0;
+  static const _gap = 55.0;
+  static const _flight = 320.0;
   late final int _seatCount = math.max(1, widget.seatUserIds.length).toInt();
   late final AnimationController _controller = AnimationController(
     vsync: this,

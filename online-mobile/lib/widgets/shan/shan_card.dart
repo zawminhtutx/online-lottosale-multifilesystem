@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'shan_assets.dart';
 import 'shan_palette.dart';
 
 /// Code-drawn Shan card face/back. Optional PNG path can replace paint later
@@ -31,11 +32,11 @@ class ShanCardFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (card == null) {
-      return ShanCardBack(height: height, assetPath: assetPath);
+      return ShanCardBack(height: height, assetPath: assetPath ?? ShanAssets.cardBack);
     }
     if (assetPath != null) {
       return _framed(
-        child: Image.asset(assetPath!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _paintedFace()),
+        child: Image.asset(assetPath!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paintedFace()),
       );
     }
     return _framed(child: _paintedFace());
@@ -143,7 +144,7 @@ class ShanCardFace extends StatelessWidget {
 }
 
 class ShanCardBack extends StatelessWidget {
-  const ShanCardBack({super.key, required this.height, this.assetPath});
+  const ShanCardBack({super.key, required this.height, this.assetPath = ShanAssets.cardBack});
   final double height;
   final String? assetPath;
 
@@ -151,22 +152,20 @@ class ShanCardBack extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = height * .72;
     final radius = BorderRadius.circular(height * .055);
-    if (assetPath != null) {
-      return Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: ShanPalette.goldSoft, width: 1.4),
-          boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(1, 2))],
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Image.asset(assetPath!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _paint(width, height, radius)),
-        ),
-      );
-    }
-    return _paint(width, height, radius);
+    final path = assetPath ?? ShanAssets.cardBack;
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: ShanPalette.goldSoft, width: 1.4),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 5, offset: Offset(1, 2))],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Image.asset(path, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paint(width, height, radius)),
+      ),
+    );
   }
 
   Widget _paint(double width, double height, BorderRadius radius) => Container(
@@ -227,32 +226,38 @@ class ShanDealCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalMs = 520 + delayIndex * 160;
+    // Longer staggered flight from the table center (deck), then flip to face.
+    final totalMs = 780 + delayIndex * 220;
+    final stagger = delayIndex * 220;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: totalMs),
-      curve: Curves.easeOutCubic,
+      curve: Curves.linear,
       builder: (context, value, child) {
-        final start = (delayIndex * 160) / totalMs;
+        final start = stagger / totalMs;
         final local = ((value - start) / (1 - start)).clamp(0.0, 1.0);
-        final fly = Curves.easeOutCubic.transform(local);
+        final fly = Curves.easeOutBack.transform(local);
         final flipT = flipToFace && card != null
-            ? Curves.easeInOut.transform(((local - .55) / .45).clamp(0.0, 1.0))
+            ? Curves.easeInOutCubic.transform(((local - .58) / .42).clamp(0.0, 1.0))
             : 1.0;
         final showFace = flipT >= .5;
-        final scaleX = ((flipT - .5).abs() * 2).clamp(0.05, 1.0);
+        final scaleX = ((flipT - .5).abs() * 2).clamp(0.04, 1.0);
+        final arc = fromDeck ? (1 - fly) * (1 - fly) * 28 : 0.0;
         return Opacity(
-          opacity: local <= 0.01 ? 0 : 1,
+          opacity: local <= 0.02 ? 0 : 1,
           child: Transform.translate(
-            offset: fromDeck ? Offset(0, -90 * (1 - fly)) : Offset.zero,
-            child: Transform.scale(
-              scale: .82 + .18 * fly,
-              child: Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.diagonal3Values(scaleX, 1, 1),
-                child: showFace
-                    ? ShanCardFace(card: card, height: height)
-                    : ShanCardBack(height: height),
+            offset: fromDeck ? Offset(arc * (delayIndex.isEven ? -1 : 1), -140 * (1 - fly)) : Offset.zero,
+            child: Transform.rotate(
+              angle: fromDeck ? (.35 * (1 - fly)) * (delayIndex.isEven ? -1 : 1) : 0,
+              child: Transform.scale(
+                scale: .55 + .45 * fly,
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.diagonal3Values(scaleX, 1, 1),
+                  child: showFace
+                      ? ShanCardFace(card: card, height: height)
+                      : ShanCardBack(height: height),
+                ),
               ),
             ),
           ),

@@ -5,7 +5,7 @@ import { requireRole } from '../auth.js';
 import { badRequest, notFound } from '../errors.js';
 import { config } from '../config.js';
 import { joinOnlinePublicRoom, onlineShanEnabled } from '../services/shan-online-public.js';
-import { finishTestBotBanker } from '../services/shan-banker.js';
+import { finishHumanBanker, finishTestBotBanker } from '../services/shan-banker.js';
 import { gamePointBalances } from '../services/game-points.js';
 import { chargeRoomTime, renewShanRoomTime, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
 import { requireRoomSeat, roomBankerBankroll } from '../services/shan-room.js';
@@ -146,11 +146,15 @@ router.post('/rooms/:roomId/close', async (req, res) => {
     if (!room) throw notFound('Room not found');
     if (await one(tx, "SELECT key FROM settings WHERE key IN ('shan_online_public_room', 'shan_local_public_room') AND value = ?", [String(roomId)])) throw badRequest('Cannot close the public room');
     if (await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id <> ? LIMIT 1', [roomId, req.user.id])) throw badRequest('Other players are still in this room');
-    const turn = await one(tx, "SELECT id, banker_is_bot FROM shan_banker_turns WHERE room_id = ? AND status = 'active'", [roomId]);
-    if (turn && !turn.banker_is_bot) throw badRequest('Banker turn is still active');
+    const turn = await one(tx, "SELECT id, banker_is_bot, banker_user_id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'", [roomId]);
     if (await one(tx, "SELECT b.id FROM shan_bets b JOIN shan_hands h ON h.id = b.hand_id JOIN shan_banker_turns t ON t.id = h.turn_id WHERE t.room_id = ? AND b.status = 'held' LIMIT 1", [roomId])) throw badRequest('A bet is still active');
+    // Alone with an active human banker: refund bankroll, then close. Bot bankers already settle via emptyRoom.
+    if (turn && !turn.banker_is_bot) {
+      if (Number(turn.banker_user_id) !== req.user.id) throw badRequest('Banker turn is still active');
+      await finishHumanBanker(tx, turn.id, { emptyRoom: true });
+    }
     await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, req.user.id] });
-    if (turn) await finishTestBotBanker(tx, turn.id, { emptyRoom: true });
+    if (turn?.banker_is_bot) await finishTestBotBanker(tx, turn.id, { emptyRoom: true });
     await tx.execute({ sql: "UPDATE shan_rooms SET status = 'closed' WHERE id = ?", args: [roomId] });
     await tx.execute({ sql: "UPDATE shan_invites SET status = 'cancelled' WHERE room_id = ? AND status = 'pending'", args: [roomId] });
   });
@@ -191,10 +195,19 @@ router.post('/rooms/:roomId/leave', async (req, res) => {
       (await one(tx, `SELECT value FROM settings WHERE key = 'shan_online_public_room'`))?.value === String(roomId);
     const publicRoom = localPublic || onlinePublic;
     const active = await one(tx, `SELECT id, banker_is_bot, banker_user_id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId]);
+    const others = await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id <> ? LIMIT 1',
+      [roomId, req.user.id]);
     if (active) {
       const held = await one(tx, `SELECT b.id FROM shan_bets b JOIN shan_hands h ON h.id = b.hand_id
         WHERE h.turn_id = ? AND b.user_id = ? AND b.status = 'held'`, [active.id, req.user.id]);
-      if (held || !active.banker_is_bot) throw badRequest('Cannot leave while your bet or banker turn is active');
+      if (held) throw badRequest('Cannot leave while your bet or banker turn is active');
+      // Private room, alone: the human banker may walk out and get the bankroll back.
+      const soloBankerLeave = !publicRoom && !active.banker_is_bot
+        && Number(active.banker_user_id) === req.user.id && !others;
+      if (!active.banker_is_bot && !soloBankerLeave) {
+        throw badRequest('Cannot leave while your bet or banker turn is active');
+      }
+      if (soloBankerLeave) await finishHumanBanker(tx, active.id, { emptyRoom: true });
     }
     await tx.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, req.user.id] });
     const next = await one(tx, 'SELECT user_id FROM shan_room_members WHERE room_id = ? ORDER BY joined_at, user_id LIMIT 1', [roomId]);

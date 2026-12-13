@@ -107,6 +107,25 @@ test('admin can close a player Shan room and remove it from the room list while 
   assert.ok(Number((await db.execute({ sql: "SELECT COUNT(*) AS n FROM game_point_transactions WHERE user_id=? AND note LIKE ?", args: [owner, `%Shan%${room}%`] })).rows[0].n) > 0);
 });
 
+test('solo private banker can leave and gets bankroll refunded', async () => {
+  const owner = Number((await db.execute("SELECT id FROM users WHERE username='first'")).rows[0].id);
+  const guest = Number((await db.execute("SELECT id FROM users WHERE username='second'")).rows[0].id);
+  await db.execute({ sql: 'UPDATE game_point_wallets SET balance=10000 WHERE user_id=?', args: [owner] });
+  const room = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id,kind) VALUES (?,'private') RETURNING id", args: [owner] })).rows[0].id);
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [room, owner] });
+  const turn = await withTransaction(tx => startHumanBanker(tx, { roomId: room, userId: owner, bankroll: 2000 }));
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [owner] })).rows[0].balance), 8000);
+  // Another player still seated: banker cannot leave.
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [room, guest] });
+  assert.equal((await request('POST', `/api/shan/rooms/${room}/leave`, first, {})).status, 400);
+  await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ? AND user_id = ?', args: [room, guest] });
+  // Alone: leave ends the turn and refunds bankroll (minus any profit fee; here unused so full return).
+  assert.equal((await request('POST', `/api/shan/rooms/${room}/leave`, first, {})).status, 200);
+  assert.equal((await db.execute({ sql: 'SELECT status FROM shan_banker_turns WHERE id=?', args: [turn.id] })).rows[0].status, 'finished');
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [owner] })).rows[0].balance), 10000);
+  assert.equal((await db.execute({ sql: 'SELECT user_id FROM shan_room_members WHERE room_id=?', args: [room] })).rows.length, 0);
+});
+
 test('local public room persists empty and starts a solo bot hand automatically', async () => {
   const user = Number((await db.execute("SELECT id FROM users WHERE username = 'first'")).rows[0].id);
   await db.execute({ sql: 'UPDATE users SET balance = 100000 WHERE id = ?', args: [user] });

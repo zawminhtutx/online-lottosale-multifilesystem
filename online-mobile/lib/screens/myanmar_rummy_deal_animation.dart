@@ -30,8 +30,8 @@ class MyanmarRummyDealAnimation extends StatefulWidget {
 class _MyanmarRummyDealAnimationState extends State<MyanmarRummyDealAnimation>
     with SingleTickerProviderStateMixin {
   static const _cardsPerSeat = 13;
-  static const _gapMs = 48.0;
-  static const _flightMs = 280.0;
+  static const _gapMs = 52.0;
+  static const _flightMs = 360.0;
 
   late final int _seatCount = math.max(1, widget.seatUserIds.length).toInt();
   late final AnimationController _controller;
