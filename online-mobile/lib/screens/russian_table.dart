@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/playing_card.dart';
 import 'game_assets.dart';
 import 'game_table_style.dart';
+import 'player_avatars.dart';
 import 'russian_arrange.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
@@ -218,7 +219,7 @@ class RussianTable extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onOpenArrange,
       child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-          const CircleAvatar(radius: 10, backgroundColor: Color(0xffd0a75f), child: Icon(Icons.person, size: 13, color: Color(0xff142d29))),
+          PlayerAvatar(userId: userId, radius: 10),
           const SizedBox(width: 4),
           const Text('သင်', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.bold)),
           if (myPoints != null) ...[
@@ -771,26 +772,15 @@ class RussianTable extends StatelessWidget {
           Stack(
             clipBehavior: Clip.none,
             children: [
-              CircleAvatar(
+              PlayerAvatar(
+                userId: seat['user_id'],
+                isBot: seat['bot'] == true,
                 radius: 15,
                 backgroundColor: fouled
                     ? const Color(0xff8d3a3a)
                     : ready
                     ? const Color(0xff2f7d5f)
                     : const Color(0xffd0a75f),
-                child: seat['bot'] == true
-                    ? const Icon(
-                        Icons.smart_toy,
-                        size: 15,
-                        color: Color(0xff142d29),
-                      )
-                    : Text(
-                        name.characters.first.toUpperCase(),
-                        style: const TextStyle(
-                          color: Color(0xff142d29),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
               ),
               // A tick as each seat finishes: at this table that is the whole of what anybody may know
               // about another hand until the cards are turned over.
@@ -948,11 +938,11 @@ class RussianTable extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircleAvatar(
+              PlayerAvatar(
+                userId: seat['user_id'],
+                isBot: seat['bot'] == true,
                 radius: 9,
                 backgroundColor: mine ? const Color(0xffffdc91) : const Color(0xff8ecdb7),
-                child: Icon(seat['bot'] == true ? Icons.smart_toy : Icons.person,
-                    size: 12, color: const Color(0xff142d29)),
               ),
               const SizedBox(width: 4),
               Text(

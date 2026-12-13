@@ -191,7 +191,8 @@ export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000, on
     if (groups) {
       const discardId = handIds[discard];
       if (validateRummyDeclaration({ handIds, discardId, groups, rules }).status !== 'valid') {
-        throw new Error('suggestion_validation_failed');
+        // Treat as not found rather than crashing table polls / bot turns.
+        continue;
       }
       return { status: 'found', discardId, groups };
     }

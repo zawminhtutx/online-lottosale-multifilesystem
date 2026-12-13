@@ -126,7 +126,7 @@ class _GameRoomsShellState extends State<GameRoomsShell> with WidgetsBindingObse
             TextButton.icon(
               onPressed: _leave,
               icon: const Icon(Icons.logout),
-              label: const Text('ထွက်ရန်'),
+              label: const Text('ထွက်မယ်'),
               style: TextButton.styleFrom(foregroundColor: Colors.white),
             ),
             const SizedBox(width: 4),

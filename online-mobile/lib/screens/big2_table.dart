@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/playing_card.dart';
 import 'game_table_style.dart';
 import 'big2_plays.dart' show big2CardValue;
+import 'player_avatars.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, shanSeatPosition;
 
 // The ဘစ်ဂျူး (Big 2) table, in the same felt and gold as the ရှမ်းကိုးမီး one (shan_table.dart) so
@@ -165,6 +166,13 @@ class Big2Table extends StatelessWidget {
     ]);
   }
 
+  String? _username(Object? id) {
+    for (final m in members) {
+      if (m is Map && (m['id'] == id || m['user_id'] == id)) return '${m['username'] ?? ''}';
+    }
+    return null;
+  }
+
   Widget _seat(Map player, Object? turn) {
     final itsTurn = player['user_id'] == turn;
     final passed = player['passed'] == true;
@@ -177,7 +185,13 @@ class Big2Table extends StatelessWidget {
         border: Border.all(color: itsTurn ? const Color(0xffffdc91) : const Color(0x44ffdc91), width: itsTurn ? 2 : 1),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.account_circle, color: itsTurn ? const Color(0xffffdc91) : const Color(0xffbfe6c9), size: 20),
+        PlayerAvatar(
+          userId: player['user_id'],
+          username: _username(player['user_id']),
+          isBot: player['bot'] == true || player['bot_played'] == true,
+          radius: 14,
+          backgroundColor: itsTurn ? const Color(0xffffdc91) : const Color(0xffbfe6c9),
+        ),
         Text(shanPlayerName(members, player['user_id'], userId: userId),
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),

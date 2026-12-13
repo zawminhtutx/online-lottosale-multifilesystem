@@ -5,7 +5,9 @@ import { moveShanHouseFunds } from './shan-house-wallet.js';
 import { autoArrange } from './boogyi-hands.js';
 
 const BOT_SETTING = (index) => `boogyi_bot_player_id_${index}`;
-const MAX_BOTS = 5; // six-seat table with one human
+// Only one house bot: seats (e.g. 6) are for real players; the bot sits only as ဒိုင်
+// when a lone human is at a public table.
+const MAX_BOTS = 1;
 
 export async function boogyiBotIds(tx) {
   const ids = [];
@@ -20,12 +22,18 @@ export async function boogyiBotIds(tx) {
     await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [BOT_SETTING(index), String(bot.id)] });
     ids.push(Number(bot.id));
   }
-  return ids;
+  // Legacy installs may still have bot_2…bot_5 keys — treat them as bots so they get evicted.
+  for (let index = 2; index <= 5; index += 1) {
+    const stored = await one(tx, 'SELECT value FROM settings WHERE key = ?', [BOT_SETTING(index)]);
+    if (stored) ids.push(Number(stored.value));
+  }
+  return [...new Set(ids)];
 }
 
 export const isBoogyiBot = async (tx, userId) => (await boogyiBotIds(tx)).includes(Number(userId));
 
-// Exactly one human → bots fill; two or more humans → bots leave. Public tables only.
+// Public tables: 1 real player → exactly one bot (ဒိုင်); 2+ real players → all bots leave.
+// Seat count is the max for humans joining, not a target to fill with bots.
 export async function fillBoogyiBotSeats(tx, roomId) {
   const room = await one(tx, `SELECT id, seats, kind FROM boogyi_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room || room.kind !== 'public') return 0;
@@ -36,7 +44,7 @@ export async function fillBoogyiBotSeats(tx, roomId) {
     .map((row) => Number(row.user_id));
   const people = seated.filter((userId) => !bots.includes(userId));
   const sitting = seated.filter((userId) => bots.includes(userId));
-  const wanted = people.length === 1 ? Math.min(Number(room.seats) - 1, MAX_BOTS) : 0;
+  const wanted = people.length === 1 ? 1 : 0;
   for (const bot of sitting.slice(wanted)) {
     await tx.execute({ sql: 'DELETE FROM boogyi_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, bot] });
   }

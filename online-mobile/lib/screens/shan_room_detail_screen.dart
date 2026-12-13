@@ -7,6 +7,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/game_message.dart';
+import 'game_rooms_shell.dart';
 import 'shan_seats.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
@@ -33,7 +34,7 @@ class ShanRoomDetailScreen extends StatefulWidget {
   State<ShanRoomDetailScreen> createState() => _ShanRoomDetailScreenState();
 }
 
-class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
+class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with WidgetsBindingObserver {
   static const localTest = bool.fromEnvironment('SHAN_LOCAL_GAME');
   late Future<dynamic> _room;
   late Future<dynamic> _game;
@@ -84,7 +85,8 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
   @override
   void initState() {
     super.initState();
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    WidgetsBinding.instance.addObserver(this);
+    GameRoomsShell.lockLandscape();
     _room = _load();
     _game = _loadGame();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _poll());
@@ -106,11 +108,17 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _countdownTimer?.cancel();
     _catchTimer?.cancel();
-    SystemChrome.setPreferredOrientations([]);
+    GameRoomsShell.lockPortrait();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
   }
 
   // What a live hand costs the line. The table changes by the second — cards, stakes, whose turn it

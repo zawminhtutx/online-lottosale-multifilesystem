@@ -221,7 +221,8 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
               icon: const Icon(Icons.tune, size: 18), label: const Text('Settings / ထိုးကြေး ပြင်မည်')),
           ]),
           const Padding(padding: EdgeInsets.fromLTRB(4, 12, 4, 6), child: Text(
-            'ဒိုင်နှင့်ယှဉ်သော ၅ချပ် ကစားနည်း — ကစားသမား ၂ မှ ၆ ဦး။ အောက် ၃ချပ် ဆယ်ပြည့်မှ ဖြစ်ဖဲ။ '
+            'ဒိုင်နှင့်ယှဉ်သော ၅ချပ် ကစားနည်း — ထိုင်ခုံ ၂–၆ သည် real player အတွက်။ '
+            'လူတစ်ဦးတည်းဆို bot ဒိုင်၊ လူနှစ်ဦး+ ဆို bot ထွက်ပြီး auto ဒိုင်ရွေးကာ အလျော်အစားလုပ်သည်။ '
             'ထိုးကြေးကို ကစားသမား chip ရွေးသည်၊ admin က min/max သတ်မှတ်သည်။',
             style: TextStyle(fontSize: 12.5))),
           Row(children: [

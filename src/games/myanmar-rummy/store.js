@@ -13,9 +13,12 @@ export async function readRummyRound(tx, roundId) {
   const row = await one(tx, 'SELECT id, room_id, phase, revision, deadline_ms, state_json FROM myanmar_rummy_rounds WHERE id = ?', [roundId]);
   if (!row) return null;
   const state = JSON.parse(row.state_json);
-  if (state.revision !== Number(row.revision) || state.phase !== row.phase || state.deadlineMs !== row.deadline_ms) {
+  const deadline = row.deadline_ms == null ? null : Number(row.deadline_ms);
+  const stateDeadline = state.deadlineMs == null ? null : Number(state.deadlineMs);
+  if (state.revision !== Number(row.revision) || state.phase !== row.phase || stateDeadline !== deadline) {
     throw new Error('rummy_round_state_mismatch');
   }
+  state.deadlineMs = stateDeadline;
   return { id: Number(row.id), roomId: Number(row.room_id), state };
 }
 

@@ -2,7 +2,6 @@ import 'dart:async';
 import '../widgets/private_room_timer.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api.dart';
@@ -11,6 +10,7 @@ import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import '../widgets/game_message.dart';
 import 'card_shuffle_animation.dart';
+import 'game_rooms_shell.dart';
 import 'russian_deal_animation.dart';
 import 'russian_arrange.dart';
 import 'russian_table.dart';
@@ -47,7 +47,7 @@ class RussianTableScreen extends StatefulWidget {
   State<RussianTableScreen> createState() => _RussianTableScreenState();
 }
 
-class _RussianTableScreenState extends State<RussianTableScreen> {
+class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBindingObserver {
   Map? table;
   String? error;
   bool busy = false;
@@ -77,11 +77,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Thirteen cards into three hands wants the long side of the phone, as both other tables do.
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    GameRoomsShell.lockLandscape();
     _load();
     widget.refreshForTest?.addListener(_refreshForTest);
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -96,12 +94,18 @@ class _RussianTableScreenState extends State<RussianTableScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
     _debounce?.cancel();
     widget.refreshForTest?.removeListener(_refreshForTest);
-    SystemChrome.setPreferredOrientations([]);
+    GameRoomsShell.lockPortrait();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
   }
 
   Map? get _game => table?['game'] as Map?;

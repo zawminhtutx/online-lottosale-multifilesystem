@@ -132,19 +132,6 @@ class _HomeShellState extends State<HomeShell> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
           children: [
-            Row(children: [
-              if (_houseLogo(houseLogo) != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Image(image: _houseLogo(houseLogo)!, width: 48, height: 48, fit: BoxFit.cover),
-                ),
-                const SizedBox(width: 12),
-              ],
-              const Text('Lotto', style: TextStyle(color: Color(0xFFE0E7FF), fontWeight: FontWeight.w700, fontSize: 30)),
-            ]),
-            const SizedBox(height: 2),
-            Text('အပါတ်စဥ်ရွေးပြီး ရောင်းပါ', style: TextStyle(color: Colors.white.withValues(alpha: .85), fontSize: 14)),
-            const SizedBox(height: 18),
             GestureDetector(onTap: () => _open(_profile), child: _BalanceCard(session: session, logo: houseLogo)),
             const SizedBox(height: 14),
             LayoutBuilder(builder: (ctx, constraints) {

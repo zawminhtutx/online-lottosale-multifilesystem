@@ -169,7 +169,7 @@ players.post('/rounds/:roundId/actions', async (req, res) => {
     return applyRummyAction(tx, { roundId, userId: req.user.id, ...body });
   }); }
   catch (error) {
-    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_not_available','card_not_owned','cannot_return_drawn_discard','cannot_return_eaten_card','cannot_feed_below','invalid_discard_pair','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
+    if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_not_available','card_not_owned','cannot_return_drawn_discard','cannot_return_eaten_card','cannot_feed_below','invalid_discard_pair','malformed_declaration','no_legal_discard','rummy_round_state_mismatch'].includes(error.message)) throw badRequest(error.message);
     throw error;
   }
   if (!result.restartRequired && result.view?.phase !== 'settled') await playRummyBots(roundId);

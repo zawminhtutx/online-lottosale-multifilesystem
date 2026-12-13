@@ -51,16 +51,22 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
     super.dispose();
   }
 
-  Future<void> _exitGameRoom() async {
+  /// Called after GameSelectionScreen already confirmed "ထွက်မယ်".
+  void _exitGameRoom() {
+    if (_allowPop) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
+  Future<void> _requestExitGameRoom() async {
     if (_allowPop || _asking) return;
     _asking = true;
     final ok = await GameRoomsShell.confirmLeave(context, message: 'Game Room မှ ထွက်မည်။');
     _asking = false;
     if (!ok || !mounted) return;
-    setState(() => _allowPop = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop();
-    });
+    _exitGameRoom();
   }
 
   @override
@@ -70,7 +76,7 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        await _exitGameRoom();
+        await _requestExitGameRoom();
       },
       child: NavigatorPopHandler(
         onPopWithResult: (_) {
@@ -78,7 +84,7 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
           if (nav != null && nav.canPop()) {
             nav.pop();
           } else {
-            _exitGameRoom();
+            _requestExitGameRoom();
           }
         },
         child: Navigator(

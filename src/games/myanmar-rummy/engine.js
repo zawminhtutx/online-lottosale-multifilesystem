@@ -49,18 +49,30 @@ export function canTakeRummyDiscard(state, userId) {
 }
 
 function pairCanWin(state, userId, card) {
-  const hand = state.hands[userId];
-  if (hand.length === 12) return findCompleteRummyHand([...hand.map(item => item.id), card.id], state.rules).status === 'found';
-  if (hand.length !== 13) return false;
-  const candidate = structuredClone(state);
-  candidate.hands[userId].push(card);
-  rememberRummyEat(candidate, userId, card);
-  for (const item of hand) {
-    if (rummyDiscardRestriction(candidate, userId, item)) continue;
-    const found = suggestRummyDeclaration(candidate.hands[userId].map(value => value.id), state.rules, { onlyDiscardId: item.id });
-    if (found.status === 'found') return true;
+  try {
+    const hand = state.hands[userId];
+    if (!Array.isArray(hand) || !card?.id) return false;
+    if (hand.length === 12) {
+      return findCompleteRummyHand([...hand.map(item => item.id), card.id], state.rules).status === 'found';
+    }
+    if (hand.length !== 13) return false;
+    const candidate = structuredClone(state);
+    candidate.hands[userId].push(card);
+    rememberRummyEat(candidate, userId, card);
+    for (const item of hand) {
+      if (rummyDiscardRestriction(candidate, userId, item)) continue;
+      const found = suggestRummyDeclaration(
+        candidate.hands[userId].map(value => value.id),
+        state.rules,
+        { onlyDiscardId: item.id },
+      );
+      if (found.status === 'found') return true;
+    }
+    return false;
+  } catch {
+    // Pair-win search must never 500 the table snapshot / bot turn.
+    return false;
   }
-  return false;
 }
 
 export function rummyPairChoices(state, userId) {
@@ -70,6 +82,41 @@ export function rummyPairChoices(state, userId) {
     const available = !!cards.length && (pair.ready || pairCanWin(state, userId, cards[0]));
     return cards.map(card => ({ card: structuredClone(card), owner: pair.owner, available, winningOnly: !pair.ready }));
   });
+}
+
+/** Last throw still sitting on the discard pile, per seat (1 card or a matching pair). */
+function seatOpenDiscards(state) {
+  const result = {};
+  const events = state.discardEvents ?? [];
+  for (const playerId of state.players) {
+    let lastRevision = null;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i].userId !== playerId) continue;
+      if (lastRevision == null) lastRevision = events[i].revision;
+      if (events[i].revision !== lastRevision) break;
+    }
+    if (lastRevision == null) continue;
+    const cards = events
+      .filter(event => event.userId === playerId && event.revision === lastRevision)
+      .map(event => state.discard.find(card => card.id === event.card?.id))
+      .filter(Boolean)
+      .map(card => structuredClone(card));
+    if (cards.length) result[playerId] = cards;
+  }
+  return result;
+}
+
+/** Eaten (စား) cards remain in hand but are public — everyone saw them leave the discard pile. */
+function seatEatenCards(state) {
+  const result = {};
+  for (const playerId of state.players) {
+    const cards = (state.eatenCards?.[playerId] ?? [])
+      .map(eaten => state.hands[playerId]?.find(card => card.id === eaten.id))
+      .filter(Boolean)
+      .map(card => structuredClone(card));
+    if (cards.length) result[playerId] = cards;
+  }
+  return result;
 }
 
 export function drawRummyCard(previous, { userId, source, discardId, revision, now = Date.now() }) {
@@ -185,8 +232,10 @@ export function discardRummyPair(previous, { userId, cardIds, revision, now = Da
   state.skipDiscard[userId] = true;
   state.pairDiscards ??= [];
   state.pairDiscards.push({ owner: userId, recipient: nextPlayer(state, userId), ids: [...cardIds], ready: false });
+  // Keep lastDiscardBy null so ordinary "take top discard" stays closed; pair take uses pairChoices.
   state.lastDiscardBy = null; state.lastDraw = null;
   state.turnUserId = nextPlayer(state, userId); state.phase = 'turn_draw';
+  state.deadlineMs = null;
   state.revision++;
   return state;
 }
@@ -232,28 +281,42 @@ export function declareRummy(previous, { userId, discardId, groups, revision, no
 // Redacted snapshot: no other hand, stock order, face-down discards or undealt card identities.
 export function viewRummyRound(state, userId, now = Date.now()) {
   if (!state.players.includes(userId)) throw new Error('not_a_participant');
+  const seatDiscards = seatOpenDiscards(state);
   const playerDiscards = {};
-  if (Array.isArray(state.discardOwners) && state.discardOwners.length === state.discard.length) {
-    state.discard.forEach((card, index) => {
-      const owner = state.discardOwners[index];
-      if (owner != null) playerDiscards[owner] = structuredClone(card);
-    });
-  } else if (state.lastDiscardBy != null && state.discard.length) {
-    playerDiscards[state.lastDiscardBy] = structuredClone(state.discard.at(-1));
+  for (const [owner, cards] of Object.entries(seatDiscards)) {
+    playerDiscards[owner] = structuredClone(cards.at(-1));
   }
+  if (!Object.keys(playerDiscards).length) {
+    if (Array.isArray(state.discardOwners) && state.discardOwners.length === state.discard.length) {
+      state.discard.forEach((card, index) => {
+        const owner = state.discardOwners[index];
+        if (owner != null) playerDiscards[owner] = structuredClone(card);
+      });
+    } else if (state.lastDiscardBy != null && state.discard.length) {
+      playerDiscards[state.lastDiscardBy] = structuredClone(state.discard.at(-1));
+    }
+  }
+  const pairOwner = (state.pairDiscards ?? []).at(-1)?.owner ?? null;
+  const hasOpenPair = (state.pairDiscards ?? []).some(pair =>
+    pair.ids.some(id => state.discard.some(card => card.id === id)));
   return {
     phase: state.phase, revision: state.revision, players: [...state.players], active: [...state.active],
     turnUserId: state.turnUserId, deadlineMs: null, serverNowMs: now,
     myHand: structuredClone(state.hands[userId]), stockCount: state.stock.length,
     discardTop: structuredClone(state.discard.at(-1) ?? null), discardCount: state.discard.length,
     lastDiscardBy: state.lastDiscardBy ?? null,
+    lastPairDiscardBy: hasOpenPair ? pairOwner : null,
     playerDiscards,
+    seatDiscards,
+    eatenCards: seatEatenCards(state),
     ...(state.rules.specialDiscardVersion === 1 ? { pairChoices: rummyPairChoices(state, userId),
       skippedDiscardPending: !!state.skipDiscard?.[userId],
       restrictedDiscardIds: (state.hands[userId] ?? []).filter(card => rummyDiscardRestriction(state, userId, card)).map(card => card.id),
     } : {}),
     discardEvents: structuredClone(state.discardEvents ?? []),
-    hasPlayerDiscard: state.lastDiscardBy === undefined ? state.revision > 0 && state.discard.length > 0 : state.lastDiscardBy !== null,
+    hasPlayerDiscard: state.lastDiscardBy === undefined
+      ? state.revision > 0 && state.discard.length > 0
+      : state.lastDiscardBy !== null || hasOpenPair,
     canTakeDiscard: canTakeRummyDiscard(state, userId),
     handCounts: Object.fromEntries(state.players.map((id) => [id, state.hands[id].length])),
     eliminated: [...state.eliminated], winnerId: state.winnerId,

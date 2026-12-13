@@ -12,6 +12,7 @@ import 'russian_rooms_screen.dart';
 import 'shan_rooms_screen.dart';
 import 'myanmar_rummy_rooms_screen.dart';
 import 'game_assets.dart';
+import 'game_rooms_shell.dart';
 import 'player_avatars.dart';
 
 class GameSelectionScreen extends StatefulWidget {
@@ -66,8 +67,14 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) { _presence.start(); _refreshWallet(); }
-    else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) { _presence.stop(); }
+    if (state == AppLifecycleState.resumed) {
+      // Phone calls / app switchers can reset to portrait; re-lock landscape.
+      GameRoomsShell.lockLandscape();
+      _presence.start();
+      _refreshWallet();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _presence.stop();
+    }
   }
 
   Future<void> _refreshWallet() async {
@@ -91,14 +98,29 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
     }
   }
 
-  void _exit() {
+  bool _allowPop = false;
+  bool _asking = false;
+
+  Future<void> _requestExit() async {
+    if (_allowPop || _asking) return;
+    _asking = true;
+    final ok = await GameRoomsShell.confirmLeave(context, message: 'Game Room မှ ထွက်မည်။');
+    _asking = false;
+    if (!ok || !mounted) return;
+    _performExit();
+  }
+
+  void _performExit() {
     if (widget.onExit != null) {
-      // Admin embeds this screen: parent restores portrait after confirming leave.
+      // Admin embeds this screen: parent restores portrait / pops the host route.
       widget.onExit!();
-    } else {
-      SystemChrome.setPreferredOrientations([]);
-      Navigator.of(context).maybePop();
+      return;
     }
+    setState(() => _allowPop = true);
+    SystemChrome.setPreferredOrientations([]);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
   }
 
   @override
@@ -106,7 +128,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
     final session = context.watch<Session>();
     final pointsLabel = _walletError ? 'Point —' : _points == null ? 'Point …' : '${session.money(_points)} point';
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: const Color(0xff0b1f17),
       body: SafeArea(
         child: Padding(
@@ -119,7 +141,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
                 pointsLabel: pointsLabel,
                 showProfile: widget.showProfile,
                 avatarAsset: PlayerAvatars.forUser(session.user?['id'], username: session.user?['username']),
-                onBack: _exit,
+                onExit: _requestExit,
                 onWallet: () => _open(const GameWalletScreen()),
                 onPlayers: () => _open(OnlinePlayersScreen(presence: _presence)),
                 onProfile: () => _open(const ProfileScreen()),
@@ -152,6 +174,18 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
         ),
       ),
     );
+
+    // Admin host already owns system-back + confirm; avoid a second dialog.
+    if (widget.onExit != null) return scaffold;
+
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _requestExit();
+      },
+      child: scaffold,
+    );
   }
 }
 
@@ -162,7 +196,7 @@ class _TopBar extends StatelessWidget {
     required this.pointsLabel,
     required this.showProfile,
     required this.avatarAsset,
-    required this.onBack,
+    required this.onExit,
     required this.onWallet,
     required this.onPlayers,
     required this.onProfile,
@@ -173,7 +207,7 @@ class _TopBar extends StatelessWidget {
   final String pointsLabel;
   final bool showProfile;
   final String avatarAsset;
-  final VoidCallback onBack;
+  final VoidCallback onExit;
   final VoidCallback onWallet;
   final VoidCallback onPlayers;
   final VoidCallback onProfile;
@@ -182,12 +216,6 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        IconButton(
-          onPressed: onBack,
-          style: IconButton.styleFrom(foregroundColor: Colors.white),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        const SizedBox(width: 4),
         const Text('Game Room', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
         const Spacer(),
         _ChipButton(icon: Icons.people_outline, label: 'Online', onTap: onPlayers),
@@ -225,6 +253,13 @@ class _TopBar extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(width: 8),
+        TextButton.icon(
+          onPressed: onExit,
+          icon: const Icon(Icons.logout, size: 18),
+          label: const Text('ထွက်မယ်'),
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+        ),
       ],
     );
   }

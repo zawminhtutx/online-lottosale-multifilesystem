@@ -149,7 +149,7 @@ async function renderBoogyi(main, settingsOnly) {
 
   mount(main,
     pageHeader('ဘူကြီး',
-      'ဒိုင်နှင့်ယှဉ်သော ၅ချပ် ကစားနည်း — ကစားသမား ၂ မှ ၆ ဦး။ အောက် ၃ချပ် ဆယ်ပြည့်မှ ဖြစ်ဖဲ။',
+      'ဒိုင်နှင့်ယှဉ်သော ၅ချပ် ကစားနည်း — ထိုင်ခုံ ၂–၆ သည် real player အတွက်။ လူတစ်ဦးတည်းဆို bot ဒိုင်၊ လူနှစ်ဦး+ ဆို bot ထွက်ပြီး auto ဒိုင်ရွေးကာ အလျော်အစားလုပ်သည်။',
       h('button', { class: 'btn btn-primary', onclick: openNew }, '+ စားပွဲအသစ်')),
     form,
     h('div', { class: 'card' },

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../widgets/playing_card.dart';
 import 'game_assets.dart';
 import 'game_table_style.dart';
+import 'player_avatars.dart';
 import 'shan_seats.dart';
 
 /// The table only renders information supplied by the player's game view.
@@ -293,10 +294,11 @@ class ShanTable extends StatelessWidget {
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              const Icon(
-                                                Icons.account_circle,
-                                                color: Color(0xffffd38c),
-                                                size: 22,
+                                              PlayerAvatar(
+                                                userId: player['user_id'],
+                                                isBot: player['is_bot'] == true,
+                                                radius: 11,
+                                                backgroundColor: const Color(0xffffd38c),
                                               ),
                                               Text(
                                                 '${shanPlayerName(members, player['user_id'], isBot: player['is_bot'] == true, userId: userId)} • ${player['card_count']} ချပ်',
@@ -478,13 +480,11 @@ class _SeatAvatar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(
+          PlayerAvatar(
+            userId: member['id'] ?? member['user_id'],
+            username: member['username'],
+            isBot: bot,
             radius: 17,
-            backgroundColor: const Color(0xffd0a75f),
-            child: Text(
-              name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-              style: const TextStyle(color: Color(0xff142d29)),
-            ),
           ),
           Text(
             name.isEmpty ? 'Player' : name,

@@ -1,13 +1,13 @@
 import 'dart:async';
 import '../widgets/private_room_timer.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
+import 'game_rooms_shell.dart';
 import 'myanmar_rummy_deal_animation.dart';
 import 'myanmar_rummy_table.dart';
 import 'myanmar_rummy_win_hand.dart';
@@ -42,7 +42,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    GameRoomsShell.lockLandscape();
     _load();
     timer = Timer.periodic(const Duration(seconds: 2), (_) { _heartbeat(); _load(quiet: true); });
   }
@@ -53,7 +53,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     timer?.cancel();
     revealTimer?.cancel();
     unawaited(cardVoice.stop());
-    SystemChrome.setPreferredOrientations([]);
+    GameRoomsShell.lockPortrait();
     super.dispose();
   }
 
@@ -68,7 +68,10 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _load();
+    if (state == AppLifecycleState.resumed) {
+      GameRoomsShell.lockLandscape();
+      _load();
+    }
   }
 
   Future<void> _heartbeat() async {

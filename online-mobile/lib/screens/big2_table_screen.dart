@@ -2,7 +2,6 @@ import 'dart:async';
 import '../widgets/private_room_timer.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api.dart';
@@ -13,6 +12,7 @@ import 'big2_plays.dart';
 import 'big2_result_overlay.dart';
 import 'big2_table.dart';
 import 'card_shuffle_animation.dart';
+import 'game_rooms_shell.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // ဘစ်ဂျူး (Big 2) at the table. There is no banker here: two to four players put the worst the game
@@ -34,7 +34,7 @@ class Big2TableScreen extends StatefulWidget {
   State<Big2TableScreen> createState() => _Big2TableScreenState();
 }
 
-class _Big2TableScreenState extends State<Big2TableScreen> {
+class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingObserver {
   Map? table;
   String? error;
   bool busy = false;
@@ -62,8 +62,9 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Thirteen cards in a hand want the long side of the phone, as the other game's table does.
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    GameRoomsShell.lockLandscape();
     _load();
     // A play can come from any seat, and the house's bots answer as soon as the table is read.
     _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load(quiet: true));
@@ -72,10 +73,16 @@ class _Big2TableScreenState extends State<Big2TableScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
-    SystemChrome.setPreferredOrientations([]);
+    GameRoomsShell.lockPortrait();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
   }
 
   Future<void> _load({bool quiet = false}) async {

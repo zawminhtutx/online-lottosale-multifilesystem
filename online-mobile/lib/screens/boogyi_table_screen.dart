@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/session.dart';
 import '../widgets/playing_card.dart';
 import 'game_rooms_shell.dart';
-import 'shan_seats.dart' show shanPlayerName;
+import 'game_table_style.dart';
+import 'player_avatars.dart';
+import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, shanSeatPosition;
 
 class BoogyiTableScreen extends StatefulWidget {
   const BoogyiTableScreen({super.key, required this.roomId});
@@ -18,7 +19,7 @@ class BoogyiTableScreen extends StatefulWidget {
   State<BoogyiTableScreen> createState() => _BoogyiTableScreenState();
 }
 
-class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
+class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindingObserver {
   Map? table;
   String? error;
   bool busy = false;
@@ -33,10 +34,8 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
   @override
   void initState() {
     super.initState();
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    WidgetsBinding.instance.addObserver(this);
+    GameRoomsShell.lockLandscape();
     _load();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _load(quiet: true));
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -46,10 +45,16 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
-    SystemChrome.setPreferredOrientations([]);
+    GameRoomsShell.lockPortrait();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
   }
 
   int get _me => asInt(context.read<Session>().user?['id']);
@@ -303,27 +308,64 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
   }
 
   Widget _tableBody(String? status) {
-    return LayoutBuilder(builder: (context, box) {
-      return Stack(children: [
-        Center(
-          child: Container(
-            width: box.maxWidth * 0.72,
-            height: box.maxHeight * 0.55,
-            decoration: BoxDecoration(
-              color: const Color(0xff145c42),
-              borderRadius: BorderRadius.circular(box.maxHeight),
-              border: Border.all(color: const Color(0xffc9a227), width: 3),
+    return Container(
+      decoration: GameTableStyle.background,
+      child: LayoutBuilder(builder: (context, box) {
+        final others = _opponentSeats();
+        return Stack(children: [
+          Positioned.fill(
+            left: box.maxWidth * .12,
+            right: box.maxWidth * .12,
+            top: 8,
+            bottom: status == 'arranging' && _fifthFlipped ? 118 : 52,
+            child: Container(
+              decoration: GameTableStyle.felt(box.maxWidth, box.maxHeight),
+              child: Center(child: _centerPrompt(status)),
             ),
-            child: Center(child: _centerPrompt(status)),
           ),
-        ),
-        ..._seatWidgets(box),
-        if (status == 'arranging' && _fifthFlipped) Positioned(
-          left: 12, right: 12, bottom: 4,
-          child: _arrangePanel(),
-        ),
-      ]);
-    });
+          for (var i = 0; i < others.length && i < 6; i++)
+            Align(
+              alignment: shanSeatPosition(i),
+              child: _seatChip(
+                name: shanPlayerName(
+                  _members.cast<Map>(),
+                  asInt(others[i]['user_id'] ?? others[i]['id']),
+                  isBot: others[i]['bot'] == true,
+                  userId: _me,
+                ),
+                seat: others[i],
+                userId: others[i]['user_id'] ?? others[i]['id'],
+                isBanker: asInt(_game?['banker_user_id']) == asInt(others[i]['user_id']),
+                isMe: false,
+                status: status,
+                points: shanPlayerPoints(_members, others[i]['user_id'] ?? others[i]['id']),
+              ),
+            ),
+          Align(
+            alignment: const Alignment(0, 0.92),
+            child: _seatChip(
+              name: 'သင်',
+              seat: _mySeat,
+              userId: _me,
+              isBanker: asInt(_game?['banker_user_id']) == _me,
+              isMe: true,
+              status: status,
+              points: asInt(table?['my_points']),
+            ),
+          ),
+          if (status == 'arranging' && _fifthFlipped)
+            Positioned(left: 12, right: 12, bottom: 4, child: _arrangePanel()),
+        ]);
+      }),
+    );
+  }
+
+  /// Opponents around the felt (everyone except the viewer), stable seat order.
+  List<Map> _opponentSeats() {
+    if (_seats.isNotEmpty) {
+      return _seats.whereType<Map>().where((s) => asInt(s['user_id']) != _me).toList();
+    }
+    return _members.whereType<Map>().where((m) => asInt(m['id']) != _me).toList();
   }
 
   Widget _centerPrompt(String? status) {
@@ -355,62 +397,14 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
     return Text(status, style: const TextStyle(color: Colors.white70));
   }
 
-  List<Widget> _seatWidgets(BoxConstraints box) {
-    final seats = _seats;
-    final n = seats.isEmpty ? _members.length : seats.length;
-    if (n == 0) return const [];
-    final widgets = <Widget>[];
-    for (var i = 0; i < n; i++) {
-      final seat = seats.isNotEmpty ? seats[i] as Map : null;
-      final userId = seat != null ? asInt(seat['user_id']) : asInt((_members[i] as Map)['id']);
-      final member = _members.cast<Map?>().firstWhere(
-        (m) => asInt(m?['id']) == userId,
-        orElse: () => null,
-      );
-      final name = member != null
-          ? shanPlayerName(_members.cast<Map>(), userId, isBot: seat?['bot'] == true, userId: _me)
-          : 'Seat ${i + 1}';
-      final isBanker = asInt(_game?['banker_user_id']) == userId;
-      final isMe = userId == _me;
-      final pos = _seatPos(i, n, box, isMe);
-      widgets.add(Positioned(
-        left: pos.$1,
-        top: pos.$2,
-        child: _seatChip(
-          name: name,
-          seat: seat,
-          isBanker: isBanker,
-          isMe: isMe,
-          status: _game?['status'] as String?,
-        ),
-      ));
-    }
-    return widgets;
-  }
-
-  (double, double) _seatPos(int i, int n, BoxConstraints box, bool isMe) {
-    if (isMe) return (box.maxWidth / 2 - 70, box.maxHeight - 130);
-    final indices = <int>[];
-    for (var j = 0; j < n; j++) {
-      final id = _seats.isNotEmpty
-          ? asInt((_seats[j] as Map)['user_id'])
-          : asInt((_members[j] as Map)['id']);
-      if (id != _me) indices.add(j);
-    }
-    final oi = indices.indexOf(i);
-    final slot = oi < 0 ? 0 : oi;
-    final total = indices.isEmpty ? 1 : indices.length;
-    final left = box.maxWidth * ((slot + 1) / (total + 1)) - 60;
-    final top = 10.0 + (slot.isEven ? 0 : 36);
-    return (left.clamp(4, box.maxWidth - 140), top);
-  }
-
   Widget _seatChip({
     required String name,
     required Map? seat,
+    Object? userId,
     required bool isBanker,
     required bool isMe,
     required String? status,
+    int? points,
   }) {
     final cards = <Widget>[];
     if (status == 'showdown' && seat != null) {
@@ -456,20 +450,32 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
     }
 
     return Container(
-      width: 140,
+      constraints: const BoxConstraints(minWidth: 88, maxWidth: 150),
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.black45,
+        color: Colors.black54,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: isBanker ? const Color(0xffffd76a) : Colors.white24),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        PlayerAvatar(
+          userId: userId ?? seat?['user_id'] ?? seat?['id'],
+          username: seat?['username'],
+          isBot: seat?['bot'] == true || seat?['is_bot'] == true,
+          radius: 16,
+          backgroundColor: isBanker ? const Color(0xffffd76a) : const Color(0xffd0a75f),
+        ),
+        const SizedBox(height: 4),
         Text(
-          '${isBanker ? 'ဒိုင် · ' : ''}$name${seat?['bet'] != null ? ' · ${seat!['bet']}' : ''}',
+          '${isBanker ? 'ဒိုင် · ' : ''}$name',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: isMe ? const Color(0xffffd76a) : Colors.white, fontSize: 11),
+          style: TextStyle(color: isMe ? const Color(0xffffd76a) : Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
         ),
+        if (points != null)
+          Text(shanPointLabel(points), style: const TextStyle(color: Color(0xffffdc91), fontSize: 10)),
+        if (seat?['bet'] != null)
+          Text('လောင်း ${seat!['bet']}', style: const TextStyle(color: Colors.white70, fontSize: 10)),
         if (cards.isNotEmpty) ...[
           const SizedBox(height: 4),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: cards)),
@@ -541,12 +547,27 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> {
     if (status == 'betting') {
       final min = asInt(_game?['bet_min']);
       final max = asInt(_game?['bet_max']);
-      final chips = <int>{min, (min + max) ~/ 2, max}.where((v) => v >= min && v <= max).toList()..sort();
+      // Can only stake what covers a 2× loss from current balance.
+      final affordable = asInt(table?['my_points']) ~/ 2;
+      final cap = affordable < max ? affordable : max;
+      final chips = <int>{
+        min,
+        if (cap > min) (min + cap) ~/ 2,
+        if (cap >= min) cap,
+      }.where((v) => v >= min && v <= max && v <= affordable).toList()
+        ..sort();
       final isBanker = asInt(_game?['banker_user_id']) == _me;
       if (isBanker) {
         return const Padding(
           padding: EdgeInsets.all(10),
           child: Text('ဒိုင် — စောင့်နေသည်', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+        );
+      }
+      if (chips.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.all(10),
+          child: Text('ပွိုင့် မလုံလောက်ပါ — အနည်းဆုံး ${min * 2} (နှစ်ဆ) လိုသည်',
+              textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent)),
         );
       }
       return Padding(
