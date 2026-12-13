@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+
+import '../widgets/shan/shan_card.dart';
+import '../widgets/shan/shan_chip_stack.dart';
+import '../widgets/shan/shan_palette.dart';
 import 'shan_seats.dart';
 
 /// Visual replay of an already settled catch; never moves money itself.
@@ -38,6 +42,20 @@ class _ShanCatchAnimationState extends State<ShanCatchAnimation> with SingleTick
     return shanPlayerCardsPosition(event['user_id'], widget.userId, seats);
   }
 
+  Widget _cardRow(List cards, {bool faceDown = false, double height = 68}) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final card in cards)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: ShanCardFace(
+            card: faceDown ? null : (card is Map ? card : null),
+            height: height,
+          ),
+        ),
+    ],
+  );
+
   Widget _batchFrame(List batch, double t) {
     if (t >= 1) return const SizedBox.shrink();
     final totalMs = ShanCatchAnimation.durationFor(widget.event).inMilliseconds.toDouble();
@@ -53,26 +71,24 @@ class _ShanCatchAnimationState extends State<ShanCatchAnimation> with SingleTick
     final player = _playerPosition(current);
     final won = current['outcome'] == 'win';
     final chipPosition = Alignment.lerp(won ? banker : player, won ? player : banker, progress)!;
+    final amount = current['amount'];
     return Stack(children: [
       Align(alignment: banker, child: Opacity(opacity: 1 - collecting, child: Transform.translate(offset: Offset(0, -45 * collecting),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final card in (current['banker_cards'] as List? ?? const [])) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _CatchCard(card: card as Map)),
-        ])))),
+        child: _cardRow(current['banker_cards'] as List? ?? const [])))),
       for (final raw in batch)
         Align(alignment: _playerPosition(raw as Map), child: Opacity(opacity: 1 - collecting,
-          child: Transform.translate(offset: Offset(0, -45 * collecting), child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final card in (raw['player_cards'] as List? ?? const []))
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 1), child: _CatchCard(card: card as Map)),
-          ])))),
+          child: Transform.translate(offset: Offset(0, -45 * collecting), child: _cardRow(raw['player_cards'] as List? ?? const [])))),
       if (processing) Align(alignment: chipPosition, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const _TransferChips(),
+        ShanChipStack(stake: (amount as num?)?.toInt() ?? 100, size: 24),
+        const SizedBox(height: 4),
         Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           decoration: BoxDecoration(color: const Color(0xdd172925), borderRadius: BorderRadius.circular(12)),
-          child: Text('${won ? '+' : '-'}${current['amount']}', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
+          child: Text('${won ? '+' : '-'}$amount', style: const TextStyle(color: ShanPalette.gold, fontWeight: FontWeight.bold))),
       ])),
       if (collecting == 0) Align(alignment: const Alignment(0, -.10), child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(color: const Color(0xdd172925), borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(color: const Color(0xdd172925), borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: ShanPalette.gold.withValues(alpha: .35))),
         child: Text(processing ? '${current['caught'] == false ? 'လက်ရှင်း' : 'ဒိုင်ဖမ်း'} • #${current['user_id']} • ${won ? 'player နိုင်' : 'ဒိုင်နိုင်'}'
             : 'ငွေရှင်းပြီး • ဖဲများကို ပြထားသည်', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
       )),
@@ -99,27 +115,30 @@ class _ShanCatchAnimationState extends State<ShanCatchAnimation> with SingleTick
       final collect = Curves.easeIn.transform(((t - collectStart) / (1 - collectStart)).clamp(0.0, 1.0));
       final transfer = Curves.easeInOut.transform(((t - (single ? .133 : .38)) / (single ? .1 : .36)).clamp(0.0, 1.0));
       final chipPosition = Alignment.lerp(playerWins ? banker : player, playerWins ? player : banker, transfer)!;
+      final faceDown = flip < .5;
+      final scaleX = ((flip - .5).abs() * 2).clamp(0.05, 1.0);
       return Stack(children: [
         Align(alignment: banker, child: Opacity(opacity: 1 - collect, child: Transform.translate(
-          offset: Offset(0, -45 * collect), child: Transform.scale(scaleX: (flip - .5).abs() * 2,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              for (final card in cards) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _CatchCard(card: flip < .5 ? null : card as Map)),
-            ])),
+          offset: Offset(0, -45 * collect), child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.diagonal3Values(scaleX, 1, 1),
+            child: _cardRow(cards, faceDown: faceDown),
+          ),
         ))),
         if (single && playerCards.isNotEmpty) Align(alignment: player, child: Opacity(opacity: 1 - collect, child: Transform.translate(
-          offset: Offset(0, -45 * collect), child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final card in playerCards) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _CatchCard(card: card as Map)),
-          ]),
+          offset: Offset(0, -45 * collect), child: _cardRow(playerCards),
         ))),
         if (t >= (single ? .12 : .32) && t < collectStart) Align(alignment: chipPosition, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const _TransferChips(),
+          ShanChipStack(stake: (event['amount'] as num?)?.toInt() ?? 100, size: 24),
+          const SizedBox(height: 4),
           Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(color: const Color(0xdd172925), borderRadius: BorderRadius.circular(12)),
-            child: Text('${playerWins ? '+' : '-'}${event['amount']}', style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold))),
+            child: Text('${playerWins ? '+' : '-'}${event['amount']}', style: const TextStyle(color: ShanPalette.gold, fontWeight: FontWeight.bold))),
         ])),
         if (t < collectStart) Align(alignment: const Alignment(0, -.08), child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(color: const Color(0xdd172925), borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: const Color(0xdd172925), borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: ShanPalette.gold.withValues(alpha: .35))),
           child: Text(event['user_id'] == widget.userId ? ('${caught ? 'ဒိုင်ဖမ်း' : 'လက်ရှင်း'} — ${playerWins ? 'သင်နိုင်သည်' : 'သင်ရှုံးသည်'}')
             : '${caught ? 'ဒိုင်ဖမ်း' : 'လက်ရှင်း'} #${event['user_id']} • ${playerWins ? 'player နိုင်' : 'ဒိုင်နိုင်'}',
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -127,30 +146,4 @@ class _ShanCatchAnimationState extends State<ShanCatchAnimation> with SingleTick
       ]);
     }));
   }
-}
-
-class _CatchCard extends StatelessWidget {
-  const _CatchCard({required this.card});
-  final Map? card;
-  @override
-  Widget build(BuildContext context) {
-    final suit = switch (card?['suit']) { 'spades' => '♠', 'hearts' => '♥', 'diamonds' => '♦', 'clubs' => '♣', _ => '' };
-    final ink = suit == '♥' || suit == '♦' ? Colors.red.shade700 : const Color(0xff1c2633);
-    return Container(width: 46, height: 68, decoration: BoxDecoration(color: card == null ? const Color(0xff313d81) : const Color(0xfffffdf3),
-      borderRadius: BorderRadius.circular(5), border: Border.all(color: const Color(0xffd9b773), width: 2), boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 6)]),
-      child: card == null ? const Icon(Icons.diamond_outlined, color: Color(0xffffdb9c)) : Stack(children: [
-        Positioned(left: 3, top: 1, child: Text('${card!['rank']}', style: TextStyle(color: ink, fontWeight: FontWeight.bold, fontSize: 13))),
-        Center(child: Text(suit, style: TextStyle(color: ink, fontSize: 29))),
-      ]));
-  }
-}
-
-class _TransferChips extends StatelessWidget {
-  const _TransferChips();
-  @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-    for (final color in [const Color(0xffd04143), const Color(0xff2469b3), const Color(0xffe3b351)])
-      Container(width: 23, height: 23, margin: const EdgeInsets.symmetric(horizontal: 1), decoration: BoxDecoration(
-        shape: BoxShape.circle, color: color, border: Border.all(color: Colors.white, width: 2), boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4)])),
-  ]);
 }

@@ -9,6 +9,8 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import '../widgets/game_message.dart';
+import '../widgets/shan/shan_action_button.dart';
+import '../widgets/shan/shan_palette.dart';
 import 'card_shuffle_animation.dart';
 import 'game_rooms_shell.dart';
 import 'russian_deal_animation.dart';
@@ -709,7 +711,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   Widget build(BuildContext context) {
     if (table == null) {
       return Scaffold(
-        backgroundColor: const Color(0xff101f24),
+        backgroundColor: ShanPalette.nightBg,
         body: Center(
           child: error == null
               ? const CircularProgressIndicator()
@@ -734,7 +736,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
         if (!didPop && !busy) _leave();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xff101f24),
+        backgroundColor: ShanPalette.nightBg,
         endDrawer: _drawer(room, me),
         body: Column(
           children: [
@@ -908,7 +910,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
         false;
     return Container(
       width: double.infinity,
-      color: const Color(0xff0b171b),
+      color: ShanPalette.nightMid,
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
       child: SafeArea(
         top: false,
@@ -933,7 +935,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               ),
               const SizedBox(width: 6),
               if (canStart)
-                FilledButton.icon(
+                ShanActionButton(
+                  label: 'ပွဲစမည်',
                   onPressed: busy
                       ? null
                       : () => _act(
@@ -942,56 +945,40 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                             {},
                           ),
                         ),
-                  icon: const Icon(Icons.play_arrow, size: 17),
-                  label: const Text('ပွဲစမည်'),
                 ),
               if (game?['status'] == 'showdown' && !_showResult)
-                FilledButton(
+                ShanActionButton(
+                  label: _result == null ? 'စာရင်းယူနေသည်…' : 'စာရင်းရှင်း',
                   onPressed: _result == null
                       ? null
                       : () => setState(() => _showResult = true),
-                  child: Text(
-                    _result == null ? 'စာရင်းယူနေသည်…' : 'စာရင်းရှင်း',
-                  ),
                 ),
               if (arranging && !_arrangeOpen)
-                FilledButton.icon(
+                ShanActionButton(
+                  label: submitted ? 'ဖဲပြန်စီမည်' : 'ဖဲ ၃ ဆင့် စီမည်',
                   onPressed: busy ? null : _openArrange,
-                  icon: const Icon(Icons.view_agenda_outlined, size: 17),
-                  label: Text(submitted ? 'ဖဲပြန်စီမည်' : 'ဖဲ ၃ ဆင့် စီမည်'),
                 ),
               if (arranging && _arrangeOpen) ...[
-                OutlinedButton(
+                ShanActionButton(
+                  label: _suggested == null ? 'ဖဲစီပေး' : 'စားပွဲပေါ်တင်',
+                  primary: false,
                   onPressed: busy ? null : _suggest,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xffbfe6c9),
-                    side: const BorderSide(color: Color(0x66bfe6c9)),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 2,
-                    ),
-                    minimumSize: Size.zero,
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(_suggested == null ? 'ဖဲစီပေး' : 'စားပွဲပေါ်တင်'),
                 ),
-                const SizedBox(width: 5),
-                if (selectedRail == 3 || selectedRail == 5) ...[
-                  OutlinedButton(
+                if (selectedRail == 3 || selectedRail == 5)
+                  ShanActionButton(
+                    label: '$selectedRail ချပ်တင်',
+                    primary: false,
                     onPressed: busy ? null : _placeSelected,
-                    child: Text('$selectedRail ချပ်တင်'),
                   ),
-                  const SizedBox(width: 5),
-                ],
-                if (selectedPlaced) ...[
-                  OutlinedButton(
+                if (selectedPlaced)
+                  ShanActionButton(
+                    label: 'ရွေးထားသည် ရှင်း',
+                    primary: false,
                     onPressed: busy ? null : _clearSelection,
-                    child: const Text('ရွေးထားသည် ရှင်း'),
                   ),
-                  const SizedBox(width: 5),
-                ],
-                OutlinedButton(
+                ShanActionButton(
+                  label: 'ပြန်စီ',
+                  primary: false,
                   onPressed:
                       busy ||
                           draft == null ||
@@ -1006,17 +993,6 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                           });
                           _sendDraft();
                         },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xffffdc91),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 2,
-                    ),
-                    minimumSize: Size.zero,
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('ပြန်စီ'),
                 ),
               ],
             ],

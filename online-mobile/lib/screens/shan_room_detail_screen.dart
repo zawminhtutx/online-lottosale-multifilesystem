@@ -12,6 +12,8 @@ import 'player_avatars.dart';
 import 'shan_seats.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
+import '../widgets/shan/shan_action_button.dart';
+import '../widgets/shan/shan_palette.dart';
 import 'shan_catch_animation.dart';
 import 'card_shuffle_animation.dart';
 import 'qr_scan_screen.dart';
@@ -471,21 +473,26 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         unawaited(SoundService.instance.flipCard());
       }
       if (prompt && !_cuePrompt) unawaited(SoundService.instance.shanPrompt());
-      if (showingDo && !_cueDo) unawaited(SoundService.instance.success());
+      if (showingDo && !_cueDo) {
+        unawaited(SoundService.instance.success());
+        unawaited(SoundService.instance.crowdCheer());
+      }
       // What the hand did to this reader's money. A player hears it from their own bet; the banker
       // is not among the bets, so for them it is the bankroll as it stood before the hand settled —
       // more than that and the table paid them, less and they paid it out.
       if (isBanker) {
         if (status == 'settled' && _cueStatus != 'settled'
             && bankroll != null && _cueBankroll != null && bankroll != _cueBankroll) {
-          unawaited(bankroll > _cueBankroll!
-              ? SoundService.instance.returnChips()
-              : SoundService.instance.loseChips());
+          final won = bankroll > _cueBankroll!;
+          unawaited(won ? SoundService.instance.returnChips() : SoundService.instance.loseChips());
+          unawaited(won ? SoundService.instance.winnerFanfare() : SoundService.instance.losingHorn());
+          if (won) unawaited(SoundService.instance.crowdCheer());
         }
       } else if (_settleSeen && settled != null && settledHand != null && settledHand != _cueSettled) {
-        unawaited(settled['outcome'] == 'win'
-            ? SoundService.instance.returnChips()
-            : SoundService.instance.loseChips());
+        final won = settled['outcome'] == 'win';
+        unawaited(won ? SoundService.instance.returnChips() : SoundService.instance.loseChips());
+        unawaited(won ? SoundService.instance.winnerFanfare() : SoundService.instance.losingHorn());
+        if (won) unawaited(SoundService.instance.crowdCheer());
       }
     }
 
@@ -715,14 +722,19 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     final owner = room['owner_id'] == userId;
     final base = _gameBase();
     final button = <Widget>[];
-    void add(String label, VoidCallback action) => button.add(Padding(
-      padding: const EdgeInsets.only(left: 6),
-      child: FilledButton(onPressed: _busy || _activeCatch != null ? null : action, child: Text(label)),
-    ));
+    final disabled = _busy || _activeCatch != null;
+    void add(String label, VoidCallback action, {bool primary = true, bool danger = false}) => button.add(
+      ShanActionButton(
+        label: label,
+        primary: primary,
+        danger: danger,
+        onPressed: disabled ? null : action,
+      ),
+    );
     if (turn == null) {
       final next = game['next_banker'] as Map?;
       if (next == null || (next['is_bot'] != true && next['user_id'] == userId)) add('ဒိုင်လုပ်မည်', _startBanker);
-      if (localTest && owner && (next == null || next['is_bot'] == true)) add('Bot ဒိုင်', () => _perform('/shan/local/rooms/${widget.roomId}/bot'));
+      if (localTest && owner && (next == null || next['is_bot'] == true)) add('Bot ဒိုင်', () => _perform('/shan/local/rooms/${widget.roomId}/bot'), primary: false);
       return button;
     }
     final isBanker = turn['banker_is_bot'] != true && turn['banker_user_id'] == userId;
@@ -733,7 +745,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     final actions = hand?['available_actions'] as List? ?? [];
     // မတည်ငွေ ထပ်ထည့်: the banker puts more behind the table without leaving the chair — only where
     // the room lets the banker name their own stake, which the server works out (turn.can_top_up).
-    if (isBanker && turn['can_top_up'] == true) add('မတည်ထပ်ထည့်', () => _topUp(turn));
+    if (isBanker && turn['can_top_up'] == true) add('မတည်ထပ်ထည့်', () => _topUp(turn), primary: false);
     if (hand == null || status == 'settled') {
       if (isBanker) add('လက်သစ်', () => _perform('$base/turns/${turn['id']}/hands'));
       if (botOwner) add('လက်သစ်', () => _perform('/shan/local/turns/${turn['id']}/bot/next'));
@@ -743,10 +755,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
       if (botOwner && hand['auto_deal_at'] == null && (hand['bets'] as List? ?? []).isNotEmpty) add('ဖဲဝေမည်', () => _perform('/shan/local/hands/$handId/bot/deal'));
     } else if (status == 'playing') {
       if (actions.contains('draw')) add('ဖဲဆွဲမည်', () => _perform('$base/hands/$handId/draw'));
-      if (actions.contains('stand')) add('ရပ်မည်', () => _perform('$base/hands/$handId/stand'));
+      if (actions.contains('stand')) add('ရပ်မည်', () => _perform('$base/hands/$handId/stand'), primary: false);
       if (isBanker) {
         if (hand['banker_can_draw'] == true) add('ဒိုင်ဖဲဆွဲ', () => _perform('$base/hands/$handId/banker-draw'));
-        add('လက်ရှင်းမည်', () => _perform('$base/hands/$handId/finish'));
+        add('လက်ရှင်းမည်', () => _perform('$base/hands/$handId/finish'), danger: true);
       }
     }
     return button;
@@ -791,7 +803,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff101f24),
+    backgroundColor: ShanPalette.nightBg,
     body: FutureBuilder<dynamic>(future: _room, builder: (context, roomSnapshot) {
       if (!roomSnapshot.hasData) return const Center(child: CircularProgressIndicator());
       return FutureBuilder<dynamic>(future: _game, builder: (context, gameSnapshot) {

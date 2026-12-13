@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_lotto_mobile/screens/shan_table.dart';
-import 'package:online_lotto_mobile/widgets/playing_card.dart';
+import 'package:online_lotto_mobile/widgets/shan/shan_card.dart';
 
 void main() {
   testWidgets('human banker sees own cards and the do badge above the status bar', (tester) async {
@@ -20,8 +20,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     expect(find.text('ဒိုပြီ'), findsOneWidget);
     expect(find.text('ဒိုင် • သင့်ဖဲ'), findsOneWidget);
-    expect(find.byWidgetPredicate((widget) => widget is PlayingCardView && widget.card?['rank'] == '4' && widget.card?['suit'] == 'spades'), findsOneWidget);
-    expect(find.byWidgetPredicate((widget) => widget is PlayingCardView && widget.card?['rank'] == '4' && widget.card?['suit'] == 'hearts'), findsOneWidget);
+    expect(find.byWidgetPredicate((widget) => widget is ShanCardFace && widget.card?['rank'] == '4' && widget.card?['suit'] == 'spades'), findsOneWidget);
+    expect(find.byWidgetPredicate((widget) => widget is ShanCardFace && widget.card?['rank'] == '4' && widget.card?['suit'] == 'hearts'), findsOneWidget);
     expect(tester.getBottomRight(find.text('ဒိုင် • သင့်ဖဲ')).dy, lessThan(290));
     expect(tester.takeException(), isNull);
   });

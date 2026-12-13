@@ -8,6 +8,7 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
+import '../widgets/shan/shan_action_button.dart';
 import 'game_rooms_shell.dart';
 import 'myanmar_rummy_deal_animation.dart';
 import 'myanmar_rummy_table.dart';
@@ -467,21 +468,23 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         IconButton(tooltip: voiceEnabled ? 'ဖဲအသံ ပိတ်မည်' : 'ဖဲအသံ ဖွင့်မည်', color: Colors.white,
           onPressed: () { setState(() { voiceEnabled = !voiceEnabled; voiceUnavailableReported = false; }); if (!voiceEnabled) unawaited(cardVoice.stop()); },
           icon: Icon(voiceEnabled ? Icons.record_voice_over : Icons.voice_over_off)),
-        if (hand.isNotEmpty) FilledButton(onPressed: busy ? null : () => _autoArrange(), child: const Text('Auto ဖဲစီမည်')),
+        if (hand.isNotEmpty) ShanActionButton(label: 'Auto ဖဲစီမည်', primary: false, onPressed: busy ? null : () => _autoArrange()),
         if (hand.isNotEmpty) PopupMenuButton<String>(tooltip: 'ဖဲစီရန်', iconColor: Colors.white, onSelected: (value) => _sortHand(hand, bySuit: value == 'suit'),
           itemBuilder: (_) => const [PopupMenuItem(value: 'suit', child: Text('အပွင့်အလိုက်စီမည်')),
             PopupMenuItem(value: 'rank', child: Text('နံပါတ်အလိုက်စီမည်'))]),
-        if (table?['lastResult'] != null) FilledButton(onPressed: _showResult, child: const Text('စာရင်းရှင်း')),
-        if (game == null || game['phase'] == 'settled') FilledButton(onPressed: busy ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start'), child: const Text('ပွဲစမည်')),
+        if (table?['lastResult'] != null) ShanActionButton(label: 'စာရင်းရှင်း', primary: false, onPressed: _showResult),
+        if (game == null || game['phase'] == 'settled') ShanActionButton(label: 'ပွဲစမည်', onPressed: busy ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start')),
         if (myTurn && game?['phase'] == 'turn_draw') ...[
-          FilledButton(onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'}), child: const Text('ဖဲဆွဲ')),
-          if (game?['canTakeDiscard'] == true) FilledButton(onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
-            child: Text(game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်')),
-          if (pairChoices.isNotEmpty) FilledButton(onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const []), child: const Text('တွဲဖဲစားမည်')),
+          ShanActionButton(label: 'ဖဲဆွဲ', onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'})),
+          if (game?['canTakeDiscard'] == true) ShanActionButton(
+            label: game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်',
+            onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
+          ),
+          if (pairChoices.isNotEmpty) ShanActionButton(label: 'တွဲဖဲစားမည်', onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const [])),
         ],
         if (myTurn && game?['phase'] == 'turn_discard') ...[
-          FilledButton(onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected}), child: const Text('ပစ်မည်')),
-          if (game?.containsKey('pairChoices') == true) FilledButton(onPressed: busy ? null : () => _discardPair(hand), child: const Text('တွဲပစ်မည်')),
+          ShanActionButton(label: 'ပစ်မည်', danger: true, onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected})),
+          if (game?.containsKey('pairChoices') == true) ShanActionButton(label: 'တွဲပစ်မည်', primary: false, onPressed: busy ? null : () => _discardPair(hand)),
         ],
       ]))),
     ])));

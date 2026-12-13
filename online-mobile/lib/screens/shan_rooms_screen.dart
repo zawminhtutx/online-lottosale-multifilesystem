@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
+import '../widgets/shan/shan_palette.dart';
 import 'game_rooms_shell.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_room_detail_screen.dart';
@@ -28,6 +29,9 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   Map<String, dynamic> roomRent = const {};
   bool gameAvailable = false;
   int _revision = 0;
+  final _name = TextEditingController();
+  final _roomId = TextEditingController();
+  int _rentHours = 1;
 
   @override
   void initState() {
@@ -48,6 +52,8 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   void dispose() {
     _timer?.cancel();
     _tick?.cancel();
+    _name.dispose();
+    _roomId.dispose();
     super.dispose();
   }
 
@@ -94,6 +100,11 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         gameAvailable = true;
         onlinePublic = features['online_public_room'] == true;
         roomRent = Map<String, dynamic>.from(features['room_rent'] as Map? ?? const {});
+        final options = (roomRent['options'] as List? ?? const []).cast<Map>();
+        if (options.isNotEmpty) {
+          final first = (options.first['hours'] as num?)?.toInt();
+          if (first != null && first > 0) _rentHours = first;
+        }
         error = null;
         loading = false;
       });
@@ -124,52 +135,24 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   }
 
   Future<void> _createRoom() async {
-    final controller = TextEditingController();
-    final price = (roomRent['hour_price'] as num?)?.toInt() ?? 0;
-    final options = (roomRent['options'] as List? ?? const []).cast<Map>();
-    var hours = options.isEmpty ? 1 : (options.first['hours'] as num).toInt();
-    final created = await showDialog<Map<String, Object>>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
-      title: const Text('Room ဖွဲ့မည်'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        TextField(controller: controller, autofocus: true, maxLength: 60, decoration: const InputDecoration(labelText: 'Room အမည်', hintText: 'Room အမည် ထည့်ပါ')),
-        ...[
-          const Text('ဖွင့်ချိန် ရွေးပါ — အခန်းခရှိလျှင် ပွိုင့်ကို ကြိုတင် ဖြတ်မည်။ နာရီပြည့်ပါက room အလိုအလျောက် ပိတ်ပါမည်။'),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            for (final option in options)
-              ChoiceChip(
-                label: Text('${(option['hours'] as num).toInt()} နာရီ · ${(option['points'] as num).toInt()} point'),
-                selected: hours == (option['hours'] as num).toInt(),
-                onSelected: (_) => refresh(() => hours = (option['hours'] as num).toInt()),
-              ),
-          ]),
-        ],
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပယ်ဖျက်')),
-        FilledButton(
-          onPressed: () {
-            final value = controller.text.trim();
-            if (value.isEmpty) return;
-            Navigator.pop(ctx, {'name': value, 'hours': hours});
-          },
-          child: Text(price > 0 ? 'ဖွင့်မည် (${price * hours} point)' : 'ဖွဲ့မည်'),
-        ),
-      ],
-    )));
-    if (created == null || !mounted) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room အမည် ထည့်ပါ')));
+      return;
+    }
     Map? room;
     await _action(() async {
-      room = await Api.instance.post('/shan/rooms', created) as Map;
+      room = await Api.instance.post('/shan/rooms', {'name': name, 'hours': _rentHours}) as Map;
     });
     if (mounted && room != null) {
-      await GameRoomsShell.showCreatedRoomId(context, roomId: room!['id'], name: '${created['name']}');
+      _name.clear();
+      GameRoomsShell.announceCreatedRoom(context, roomId: room!['id'], name: name);
     }
   }
 
   Future<void> _joinById() async {
-    final id = await GameRoomsShell.promptJoinByRoomId(context);
-    if (id == null || !mounted) return;
+    final id = int.tryParse(_roomId.text.trim());
+    if (id == null || id <= 0) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     await _action(() async {
@@ -180,6 +163,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
           duration: Duration(seconds: 4),
           content: Text('ကစားနေဆဲ လက်တစ်လက် ရှိသည် — ယင်းပြီးဆုံးပြီး နောက်လက်မှ ပါဝင်ကစားနိုင်ပါမည်')));
       }
+      _roomId.clear();
       await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: id, onlinePublic: onlinePublic)));
       if (mounted) GameRoomsShell.lockLandscape();
     });
@@ -283,30 +267,33 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
           : !gameAvailable
           ? const Center(child: Text('Game Room ကို ဖွင့်မထားသေးပါ။ Admin ထံ ဆက်သွယ်ပါ။', style: TextStyle(color: Colors.white70)))
           : GameRoomLobbyScroll(
-              actions: [
-                if (const bool.fromEnvironment('SHAN_LOCAL_GAME'))
-                  GameRoomGridAction(
-                    image: GameRoomsShell.publicIcon,
-                    title: 'အများသုံး Room',
-                    subtitle: 'ဝင်ပြီး ကစားမည်',
-                    color: const Color(0xff176b46),
-                    onTap: _joinLocalPublic,
+              header: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (const bool.fromEnvironment('SHAN_LOCAL_GAME')) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _acting ? null : _joinLocalPublic,
+                        icon: const Icon(Icons.public, color: Colors.white70, size: 18),
+                        label: const Text('အများသုံး Room ဝင်မည်', style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  GameRoomInlineForms(
+                    nameController: _name,
+                    roomIdController: _roomId,
+                    rentHours: _rentHours,
+                    onHoursChanged: (v) => setState(() => _rentHours = v),
+                    hourPrice: (roomRent['hour_price'] as num?)?.toInt() ?? 0,
+                    busy: _acting,
+                    requireName: true,
+                    onCreate: _createRoom,
+                    onJoin: _joinById,
                   ),
-                GameRoomGridAction(
-                  image: GameRoomsShell.createIcon,
-                  title: 'Room ဖွဲ့မည်',
-                  subtitle: 'ကိုယ်ပိုင် + Room ID',
-                  color: const Color(0xffc9a227),
-                  onTap: _createRoom,
-                ),
-                GameRoomGridAction(
-                  icon: Icons.pin_outlined,
-                  title: 'Room ID ဝင်မည်',
-                  subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
-                  color: const Color(0xff176b46),
-                  onTap: _joinById,
-                ),
-              ],
+                ],
+              ),
               sections: [
                 if (!const bool.fromEnvironment('SHAN_LOCAL_GAME'))
                   (
@@ -317,6 +304,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                           final full = ((room as Map)['seats_left'] as num?)?.toInt() == 0;
                           return GameRoomGridTile(
                             publicRoom: true,
+                            tint: ShanPalette.feltMid,
                             title: GameRoomsShell.roomTitle(room, fallback: 'အများသုံး Room'),
                             subtitle: full ? '${_lobbyLine(room)} · ပြည့်' : _lobbyLine(room),
                             enabled: !full,
@@ -331,6 +319,9 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                     [
                       for (final i in invites)
                         GameRoomGridTile(
+                          tint: ShanPalette.feltMid,
+                          privateAccent: ShanPalette.rail,
+                          pulsePeople: true,
                           title: GameRoomsShell.roomTitle({'name': i['room_name']}, fallback: 'Room'),
                           subtitle: '${i['inviter_username']} က ဖိတ်ထားသည်',
                           trailing: Wrap(spacing: 2, children: [
@@ -363,6 +354,9 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                         final endsAt = _roomEndsAtMs[asInt(room['id'])];
                         final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
                         return GameRoomGridTile(
+                          tint: ShanPalette.feltMid,
+                          privateAccent: ShanPalette.rail,
+                          pulsePeople: true,
                           title: GameRoomsShell.roomTitle(room, fallback: 'Room'),
                           subtitle: [
                             left == null ? 'အချိန်ကန့်သတ်မရှိ' : left <= 0 ? 'ချိန်ပြည့်' : 'ကျန် ${shanClock(left)}',
@@ -415,6 +409,9 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                         final endsAt = _roomEndsAtMs[asInt(room['id'])];
                         final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
                         return GameRoomGridTile(
+                          tint: ShanPalette.feltMid,
+                          privateAccent: ShanPalette.rail,
+                          pulsePeople: true,
                           title: GameRoomsShell.roomTitle(room, fallback: 'စားပွဲ'),
                           subtitle: [
                             '${asInt(room['member_count'])}/6 ဦး',

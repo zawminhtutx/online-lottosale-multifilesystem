@@ -24,6 +24,10 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   bool loading = true, busy = false;
   String? error;
   Timer? _timer;
+  final _name = TextEditingController();
+  final _roomId = TextEditingController();
+  int _rentHours = 1;
+  int _seats = 4;
 
   @override
   void initState() {
@@ -37,6 +41,8 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _name.dispose();
+    _roomId.dispose();
     super.dispose();
   }
 
@@ -69,69 +75,30 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   }
 
   Future<void> _create() async {
-    final name = TextEditingController();
-    final perCard = TextEditingController(text: '${terms['per_card'] ?? 100}');
-    final baseStake = TextEditingController(text: '${terms['base_stake'] ?? 0}');
-    var seats = 4;
-    var rentHours = 1;
-    var settleAll = terms['settle_all'] == true;
-    final made = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => AlertDialog(
-        title: const Text('ဘစ်ဂျူး စားပွဲ ဖွင့်မည်'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          DropdownButtonFormField<int>(initialValue: rentHours, decoration: InputDecoration(labelText: 'အခန်းအချိန် (တစ်နာရီ ${rent['hour_price'] ?? 0} point)'),
-            items: [for (var n = 1; n <= 24; n++) DropdownMenuItem(value: n, child: Text('$n နာရီ — ${n * ((rent['hour_price'] as num?)?.toInt() ?? 0)} point'))],
-            onChanged: (v) => setLocal(() => rentHours = v ?? 1)),
-          TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'စားပွဲအမည်', hintText: 'ဥပမာ သူငယ်ချင်းများ')),
-          DropdownButtonFormField<int>(
-            initialValue: seats,
-            decoration: const InputDecoration(labelText: 'ထိုင်ခုံ'),
-            items: [for (var n = 2; n <= 4; n += 1) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
-            onChanged: (value) { if (value != null) setLocal(() => seats = value); },
-          ),
-          TextField(controller: perCard, keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(labelText: 'ကဒ်တစ်ချပ် (point)', helperText: 'အများဆုံး ${terms['per_card_max'] ?? 0}')),
-          TextField(controller: baseStake, keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(labelText: 'ပွဲဝင်ကြေး (point)', helperText: 'အများဆုံး ${terms['base_stake_max'] ?? 0} — မလိုပါက ၀')),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: settleAll,
-            onChanged: (value) => setLocal(() => settleAll = value),
-            title: const Text('ပတ်လှည့်ရှင်း'),
-            subtitle: const Text('ကစားသမားအားလုံး အချင်းချင်း ရှင်းမည် — ပိတ်ထားပါက နိုင်သူသာ ရှင်းယူမည်'),
-          ),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖွင့်မည်')),
-        ],
-      )),
-    );
-    if (made != true || !mounted) return;
     Map? created;
+    final name = _name.text.trim();
     await _act(() async {
       created = await Api.instance.post('/big2/rooms', {
-        if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
-        'seats': seats,
-        'per_card': int.tryParse(perCard.text.trim()) ?? 0,
-        'base_stake': int.tryParse(baseStake.text.trim()) ?? 0,
-        'settle_all': settleAll,
-        'rent_hours': rentHours,
+        if (name.isNotEmpty) 'name': name,
+        'seats': _seats,
+        'per_card': asInt(terms['per_card']),
+        'base_stake': asInt(terms['base_stake']),
+        'settle_all': terms['settle_all'] == true,
+        'rent_hours': _rentHours,
         'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
       }) as Map;
     });
     if (mounted && created != null) {
-      await GameRoomsShell.showCreatedRoomId(context, roomId: created!['id'], name: name.text.trim());
+      _name.clear();
+      GameRoomsShell.announceCreatedRoom(context, roomId: created!['id'], name: name);
     }
   }
 
   Future<void> _joinById() async {
-    final id = await GameRoomsShell.promptJoinByRoomId(context);
-    if (id == null || !mounted) return;
+    final id = int.tryParse(_roomId.text.trim());
+    if (id == null || id <= 0) return;
     await _open({'id': id, 'kind': 'private', 'joined': false});
+    if (mounted) _roomId.clear();
   }
 
   Future<void> _open(Map room) async {
@@ -163,6 +130,7 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
     final me = context.watch<Session>().user?['id'];
     final publicRooms = rooms.cast<Map>().where((r) => r['kind'] == 'public').toList();
     final privateRooms = rooms.cast<Map>().where((r) => r['kind'] != 'public').toList();
+    final hourPrice = (rent['hour_price'] as num?)?.toInt() ?? 0;
     return GameRoomsShell(
       title: 'ဘစ်ဂျူး (Big 2)',
       actions: [
@@ -173,24 +141,32 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
           : error != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('ဘစ်ဂျူး ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
               : GameRoomLobbyScroll(
-                  actions: [
-                    GameRoomGridAction(
-                      image: GameRoomsShell.createIcon,
-                      title: 'စားပွဲ ဖွင့်မည်',
-                      subtitle: 'ကိုယ်ပိုင် စားပွဲ + Room ID',
-                      color: const Color(0xffc9a227),
-                      enabled: !busy,
-                      onTap: _create,
-                    ),
-                    GameRoomGridAction(
-                      icon: Icons.pin_outlined,
-                      title: 'Room ID ဝင်မည်',
-                      subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
-                      color: const Color(0xff0f766e),
-                      enabled: !busy,
-                      onTap: _joinById,
-                    ),
-                  ],
+                  header: GameRoomInlineForms(
+                    nameController: _name,
+                    roomIdController: _roomId,
+                    rentHours: _rentHours,
+                    onHoursChanged: (v) => setState(() => _rentHours = v),
+                    hourPrice: hourPrice,
+                    busy: busy,
+                    onCreate: _create,
+                    onJoin: _joinById,
+                    extras: Row(children: [
+                      SizedBox(
+                        width: 120,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _seats,
+                          dropdownColor: const Color(0xff143326),
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          decoration: gameRoomFieldDecoration(label: 'ထိုင်ခုံ'),
+                          items: [for (var n = 2; n <= 4; n++) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
+                          onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text('ကဒ် ${terms['per_card'] ?? 0} · ဝင်ကြေး ${terms['base_stake'] ?? 0}',
+                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                    ]),
+                  ),
                   sections: [
                     ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
                     ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),

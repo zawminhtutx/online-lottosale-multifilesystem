@@ -786,7 +786,7 @@ class RussianTable extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(1.5),
                   decoration: const BoxDecoration(
-                    color: Color(0xff0b171b),
+                    color: Color(0xff0a1a12),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(

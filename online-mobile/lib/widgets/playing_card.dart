@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/game_assets.dart';
+import 'shan/shan_palette.dart';
 
 /// The common face and back used by every card game in the mobile app.
 class PlayingCardView extends StatelessWidget {
@@ -29,9 +30,7 @@ class PlayingCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The reference card has a broad, uncluttered face: one rank/suit index at the top left and
-    // a single large suit mark in the middle. Keeping that layout at every size makes compressed
-    // hands easier to read on phones.
+    // Cream face + gold edge — shared StudioAMK-style look across all five tables.
     final width = height * .72;
     if (card == null) return PlayingCardBack(height: height);
     final suit = _suits['${card!['suit']}'] ?? '';
@@ -39,67 +38,76 @@ class PlayingCardView extends StatelessWidget {
         card!['joker'] == true || '${card!['rank']}'.toUpperCase() == 'JOKER';
     final red =
         suit == '♥' || suit == '♦' || (joker && card!['color'] == 'red');
-    final ink = red ? const Color(0xffc5263a) : const Color(0xff17202e);
+    final ink = red ? ShanPalette.crimson : ShanPalette.ink;
     final rank = joker ? 'JK' : '${card!['rank']}';
+    final radius = BorderRadius.circular(height * .055);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 130),
       transform: Matrix4.translationValues(0, lifted ? -10 : 0, 0),
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: const Color(0xfff5f5f3),
-        borderRadius: BorderRadius.circular(height * .045),
+        color: ShanPalette.cream,
+        borderRadius: radius,
         border: Border.all(
-          color: lifted ? const Color(0xffffc84d) : const Color(0xffb9b8b1),
-          width: lifted ? 2.5 : 1.1,
+          color: lifted ? ShanPalette.gold : const Color(0xffd4c49a),
+          width: lifted ? 2.4 : 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: lifted ? const Color(0x997a451b) : Colors.black45,
-            blurRadius: lifted ? 7 : 3,
+            color: lifted ? const Color(0x997a451b) : Colors.black54,
+            blurRadius: lifted ? 8 : 4,
             offset: const Offset(1, 2),
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          if (joker && rummyJokerArtwork)
-            Positioned.fill(child: _RummyJokerArtwork(red: red, height: height))
-          else ...[
-          Positioned(
-            left: height * .075,
-            top: height * .055,
-            child: _corner(rank, suit, ink, height),
-          ),
-          Align(
-            // Keep the pip below the corner index. Centering a large Unicode suit glyph vertically
-            // makes its upper edge collide with the rank on short cards in a fanned hand.
-            alignment: pipAlignment,
-            child: joker
-                ? RotatedBox(
-                    quarterTurns: 3,
-                    child: Text(
-                      'JOKER',
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: height * .17,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: ShanPalette.goldSoft.withValues(alpha: .35), width: 1),
+                ),
+              ),
+            ),
+            if (joker && rummyJokerArtwork)
+              Positioned.fill(child: _RummyJokerArtwork(red: red, height: height))
+            else ...[
+              Positioned(
+                left: height * .075,
+                top: height * .055,
+                child: _corner(rank, suit, ink, height),
+              ),
+              Align(
+                alignment: pipAlignment,
+                child: joker
+                    ? RotatedBox(
+                        quarterTurns: 3,
+                        child: Text(
+                          'JOKER',
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: height * .17,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      )
+                    : Text(
+                        suit,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: height * .53,
+                          height: 1,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  )
-                : Text(
-                    suit,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: height * .53,
-                      height: 1,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-          ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -184,52 +192,46 @@ class PlayingCardBack extends StatelessWidget {
   final double height;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: height * .72,
-    height: height,
-    padding: EdgeInsets.all(height * .045),
-    decoration: BoxDecoration(
-      color: const Color(0xfff4efe4),
-      borderRadius: BorderRadius.circular(height * .065),
-      boxShadow: const [
-        BoxShadow(color: Colors.black45, blurRadius: 3, offset: Offset(1, 2)),
-      ],
-    ),
-    child: Container(
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(height * .055);
+    return Container(
+      width: height * .72,
+      height: height,
+      padding: EdgeInsets.all(height * .04),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xffa63e50), Color(0xff762b3d)],
-        ),
-        borderRadius: BorderRadius.circular(height * .045),
-        border: Border.all(
-          color: const Color(0xffe2b7a8),
-          width: height * .018,
-        ),
+        color: ShanPalette.cream,
+        borderRadius: radius,
+        boxShadow: const [
+          BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(1, 2)),
+        ],
       ),
-      child: Center(
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Icon(
-              Icons.auto_awesome,
-              color: const Color(0x55ffe4c3),
-              size: height * .48,
-            ),
-            Text(
-              '♠',
-              style: TextStyle(
-                color: const Color(0xfff4d7b6),
-                fontSize: height * .36,
-                shadows: const [
-                  Shadow(color: Color(0xff4b1725), blurRadius: 2),
-                ],
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [ShanPalette.backRed, ShanPalette.backRedDark],
+          ),
+          borderRadius: BorderRadius.circular(height * .04),
+          border: Border.all(color: ShanPalette.goldSoft, width: height * .018),
+        ),
+        child: Center(
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(Icons.auto_awesome, color: ShanPalette.gold.withValues(alpha: .35), size: height * .45),
+              Text(
+                '♠',
+                style: TextStyle(
+                  color: ShanPalette.gold,
+                  fontSize: height * .34,
+                  shadows: const [Shadow(color: Color(0xff4b1725), blurRadius: 2)],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
-import 'dart:math' as math;
 
-import '../widgets/playing_card.dart';
+import '../widgets/shan/shan_card.dart';
+import '../widgets/shan/shan_chip_stack.dart';
+import '../widgets/shan/shan_do_badge.dart';
+import '../widgets/shan/shan_felt.dart';
+import '../widgets/shan/shan_palette.dart';
+import '../widgets/shan/shan_seat_frame.dart';
+import '../widgets/shan/shan_win_banner.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
 import 'shan_seats.dart';
@@ -81,9 +86,13 @@ class ShanTable extends StatelessWidget {
     final doHandId = doFromCurrent
         ? (hand == null ? null : hand['id'])
         : (previousResult == null ? null : previousResult['hand_id']);
+    final showBanner = result != null && !hideSettlementCards;
+    final stakeByUser = <Object?, int>{
+      for (final b in bets) b['user_id']: (b['stake'] as num?)?.toInt() ?? 0,
+    };
 
     return Container(
-      decoration: GameTableStyle.background,
+      decoration: GameTableStyle.shanBackground,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 52, 12, 12),
         child: LayoutBuilder(
@@ -97,146 +106,15 @@ class ShanTable extends StatelessWidget {
                 Positioned.fill(
                   left: constraints.maxWidth * .12,
                   right: constraints.maxWidth * .12,
-                  child: Container(
-                    decoration: GameTableStyle.felt(constraints.maxWidth, constraints.maxHeight),
+                  child: ShanFelt(
+                    width: constraints.maxWidth * .76,
+                    height: constraints.maxHeight,
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 80),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (turn != null) ...[
-                                PlayerAvatar(
-                                  userId: turn['banker_user_id'],
-                                  isBot: turn['banker_is_bot'] == true,
-                                  radius: 19,
-                                  backgroundColor: const Color(0xffffd76a),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Text(
-                                turn == null
-                                    ? 'ရှမ်းကိုးမီး'
-                                    : 'ဒိုင် • ${shanPlayerName(members, turn['banker_user_id'], isBot: turn['banker_is_bot'] == true, userId: userId)}',
-                                style: const TextStyle(
-                                  color: Color(0xffffdc91),
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (turn != null &&
-                                  turn['banker_is_bot'] != true &&
-                                  shanPlayerPoints(
-                                        members,
-                                        turn['banker_user_id'],
-                                      ) !=
-                                      null)
-                                Text(
-                                  '  •  ${shanPointLabel(shanPlayerPoints(members, turn['banker_user_id'])!)} point',
-                                  style: const TextStyle(
-                                    color: Color(0xffbfe6c9),
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              if (turn != null)
-                                Container(
-                                  margin: const EdgeInsets.only(left: 8),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xcc0d2420),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: const Color(0x66ffdc91),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'လက် ${hand?['number'] ?? (turn['hands_played'] as num? ?? 0).toInt()} / ၅',
-                                    style: const TextStyle(
-                                      color: Color(0xffffdc91),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              // What the banker has left to pay with — the bot's bankroll or the player's, the
-                              // same figure the turn ends on when it can no longer cover the minimum bet.
-                              if (turn?['remaining_bankroll'] is num)
-                                Container(
-                                  margin: const EdgeInsets.only(left: 6),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xcc0d2420),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: const Color(0x66bfe6c9),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'မတည်ကျန် ${shanPointLabel(turn!['remaining_bankroll'] as num)}',
-                                    style: const TextStyle(
-                                      color: Color(0xffbfe6c9),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              if (turn?['player_win_fee_percent'] != null)
-                                Text(
-                                  '  •  အနိုင် ${turn!['player_win_fee_percent']}%  ဒိုင်အမြတ် ${turn['banker_profit_fee_percent']}%',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              if (turn?['player_win_target'] != null)
-                                Text(
-                                  '  •  ရည်မှန်း ${turn!['player_win_target']}% (အာမမခံ)',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              // The betting window the admin set: it counts down to the deal, and for a seat that
-                              // has not staked yet it is the time left to do so — a lone player who lets it run out
-                              // loses the seat (src/services/shan-idle-bettors.js).
-                              if (hand?['auto_deal_at'] is num)
-                                Builder(
-                                  builder: (_) {
-                                    final left =
-                                        (((hand!['auto_deal_at'] as num)
-                                                        .toInt() -
-                                                    DateTime.now()
-                                                        .millisecondsSinceEpoch) /
-                                                1000)
-                                            .ceil()
-                                            .clamp(0, 180);
-                                    final mine =
-                                        bet != null && bet['status'] == 'held';
-                                    return Text(
-                                      '  •  ${mine ? 'ဖဲဝေရန်' : 'လောင်းရန်'} $left စက္ကန့်',
-                                      style: TextStyle(
-                                        color: mine
-                                            ? Colors.white70
-                                            : const Color(0xffffc9a3),
-                                        fontSize: 10,
-                                        fontWeight: mine
-                                            ? FontWeight.normal
-                                            : FontWeight.bold,
-                                      ),
-                                    );
-                                  },
-                                ),
-                            ],
-                          ),
+                          _BankerHeader(turn: turn, hand: hand, members: members, userId: userId, bet: bet),
                           _CardRow(
                             cards: bankerCards,
                             hiddenCount:
@@ -250,102 +128,40 @@ class ShanTable extends StatelessWidget {
                           ),
                           if (bets.isNotEmpty)
                             SizedBox(
-                              height: 53,
+                              height: 58,
                               child: SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    ...bets.map(
-                                      (bet) => _BetChips(
+                                    for (final betRow in bets)
+                                      _PotChip(
                                         key: ValueKey(
-                                          '${hand?['id']}-${bet['user_id']}-${bet['stake']}',
+                                          '${hand?['id']}-${betRow['user_id']}-${betRow['stake']}',
                                         ),
-                                        stake: bet['stake'] as int,
+                                        stake: betRow['stake'] as int,
                                         label: shanPlayerName(
                                           members,
-                                          bet['user_id'],
-                                          isBot: bet['is_bot'] == true,
+                                          betRow['user_id'],
+                                          isBot: betRow['is_bot'] == true,
                                           userId: userId,
                                         ),
-                                        points: bet['is_bot'] == true
+                                        points: betRow['is_bot'] == true
                                             ? null
-                                            : shanPlayerPoints(
-                                                members,
-                                                bet['user_id'],
-                                              ),
+                                            : shanPlayerPoints(members, betRow['user_id']),
+                                        from: _chipOrigin(
+                                          betRow['user_id'],
+                                          userId,
+                                          seats,
+                                          banker && turn!['banker_user_id'] == betRow['user_id'],
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),
                             )
                           else
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (opponents.isNotEmpty)
-                                  ...opponents
-                                      .take(3)
-                                      .map(
-                                        (player) => Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 5,
-                                          ),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              PlayerAvatar(
-                                                userId: player['user_id'],
-                                                isBot: player['is_bot'] == true,
-                                                radius: 11,
-                                                backgroundColor: const Color(0xffffd38c),
-                                              ),
-                                              Text(
-                                                '${shanPlayerName(members, player['user_id'], isBot: player['is_bot'] == true, userId: userId)} • ${player['card_count']} ချပ်',
-                                                style: const TextStyle(
-                                                  color: Colors.white70,
-                                                  fontSize: 10,
-                                                ),
-                                              ),
-                                              if (player['is_bot'] != true &&
-                                                  shanPlayerPoints(
-                                                        members,
-                                                        player['user_id'],
-                                                      ) !=
-                                                      null)
-                                                Text(
-                                                  '${shanPointLabel(shanPlayerPoints(members, player['user_id'])!)} point',
-                                                  style: const TextStyle(
-                                                    color: Color(0xffbfe6c9),
-                                                    fontSize: 9,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                if (opponents.isEmpty)
-                                  Text(
-                                    turn == null
-                                        ? 'ပွဲအသစ် စောင့်ဆိုင်းနေသည်'
-                                        : hand == null
-                                        ? 'လက်အသစ် စောင့်ဆိုင်းနေသည်'
-                                        : (hand['status'] == 'settled' &&
-                                                  (turn['hands_played']
-                                                                  as num? ??
-                                                              0)
-                                                          .toInt() >=
-                                                      5
-                                              ? 'ပွဲပြီးပါပြီ — ပွဲအသစ် စတင်မည်'
-                                              : 'လက် ${hand['number']} / ၅'),
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                            _IdleHint(turn: turn, hand: hand, opponents: opponents, members: members, userId: userId),
                           _CardRow(
                             cards: playerCards,
                             hiddenCount: 0,
@@ -374,7 +190,13 @@ class ShanTable extends StatelessWidget {
                 for (var i = 0; i < seats.length; i++) ...[
                   Align(
                     alignment: shanSeatPosition(i, seats.length),
-                    child: _SeatAvatar(member: seats[i]),
+                    child: ShanSeatFrame(
+                      member: seats[i],
+                      isBanker: turn != null &&
+                          turn['banker_is_bot'] != true &&
+                          seats[i]['id'] == turn['banker_user_id'],
+                      stake: stakeByUser[seats[i]['id']],
+                    ),
                   ),
                   if (playing && !hideSettlementCards)
                     for (final player in opponents.where(
@@ -405,7 +227,7 @@ class ShanTable extends StatelessWidget {
                   Positioned.fill(
                     child: IgnorePointer(
                       child: Center(
-                        child: _DoBadge(
+                        child: ShanDoBadge(
                           key: ValueKey(
                             'do-$doHandId-$userId-$ownDo-$bankerDo',
                           ),
@@ -418,6 +240,23 @@ class ShanTable extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (showBanner)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Center(
+                        child: ShanWinBanner(
+                          key: ValueKey('banner-${hand?['id']}-${result['outcome']}'),
+                          won: result['outcome'] == 'win',
+                          title: result['outcome'] == 'win'
+                              ? 'နိုင်သည်'
+                              : 'ရှုံးသည်',
+                          subtitle: result['outcome'] == 'win'
+                              ? '+${result['payout']} (အကောက် ${result['fee']})'
+                              : '-${(result['stake'] as int) * (result['multiplier'] as int)}',
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -425,189 +264,249 @@ class ShanTable extends StatelessWidget {
       ),
     );
   }
-}
 
-class _DoBadge extends StatelessWidget {
-  const _DoBadge({super.key, required this.label});
-  final String label;
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: 1),
-    duration: const Duration(milliseconds: 2400),
-    builder: (context, t, child) => Opacity(
-      opacity: math.sin(math.pi * t).clamp(0.0, 1.0),
-      child: Transform.scale(
-        scale: .7 + .3 * Curves.easeOutBack.transform((t * 3).clamp(0.0, 1.0)),
-        child: child,
-      ),
-    ),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xee3e2d0b),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 8)],
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Color(0xffffdd83),
-          fontSize: 22,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    ),
-  );
-}
-
-class _SeatAvatar extends StatelessWidget {
-  const _SeatAvatar({required this.member});
-  final Map member;
-
-  @override
-  Widget build(BuildContext context) {
-    final bot = member['is_bot'] == true;
-    final name = bot
-        ? 'Bot'
-        : '${member['name_mm'] ?? member['name'] ?? member['username'] ?? 'Player'}';
-    final points = bot
-        ? null
-        : member['points'] is num
-        ? (member['points'] as num).toInt()
-        : null;
-    final username = '${member['username'] ?? ''}';
-    return SizedBox(
-      width: 78,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PlayerAvatar(
-            userId: member['id'] ?? member['user_id'],
-            username: member['username'],
-            isBot: bot,
-            radius: 17,
-          ),
-          Text(
-            name.isEmpty ? 'Player' : name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 10),
-          ),
-          if (!bot && username.isNotEmpty)
-            Text(
-              '@$username',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white54, fontSize: 8),
-            ),
-          if (points != null)
-            Container(
-              margin: const EdgeInsets.only(top: 1),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xcc0d2420),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0x66ffdc91)),
-              ),
-              child: Text(
-                '${shanPointLabel(points)} point',
-                maxLines: 1,
-                style: const TextStyle(
-                  color: Color(0xffffdc91),
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+  Alignment _chipOrigin(Object? bettorId, Object? viewerId, List<Map> seats, bool isBankerSelf) {
+    if (bettorId == viewerId) return const Alignment(0, .72);
+    if (isBankerSelf) return const Alignment(0, -.55);
+    final index = seats.indexWhere((s) => s['id'] == bettorId);
+    if (index < 0) return const Alignment(0, .2);
+    return shanSeatPosition(index, seats.length);
   }
 }
 
-class _BetChips extends StatelessWidget {
-  const _BetChips({
-    super.key,
-    required this.stake,
-    required this.label,
-    this.points,
+class _BankerHeader extends StatelessWidget {
+  const _BankerHeader({
+    required this.turn,
+    required this.hand,
+    required this.members,
+    required this.userId,
+    required this.bet,
   });
-  final int stake;
-  final String label;
-  final int? points;
+  final Map? turn;
+  final Map? hand;
+  final List members;
+  final Object? userId;
+  final Map? bet;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: 1),
-    duration: const Duration(milliseconds: 450),
-    curve: Curves.easeOutBack,
-    builder: (context, value, child) =>
-        Transform.translate(offset: Offset(0, 20 * (1 - value)), child: child),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 55,
-            height: 28,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                for (var i = 0; i < 3; i++)
-                  Positioned(
-                    left: i * 13.0,
-                    child: Container(
-                      width: 27,
-                      height: 27,
-                      decoration: BoxDecoration(
-                        color: [
-                          const Color(0xffd04143),
-                          const Color(0xff2469b3),
-                          const Color(0xffe3b351),
-                        ][i],
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black45,
-                            blurRadius: 3,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white70),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (turn != null) ...[
+          PlayerAvatar(
+            userId: turn!['banker_user_id'],
+            isBot: turn!['banker_is_bot'] == true,
+            radius: 19,
+            backgroundColor: const Color(0xffffd76a),
           ),
+          const SizedBox(width: 8),
+        ],
+        Text(
+          turn == null
+              ? 'ရှမ်းကိုးမီး'
+              : 'ဒိုင် • ${shanPlayerName(members, turn!['banker_user_id'], isBot: turn!['banker_is_bot'] == true, userId: userId)}',
+          style: const TextStyle(
+            color: ShanPalette.gold,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        if (turn != null &&
+            turn!['banker_is_bot'] != true &&
+            shanPlayerPoints(members, turn!['banker_user_id']) != null)
           Text(
-            '$label • ထိုးငွေ $stake',
+            '  •  ${shanPointLabel(shanPlayerPoints(members, turn!['banker_user_id'])!)} point',
             style: const TextStyle(
-              color: Color(0xffffdc91),
+              color: Color(0xffbfe6c9),
               fontSize: 10,
               fontWeight: FontWeight.bold,
             ),
           ),
-          if (points != null)
-            Text(
-              '${shanPointLabel(points!)} point',
-              style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9),
+        if (turn != null)
+          Container(
+            margin: const EdgeInsets.only(left: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xcc0d2420),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: ShanPalette.gold.withValues(alpha: .4)),
             ),
-        ],
-      ),
-    ),
-  );
+            child: Text(
+              'လက် ${hand?['number'] ?? (turn!['hands_played'] as num? ?? 0).toInt()} / ၅',
+              style: const TextStyle(
+                color: ShanPalette.gold,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        if (turn?['remaining_bankroll'] is num)
+          Container(
+            margin: const EdgeInsets.only(left: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xcc0d2420),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0x66bfe6c9)),
+            ),
+            child: Text(
+              'မတည်ကျန် ${shanPointLabel(turn!['remaining_bankroll'] as num)}',
+              style: const TextStyle(
+                color: Color(0xffbfe6c9),
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        if (turn?['player_win_fee_percent'] != null)
+          Text(
+            '  •  အနိုင် ${turn!['player_win_fee_percent']}%  ဒိုင်အမြတ် ${turn!['banker_profit_fee_percent']}%',
+            style: const TextStyle(color: Colors.white70, fontSize: 10),
+          ),
+        if (turn?['player_win_target'] != null)
+          Text(
+            '  •  ရည်မှန်း ${turn!['player_win_target']}% (အာမမခံ)',
+            style: const TextStyle(color: Colors.white70, fontSize: 10),
+          ),
+        if (hand?['auto_deal_at'] is num)
+          Builder(
+            builder: (_) {
+              final left =
+                  (((hand!['auto_deal_at'] as num).toInt() -
+                              DateTime.now().millisecondsSinceEpoch) /
+                          1000)
+                      .ceil()
+                      .clamp(0, 180);
+              final mine = bet != null && bet!['status'] == 'held';
+              return Text(
+                '  •  ${mine ? 'ဖဲဝေရန်' : 'လောင်းရန်'} $left စက္ကန့်',
+                style: TextStyle(
+                  color: mine ? Colors.white70 : const Color(0xffffc9a3),
+                  fontSize: 10,
+                  fontWeight: mine ? FontWeight.normal : FontWeight.bold,
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _IdleHint extends StatelessWidget {
+  const _IdleHint({
+    required this.turn,
+    required this.hand,
+    required this.opponents,
+    required this.members,
+    required this.userId,
+  });
+  final Map? turn;
+  final Map? hand;
+  final List opponents;
+  final List members;
+  final Object? userId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (opponents.isNotEmpty)
+          ...opponents.take(3).map(
+            (player) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PlayerAvatar(
+                    userId: player['user_id'],
+                    isBot: player['is_bot'] == true,
+                    radius: 11,
+                    backgroundColor: const Color(0xffffd38c),
+                  ),
+                  Text(
+                    '${shanPlayerName(members, player['user_id'], isBot: player['is_bot'] == true, userId: userId)} • ${player['card_count']} ချပ်',
+                    style: const TextStyle(color: Colors.white70, fontSize: 10),
+                  ),
+                  if (player['is_bot'] != true &&
+                      shanPlayerPoints(members, player['user_id']) != null)
+                    Text(
+                      '${shanPointLabel(shanPlayerPoints(members, player['user_id'])!)} point',
+                      style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (opponents.isEmpty)
+          Text(
+            turn == null
+                ? 'ပွဲအသစ် စောင့်ဆိုင်းနေသည်'
+                : hand == null
+                ? 'လက်အသစ် စောင့်ဆိုင်းနေသည်'
+                : (hand!['status'] == 'settled' &&
+                          (turn!['hands_played'] as num? ?? 0).toInt() >= 5
+                      ? 'ပွဲပြီးပါပြီ — ပွဲအသစ် စတင်မည်'
+                      : 'လက် ${hand!['number']} / ၅'),
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+      ],
+    );
+  }
+}
+
+class _PotChip extends StatelessWidget {
+  const _PotChip({
+    super.key,
+    required this.stake,
+    required this.label,
+    required this.from,
+    this.points,
+  });
+  final int stake;
+  final String label;
+  final Alignment from;
+  final int? points;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 620),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, child) {
+          // Slide from seat-ish offset into the pot row.
+          final dy = (from.y.clamp(-1.0, 1.0)) * 28 * (1 - t);
+          final dx = (from.x.clamp(-1.0, 1.0)) * 36 * (1 - t);
+          return Transform.translate(
+            offset: Offset(dx, dy),
+            child: Opacity(opacity: .4 + .6 * t, child: Transform.scale(scale: .75 + .25 * t, child: child)),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ShanChipStack(stake: stake, size: 26),
+              Text(
+                '$label • ထိုးငွေ $stake',
+                style: const TextStyle(
+                  color: ShanPalette.gold,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (points != null)
+                Text(
+                  '${shanPointLabel(points!)} point',
+                  style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9),
+                ),
+            ],
+          ),
+        ),
+      );
 }
 
 class _CardRow extends StatelessWidget {
@@ -628,89 +527,35 @@ class _CardRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (cards.isEmpty && hiddenCount == 0)
+    if (cards.isEmpty && hiddenCount == 0) {
       return SizedBox(
         height: height,
         child: Center(
           child: Text(label, style: const TextStyle(color: Colors.white38)),
         ),
       );
+    }
     return SizedBox(
       height: height,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          for (
-            var i = 0;
-            i < (cards.isNotEmpty ? cards.length : hiddenCount);
-            i++
-          )
+          for (var i = 0; i < (cards.isNotEmpty ? cards.length : hiddenCount); i++)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: _PlayingCard(
+              child: ShanDealCard(
                 key: ValueKey(
                   '$handId-$label-$i-${cards.isEmpty ? 'back' : cards[i]}',
                 ),
                 card: cards.isEmpty ? null : cards[i] as Map,
                 height: height,
-                delay: i * 2 + dealOffset,
+                delayIndex: i + dealOffset,
+                flipToFace: cards.isNotEmpty,
               ),
             ),
         ],
       ),
-    );
-  }
-}
-
-class _PlayingCard extends StatelessWidget {
-  const _PlayingCard({
-    super.key,
-    required this.card,
-    required this.height,
-    required this.delay,
-  });
-  final Map? card;
-  final double height;
-  final int delay;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 550 + delay * 300),
-      builder: (context, value, child) {
-        final start = delay * 300 / (550 + delay * 300);
-        final progress = Curves.easeOutCubic.transform(
-          ((value - start) / (1 - start)).clamp(0.0, 1.0),
-        );
-        return Opacity(
-          opacity: progress == 0 ? 0 : 1,
-          child: Transform.translate(
-            offset: Offset(0, -70 * (1 - progress)),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                child!,
-                if (progress > 0 && progress < .8)
-                  Positioned(
-                    right: -14,
-                    top: -18,
-                    child: Transform.rotate(
-                      angle: -.5,
-                      child: const Icon(
-                        Icons.back_hand,
-                        color: Color(0xffe4b994),
-                        size: 25,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-      child: PlayingCardView(card: card, height: height),
     );
   }
 }

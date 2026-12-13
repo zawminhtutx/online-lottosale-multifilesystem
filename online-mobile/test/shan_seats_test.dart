@@ -9,8 +9,8 @@ void main() {
       [{'id': 99, 'user_id': 3, 'is_bot': true}, {'id': 100, 'user_id': 2}], 1, 1,
     );
     expect(seats.map((seat) => seat['id']).toList(), [2, 3]);
-    expect(shanPlayerCardsPosition(2, 1, seats), shanSeatPosition(0, cards: true));
-    expect(shanPlayerCardsPosition(3, 1, seats), shanSeatPosition(1, cards: true));
+    expect(shanPlayerCardsPosition(2, 1, seats), shanSeatPosition(0, seats.length, cards: true));
+    expect(shanPlayerCardsPosition(3, 1, seats), shanSeatPosition(1, seats.length, cards: true));
     expect(shanPlayerCardsPosition(1, 1, seats), const Alignment(0, .56));
   });
 }

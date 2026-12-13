@@ -47,7 +47,7 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
             : const Color(0xffffdc91);
 
     return Scaffold(
-      backgroundColor: const Color(0xff090d19),
+      backgroundColor: const Color(0xff050c09),
       body: Container(
         decoration: GameTableStyle.background,
         child: SafeArea(

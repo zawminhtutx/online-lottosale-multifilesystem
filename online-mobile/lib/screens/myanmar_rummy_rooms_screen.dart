@@ -25,6 +25,10 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   Timer? _timer;
   final _presence = Presence(scope: 'game-room');
   StreamSubscription<String>? _live;
+  final _name = TextEditingController();
+  final _roomId = TextEditingController();
+  int _rentHours = 1;
+  int _seats = 3;
 
   @override
   void initState() {
@@ -44,6 +48,8 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     _timer?.cancel();
     unawaited(_live?.cancel() ?? Future<void>.value());
     _presence.dispose();
+    _name.dispose();
+    _roomId.dispose();
     super.dispose();
   }
 
@@ -59,9 +65,10 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   }
 
   Future<void> _joinById() async {
-    final id = await GameRoomsShell.promptJoinByRoomId(context);
-    if (id == null || !mounted) return;
+    final id = int.tryParse(_roomId.text.trim());
+    if (id == null || id <= 0) return;
     await _open({'id': id, 'joined': false, 'kind': 'private'});
+    if (mounted) _roomId.clear();
   }
 
   Future<void> _open(Map room) async {
@@ -76,56 +83,39 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   }
 
   Future<void> _create() async {
-    final name = TextEditingController();
-    final fee = TextEditingController(text: '0');
-    final rate = TextEditingController(text: '0');
+    if (policy == null || busy) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲအမည် ထည့်ပါ')));
+      return;
+    }
     final allowed = ((policy?['loneCards'] as Map?)?['allowedFaces'] as List? ?? const []).whereType<Map>().toList();
-    final selected = <int>{for (var i = 0; i < allowed.length; i++) i};
-    var jokers = (policy?['loneCards'] as Map?)?['allowJokers'] == true;
-    var seats = 3;
-    var rentHours = 1;
-    var allowAllJokers = true;
-    var jokerLimit = 4;
-    final result = await showDialog<Map>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
-      title: const Text('ပိုကာ စားပွဲဖွင့်မည်'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        DropdownButtonFormField<int>(initialValue: rentHours, decoration: InputDecoration(labelText: 'အခန်းအချိန် (တစ်နာရီ ${rent['hour_price'] ?? 0} point)'),
-          items: [for (var n = 1; n <= 24; n++) DropdownMenuItem(value: n, child: Text('$n နာရီ — ${n * ((rent['hour_price'] as num?)?.toInt() ?? 0)} point'))],
-          onChanged: (v) => update(() => rentHours = v ?? 1)),
-        TextField(controller: name, decoration: const InputDecoration(labelText: 'စားပွဲအမည်')),
-        TextField(controller: fee, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'ဂိမ်းကြေး (အများဆုံး ${policy?['maxGameFee']})')),
-        TextField(controller: rate, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'လုံးဖဲတစ်လုံးနှုန်း (အများဆုံး ${policy?['maxLoneRate']})')),
-        DropdownButtonFormField<int>(initialValue: seats, decoration: const InputDecoration(labelText: 'ကစားအိမ်'),
-          items: [for (final n in [3, 4, 5]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => seats = v ?? 3)),
-        DropdownButtonFormField<int>(initialValue: jokerLimit, decoration: const InputDecoration(labelText: 'ဖဲအုပ်တစ်အုပ်ရှိ Joker အများဆုံး'),
-          items: [for (final n in [0, 1, 2, 3, 4]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => jokerLimit = v ?? 2)),
-        SwitchListTile(dense: true, title: const Text('Joker သာပါသော ဖဲအုပ်ခွင့်ပြုသည်'), value: allowAllJokers, onChanged: (v) => update(() => allowAllJokers = v)),
-        const Text('Pure sequence မဖြစ်မနေ လိုအပ်သည်။ အောက်အိမ်စားဖဲနှင့် နံပါတ်တူဖဲများကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
-        for (var i = 0; i < allowed.length; i++) CheckboxListTile(dense: true, value: selected.contains(i),
-          title: Text('${allowed[i]['rank']} ${allowed[i]['suit']}'), onChanged: (value) => update(() { if (value == true) { selected.add(i); } else { selected.remove(i); } })),
-        if ((policy?['loneCards'] as Map?)?['allowJokers'] == true)
-          CheckboxListTile(dense: true, value: jokers, title: const Text('Joker လုံးဖဲ'), onChanged: (value) => update(() => jokers = value == true)),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('မလုပ်တော့ပါ')),
-        FilledButton(onPressed: () {
-          final amount = int.tryParse(fee.text), loneRate = int.tryParse(rate.text);
-          if (name.text.trim().isEmpty || amount == null || loneRate == null || amount < 0 || loneRate < 0 ||
-              amount > (policy?['maxGameFee'] as num? ?? 0) || loneRate > (policy?['maxLoneRate'] as num? ?? 0)) { return; }
-          Navigator.pop(context, {'name': name.text.trim(), 'seats': seats, 'rent_hours': rentHours,
-            'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0, 'settings': {
-            'gameFee': amount, 'loneRate': loneRate, 'loneCards': {'faces': selected.map((i) => allowed[i]).toList(), 'includeJokers': jokers},
-            'requirePure': true, 'allowAllJokers': allowAllJokers,
-            'maxJokersPerMeld': jokerLimit, 'allowDiscardDrawn': true,
-          }});
-        }, child: const Text('ဖွင့်မည်'))],
-    )));
-    name.dispose(); fee.dispose(); rate.dispose();
-    if (result == null || !mounted) return;
+    setState(() => busy = true);
     try {
-      final room = await Api.instance.post('/myanmar-rummy/rooms', result) as Map;
-      if (mounted) await GameRoomsShell.showCreatedRoomId(context, roomId: room['id'], name: '${result['name']}');
+      final room = await Api.instance.post('/myanmar-rummy/rooms', {
+        'name': name,
+        'seats': _seats,
+        'rent_hours': _rentHours,
+        'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
+        'settings': {
+          'gameFee': 0,
+          'loneRate': 0,
+          'loneCards': {'faces': allowed, 'includeJokers': (policy?['loneCards'] as Map?)?['allowJokers'] == true},
+          'requirePure': true,
+          'allowAllJokers': true,
+          'maxJokersPerMeld': 4,
+          'allowDiscardDrawn': true,
+        },
+      }) as Map;
+      if (!mounted) return;
+      _name.clear();
+      GameRoomsShell.announceCreatedRoom(context, roomId: room['id'], name: name);
       await _open({...room, 'joined': true});
-    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -133,6 +123,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     final me = context.watch<Session>().user?['id'];
     final publicRooms = rooms.whereType<Map>().where((r) => r['kind'] == 'public').toList();
     final privateRooms = rooms.whereType<Map>().where((r) => r['kind'] != 'public').toList();
+    final hourPrice = (rent['hour_price'] as num?)?.toInt() ?? 0;
     return GameRoomsShell(
       title: 'ပိုကာ စားပွဲများ',
       actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh), color: Colors.white)],
@@ -141,25 +132,33 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
           : error != null
               ? Center(child: Text(error!, style: const TextStyle(color: Colors.white70)))
               : GameRoomLobbyScroll(
-                  actions: [
-                    if (policy != null)
-                      GameRoomGridAction(
-                        image: GameRoomsShell.createIcon,
-                        title: 'စားပွဲဖွင့်မည်',
-                        subtitle: 'ကိုယ်ပိုင် စားပွဲ + Room ID',
-                        color: const Color(0xffc9a227),
-                        enabled: !busy,
-                        onTap: _create,
+                  header: GameRoomInlineForms(
+                    nameController: _name,
+                    roomIdController: _roomId,
+                    rentHours: _rentHours,
+                    onHoursChanged: (v) => setState(() => _rentHours = v),
+                    hourPrice: hourPrice,
+                    busy: busy,
+                    requireName: true,
+                    onCreate: policy == null ? null : _create,
+                    onJoin: _joinById,
+                    extras: Row(children: [
+                      SizedBox(
+                        width: 120,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _seats,
+                          dropdownColor: const Color(0xff143326),
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          decoration: gameRoomFieldDecoration(label: 'ကစားအိမ်'),
+                          items: [for (final n in [3, 4, 5]) DropdownMenuItem(value: n, child: Text('$n'))],
+                          onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
+                        ),
                       ),
-                    GameRoomGridAction(
-                      icon: Icons.pin_outlined,
-                      title: 'Room ID ဝင်မည်',
-                      subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
-                      color: const Color(0xff7842a1),
-                      enabled: !busy,
-                      onTap: _joinById,
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Text('Pure လိုအပ် · Joker meld ခွင့်',
+                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                    ]),
+                  ),
                   sections: [
                     ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
                     ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),

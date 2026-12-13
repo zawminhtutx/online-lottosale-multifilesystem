@@ -24,6 +24,10 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
   bool loading = true, busy = false;
   String? error;
   Timer? _timer;
+  final _name = TextEditingController();
+  final _roomId = TextEditingController();
+  int _rentHours = 1;
+  int _seats = 6;
 
   @override
   void initState() {
@@ -37,6 +41,8 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _name.dispose();
+    _roomId.dispose();
     super.dispose();
   }
 
@@ -51,6 +57,7 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
         rooms = list;
         error = null;
         loading = false;
+        if (_seats < 2 || _seats > 6) _seats = (terms['seats'] as num?)?.toInt() ?? 6;
       });
     } catch (e) {
       if (!mounted) return;
@@ -75,69 +82,29 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
   }
 
   Future<void> _create() async {
-    final name = TextEditingController();
-    final betMin = TextEditingController(text: '${terms['bet_min'] ?? 100}');
-    final betMax = TextEditingController(text: '${terms['bet_max'] ?? 10000}');
-    var seats = (terms['seats'] as num?)?.toInt() ?? 6;
-    var rentHours = 1;
-    final made = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => AlertDialog(
-        title: const Text('ဘူကြီး စားပွဲ ဖွင့်မည်'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          DropdownButtonFormField<int>(
-            initialValue: rentHours,
-            decoration: InputDecoration(labelText: 'အခန်းအချိန် (တစ်နာရီ ${rent['hour_price'] ?? 0} point)'),
-            items: [for (var n = 1; n <= 24; n++) DropdownMenuItem(value: n, child: Text('$n နာရီ — ${n * ((rent['hour_price'] as num?)?.toInt() ?? 0)} point'))],
-            onChanged: (v) => setLocal(() => rentHours = v ?? 1),
-          ),
-          TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'စားပွဲအမည်')),
-          DropdownButtonFormField<int>(
-            initialValue: seats,
-            decoration: const InputDecoration(labelText: 'ထိုင်ခုံ'),
-            items: [for (var n = 2; n <= 6; n += 1) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
-            onChanged: (value) { if (value != null) setLocal(() => seats = value); },
-          ),
-          TextField(
-            controller: betMin,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(labelText: 'လောင်းငွေ အနည်းဆုံး', helperText: 'admin max ${terms['bet_max'] ?? 0}'),
-          ),
-          TextField(
-            controller: betMax,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(labelText: 'လောင်းငွေ အများဆုံး', helperText: 'admin max ${terms['bet_max'] ?? 0}'),
-          ),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖွင့်မည်')),
-        ],
-      )),
-    );
-    if (made != true || !mounted) return;
     Map? created;
+    final name = _name.text.trim();
     await _act(() async {
       created = await Api.instance.post('/boogyi/rooms', {
-        if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
-        'seats': seats,
-        'bet_min': int.tryParse(betMin.text.trim()) ?? 100,
-        'bet_max': int.tryParse(betMax.text.trim()) ?? 10000,
-        'rent_hours': rentHours,
+        if (name.isNotEmpty) 'name': name,
+        'seats': _seats,
+        'bet_min': asInt(terms['bet_min']) > 0 ? asInt(terms['bet_min']) : 100,
+        'bet_max': asInt(terms['bet_max']) > 0 ? asInt(terms['bet_max']) : 10000,
+        'rent_hours': _rentHours,
         'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
       }) as Map;
     });
     if (mounted && created != null) {
-      await GameRoomsShell.showCreatedRoomId(context, roomId: created!['id'], name: name.text.trim());
+      _name.clear();
+      GameRoomsShell.announceCreatedRoom(context, roomId: created!['id'], name: name);
     }
   }
 
   Future<void> _joinById() async {
-    final id = await GameRoomsShell.promptJoinByRoomId(context);
-    if (id == null || !mounted) return;
+    final id = int.tryParse(_roomId.text.trim());
+    if (id == null || id <= 0) return;
     await _open({'id': id, 'kind': 'private', 'joined': false});
+    if (mounted) _roomId.clear();
   }
 
   Future<void> _open(Map room) async {
@@ -169,6 +136,7 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
     final me = context.watch<Session>().user?['id'];
     final publicRooms = rooms.cast<Map>().where((r) => r['kind'] == 'public').toList();
     final privateRooms = rooms.cast<Map>().where((r) => r['kind'] != 'public').toList();
+    final hourPrice = (rent['hour_price'] as num?)?.toInt() ?? 0;
     return GameRoomsShell(
       title: 'ဘူကြီး',
       actions: [
@@ -182,24 +150,32 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
                   child: Text('ဘူကြီး ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
                 ))
               : GameRoomLobbyScroll(
-                  actions: [
-                    GameRoomGridAction(
-                      image: GameRoomsShell.createIcon,
-                      title: 'စားပွဲ ဖွင့်မည်',
-                      subtitle: 'ကိုယ်ပိုင် စားပွဲ + Room ID',
-                      color: const Color(0xffc9a227),
-                      enabled: !busy,
-                      onTap: _create,
-                    ),
-                    GameRoomGridAction(
-                      icon: Icons.pin_outlined,
-                      title: 'Room ID ဝင်မည်',
-                      subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
-                      color: const Color(0xff315bbb),
-                      enabled: !busy,
-                      onTap: _joinById,
-                    ),
-                  ],
+                  header: GameRoomInlineForms(
+                    nameController: _name,
+                    roomIdController: _roomId,
+                    rentHours: _rentHours,
+                    onHoursChanged: (v) => setState(() => _rentHours = v),
+                    hourPrice: hourPrice,
+                    busy: busy,
+                    onCreate: _create,
+                    onJoin: _joinById,
+                    extras: Row(children: [
+                      SizedBox(
+                        width: 120,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _seats.clamp(2, 6),
+                          dropdownColor: const Color(0xff143326),
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          decoration: gameRoomFieldDecoration(label: 'ထိုင်ခုံ'),
+                          items: [for (var n = 2; n <= 6; n++) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
+                          onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text('လောင်း ${terms['bet_min'] ?? 100}–${terms['bet_max'] ?? 10000}',
+                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                    ]),
+                  ),
                   sections: [
                     ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
                     ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),

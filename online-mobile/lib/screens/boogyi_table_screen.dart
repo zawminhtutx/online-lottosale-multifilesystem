@@ -8,6 +8,9 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import '../widgets/private_room_timer.dart';
+import '../widgets/shan/shan_action_button.dart';
+import '../widgets/shan/shan_chip_stack.dart';
+import '../widgets/shan/shan_palette.dart';
 import 'boogyi_arrange_panel.dart';
 import 'boogyi_hand_layout.dart';
 import 'game_rooms_shell.dart';
@@ -479,7 +482,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         if (!didPop) _leave();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xff0d3d2e),
+        backgroundColor: ShanPalette.nightBg,
         body: SafeArea(
           child: error != null && table == null
               ? Center(child: Text('$error', style: const TextStyle(color: Colors.white70)))
@@ -612,21 +615,21 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
 
   Widget _centerPrompt(String? status) {
     if (status == null) {
-      return FilledButton(
+      return ShanActionButton(
+        label: 'ပွဲစမည်',
         onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/rooms/${widget.roomId}/start', {})),
-        child: const Text('ပွဲစမည်'),
       );
     }
     if (status == 'banker_ask') {
       return const Text('ဒိုင် ကိုင်မလား?', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold));
     }
     if (status == 'betting') {
-      return const Text('လောင်းငွေ ရွေးပါ', style: TextStyle(color: Colors.white, fontSize: 16));
+      return const Text('လောင်းငွေ ရွေးပါ', style: TextStyle(color: ShanPalette.gold, fontSize: 16, fontWeight: FontWeight.w700));
     }
     if (status == 'arranging' && !_arrangeOpen) {
-      return FilledButton(
+      return ShanActionButton(
+        label: 'ဖဲစီရန်',
         onPressed: () => setState(() => _arrangeOpen = true),
-        child: const Text('ဖဲစီရန်'),
       );
     }
     if (status == 'showdown') {
@@ -745,15 +748,14 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       return Padding(
         padding: const EdgeInsets.all(10),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          FilledButton(
+          ShanActionButton(
+            label: 'ဒိုင် ကိုင်မည်',
             onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/games/${_game!['id']}/banker', {'want': true})),
-            child: const Text('ဒိုင် ကိုင်မည်'),
           ),
-          const SizedBox(width: 12),
-          OutlinedButton(
+          ShanActionButton(
+            label: 'မကိုင်ပါ',
+            primary: false,
             onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/games/${_game!['id']}/banker', {'want': false})),
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.white70),
-            child: const Text('မကိုင်ပါ'),
           ),
         ]),
       );
@@ -791,14 +793,22 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       }
       return Padding(
         padding: const EdgeInsets.all(10),
-        child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+        child: Wrap(spacing: 10, runSpacing: 8, alignment: WrapAlignment.center, children: [
           for (final chip in chips)
-            FilledButton(
-              onPressed: busy ? null : () {
+            InkWell(
+              onTap: busy ? null : () {
                 unawaited(SoundService.instance.chips());
                 _act(() => Api.instance.post('/boogyi/games/${_game!['id']}/bet', {'bet': chip}));
               },
-              child: Text('$chip'),
+              borderRadius: BorderRadius.circular(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ShanChipStack(stake: chip, size: 30),
+                  const SizedBox(height: 2),
+                  Text('$chip', style: const TextStyle(color: ShanPalette.gold, fontWeight: FontWeight.w800, fontSize: 11)),
+                ],
+              ),
             ),
         ]),
       );

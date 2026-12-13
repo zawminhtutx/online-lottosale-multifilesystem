@@ -58,6 +58,15 @@ class SoundService {
   final AudioPlayer _success = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _crowd = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _winner = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
+  final AudioPlayer _horn = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.lowLatency);
 
   Future<void> _play(AudioPlayer player, String asset) async {
     try {
@@ -111,6 +120,15 @@ class SoundService {
 
   // ဒိုပြီ — a hand that stands on the cards it was dealt, the banker's or a player's.
   Future<void> success() => _play(_success, 'sounds/success.mp3');
+
+  // Crowd cheer under a win banner / ဒို punch.
+  Future<void> crowdCheer() => _play(_crowd, 'sounds/crowd-cheers.mp3');
+
+  // Explicit win sting for settlement when this reader won.
+  Future<void> winnerFanfare() => _play(_winner, 'sounds/winner-game-sound.mp3');
+
+  // Loss horn when this reader lost the hand.
+  Future<void> losingHorn() => _play(_horn, 'sounds/losing-horn.mp3');
 
   // Cards going out to the seats: the flick of one off the deck, then the slap of it on the felt.
   Future<void> dealCards() async {
