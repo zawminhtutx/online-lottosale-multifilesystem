@@ -25,6 +25,25 @@ describe('boogyi settle vs banker matrix', () => {
     assert.equal(r.amount, -100);
   });
 
+  it('ဘူကြီး beats poke 9; ဘူးလေး beats poke 9 and loses to ဘူကြီး', () => {
+    const boogyi = {
+      top: [c('4', 'hearts'), c('6', 'clubs')],
+      bottom: [c('J', 'spades'), c('Q', 'hearts'), c('K', 'diamonds')],
+    };
+    const buLay = {
+      top: [c('A', 'hearts'), c('K', 'clubs')],
+      bottom: [c('A', 'spades'), c('2', 'diamonds'), c('7', 'clubs')],
+    };
+    const nine = {
+      top: [c('A', 'clubs'), c('8', 'diamonds')],
+      bottom: validBottom,
+    };
+    assert.ok(compareHands(boogyi, nine) > 0);
+    assert.ok(compareHands(buLay, nine) > 0);
+    assert.ok(compareHands(boogyi, buLay) > 0);
+    assert.equal(settleVsBanker(boogyi, nine, 100).amount, 100);
+  });
+
   it('both ပျက် still compare poke', () => {
     const foul = [c('2', 'clubs'), c('3', 'diamonds'), c('4', 'hearts')]; // 9
     const a = { top: [c('A', 'spades'), c('8', 'hearts')], bottom: foul };

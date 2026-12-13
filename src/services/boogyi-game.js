@@ -2,7 +2,9 @@ import { all, one } from '../db.js';
 import { requirePrivateRoomTime } from './private-room-rent.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { dealFifth, dealFour, isPermutationOf, MIN_PLAYERS } from './boogyi-cards.js';
-import { autoArrange, compareHands, isDoubled, poke, readHand, settleVsBanker } from './boogyi-hands.js';
+import {
+  autoArrange, compareHands, isDoubled, loadMult, poke, readHand, settleVsBanker, storeMult,
+} from './boogyi-hands.js';
 import {
   arrangeBoogyiHand, boogyiBotIds, fillBoogyiBotSeats, fundBoogyiBot, returnBoogyiBot,
 } from './boogyi-bot.js';
@@ -65,6 +67,9 @@ export function publicBoogyiGame(game, state, seats, userId, { now = Date.now() 
           bottom,
           valid_bottom: hand ? hand.valid : null,
           poke: hand ? hand.poke : null,
+          boogyi: hand ? hand.boogyi : null,
+          bu_lay: hand ? hand.buLay : null,
+          mult: hand ? hand.mult : null,
           doubled: hand ? hand.doubled : null,
           delta: row?.delta === null || row?.delta === undefined ? null : Number(row.delta),
         };
@@ -258,7 +263,7 @@ export async function arrangeBoogyi(tx, { gameId, userId, top, bottom, submit = 
     await tx.execute({
       sql: `UPDATE boogyi_game_seats SET submitted = 1, top_json = ?, bottom_json = ?,
         valid_bottom = ?, poke = ?, doubled = ? WHERE game_id = ? AND user_id = ?`,
-      args: [JSON.stringify(top), JSON.stringify(bottom), read.valid ? 1 : 0, read.poke, read.doubled ? 1 : 0, gameId, userId],
+      args: [JSON.stringify(top), JSON.stringify(bottom), read.valid ? 1 : 0, read.poke, storeMult(read.mult), gameId, userId],
     });
   }
   await advanceBoogyiGame(tx, gameId, now);
@@ -374,7 +379,7 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
             valid_bottom = ?, poke = ?, doubled = ?, bet = COALESCE(bet, ?) WHERE game_id = ? AND user_id = ?`,
           args: [
             JSON.stringify(arranged.top), JSON.stringify(arranged.bottom),
-            arranged.valid ? 1 : 0, arranged.poke, arranged.doubled ? 1 : 0,
+            arranged.valid ? 1 : 0, arranged.poke, storeMult(arranged.mult),
             betMin, gameId, bot,
           ],
         });
@@ -401,7 +406,7 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
             valid_bottom = ?, poke = ?, doubled = ? WHERE game_id = ? AND user_id = ?`,
           args: [
             JSON.stringify(arranged.top), JSON.stringify(arranged.bottom),
-            arranged.valid ? 1 : 0, arranged.poke, arranged.doubled ? 1 : 0, gameId, id,
+            arranged.valid ? 1 : 0, arranged.poke, storeMult(arranged.mult), gameId, id,
           ],
         });
       }
@@ -547,7 +552,20 @@ export async function boogyiGameResult(tx, gameId) {
       bottom: parse(row.bottom_json),
       valid_bottom: row.valid_bottom === null ? null : Number(row.valid_bottom) === 1,
       poke: row.poke === null ? null : Number(row.poke),
-      doubled: row.doubled === null ? null : Number(row.doubled) === 1,
+      mult: row.doubled === null ? null : loadMult(row.doubled),
+      doubled: row.doubled === null ? null : loadMult(row.doubled) >= 2,
+      boogyi: (() => {
+        const top = parse(row.top_json);
+        const bottom = parse(row.bottom_json);
+        if (!top || !bottom || top.length !== 2 || bottom.length !== 3) return null;
+        return readHand(top, bottom).boogyi;
+      })(),
+      bu_lay: (() => {
+        const top = parse(row.top_json);
+        const bottom = parse(row.bottom_json);
+        if (!top || !bottom || top.length !== 2 || bottom.length !== 3) return null;
+        return readHand(top, bottom).buLay;
+      })(),
       delta: row.delta === null ? null : Number(row.delta),
       auto_arranged: Number(row.auto_arranged) === 1,
       is_banker: Number(row.user_id) === Number(game.banker_user_id),

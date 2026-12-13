@@ -19,7 +19,9 @@ class BoogyiArrangePanel extends StatelessWidget {
     required this.onDone,
     required this.seconds,
     this.poke,
+    this.handLabel,
     this.doubled = false,
+    this.mult = 1,
     this.validBottom,
     this.busy = false,
   });
@@ -37,7 +39,9 @@ class BoogyiArrangePanel extends StatelessWidget {
   final VoidCallback onDone;
   final int seconds;
   final int? poke;
+  final String? handLabel;
   final bool doubled;
+  final int mult;
   final bool? validBottom;
   final bool busy;
 
@@ -76,23 +80,26 @@ class BoogyiArrangePanel extends StatelessWidget {
                 Expanded(
                   child: _lane(
                     label: 'အပေါ်',
-                    subLabel: poke != null ? '$poke ပေါက်' : 'ပေါက်',
+                    subLabel: handLabel ?? (poke != null ? '$poke ပေါက်' : 'ပေါက်'),
                     cards: top,
                     capacity: 2,
                     cardHeight: cardH,
                     onAcceptCard: onDropToTop,
                     accent: const Color(0xffff6b7a),
-                    trailing: doubled
+                    trailing: (mult >= 2 || doubled)
                         ? Container(
                             width: 28,
                             height: 28,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: const LinearGradient(colors: [Color(0xffffb347), Color(0xffff7a18)]),
+                              gradient: LinearGradient(colors: mult >= 5
+                                  ? const [Color(0xffff6b7a), Color(0xffbe394d)]
+                                  : const [Color(0xffffb347), Color(0xffff7a18)]),
                               border: Border.all(color: Colors.white, width: 1.2),
                             ),
-                            child: const Text('x2', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
+                            child: Text(mult >= 5 ? 'x5' : 'x2',
+                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
                           )
                         : null,
                   ),

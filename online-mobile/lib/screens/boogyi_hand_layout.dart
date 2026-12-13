@@ -13,7 +13,9 @@ class BoogyiHandLayout extends StatelessWidget {
     this.faceDown = false,
     this.onTap,
     this.poke,
+    this.handLabel,
     this.doubled = false,
+    this.mult = 1,
     this.compact = false,
   });
 
@@ -23,7 +25,10 @@ class BoogyiHandLayout extends StatelessWidget {
   final bool faceDown;
   final VoidCallback? onTap;
   final int? poke;
+  /// e.g. ဘူကြီး / ဘူးလေး — overrides "$poke ပေါက်" when set.
+  final String? handLabel;
   final bool doubled;
+  final int mult;
   final bool compact;
 
   @override
@@ -32,7 +37,10 @@ class BoogyiHandLayout extends StatelessWidget {
     final bottomCards = bottom.whereType<Map>().toList();
     final overlap = cardHeight * .42;
     final width = cardHeight * .72 * 3.1;
-    final height = cardHeight * 1.55 + (poke != null || doubled ? 22 : 0);
+    final showBadge = handLabel != null || poke != null || doubled || mult > 1;
+    final height = cardHeight * 1.55 + (showBadge ? 22 : 0);
+    final label = handLabel ?? (poke != null ? '$poke ပေါက်' : null);
+    final multLabel = mult >= 5 ? 'x5' : (mult >= 2 || doubled ? 'x2' : null);
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -49,7 +57,7 @@ class BoogyiHandLayout extends StatelessWidget {
               top: overlap,
               child: _row(bottomCards, cardHeight),
             ),
-          if (doubled)
+          if (multLabel != null)
             Positioned(
               right: 0,
               top: overlap + cardHeight * .35,
@@ -59,13 +67,15 @@ class BoogyiHandLayout extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: const LinearGradient(colors: [Color(0xffffb347), Color(0xffff7a18)]),
+                  gradient: LinearGradient(colors: mult >= 5
+                      ? const [Color(0xffff6b7a), Color(0xffbe394d)]
+                      : const [Color(0xffffb347), Color(0xffff7a18)]),
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
-                child: const Text('x2', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
+                child: Text(multLabel, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
               ),
             ),
-          if (poke != null)
+          if (label != null)
             Positioned(
               bottom: 0,
               child: Container(
@@ -75,7 +85,7 @@ class BoogyiHandLayout extends StatelessWidget {
                   gradient: const LinearGradient(colors: [Color(0xffe8c15a), Color(0xffc9942a)]),
                   border: Border.all(color: Colors.white70),
                 ),
-                child: Text('$poke ပေါက်', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
               ),
             ),
         ]),

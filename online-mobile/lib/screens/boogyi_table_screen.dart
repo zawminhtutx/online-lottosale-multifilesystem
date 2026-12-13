@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/session.dart';
+import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import '../widgets/private_room_timer.dart';
 import 'boogyi_arrange_panel.dart';
@@ -37,6 +38,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   final Set<String> _selected = {};
   int? _seenGameId;
   String? _seenStatus;
+  int _betsSeen = 0;
+  int? _soundedResultId;
+  bool _tableSeen = false;
   Timer? _poll;
   Timer? _tick;
 
@@ -78,18 +82,37 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     return null;
   }
 
+  int _betCount(Map? game) {
+    var n = 0;
+    for (final s in (game?['seats'] as List?) ?? const []) {
+      if (s is Map && s['bet'] != null && asInt(s['bet']) > 0) n++;
+    }
+    return n;
+  }
+
   Future<void> _load({bool quiet = false}) async {
     try {
       final data = await Api.instance.get('/boogyi/rooms/${widget.roomId}/table') as Map;
       if (!mounted) return;
+      final seen = _tableSeen;
+      _tableSeen = true;
       final game = data['game'] as Map?;
       final status = game?['status'] as String?;
       final gameId = asInt(game?['id']);
+      final bets = _betCount(game);
+
       if (gameId > 0 && gameId != _seenGameId) {
         _seenGameId = gameId;
         _seenStatus = null;
+        _betsSeen = 0;
+        _soundedResultId = null;
         _arrangeOpen = false;
         _dealing = true;
+        // ဖဲဝေ — opening deal of 4.
+        if (seen) unawaited(SoundService.instance.dealCards());
+        Future.delayed(const Duration(milliseconds: 350), () {
+          if (mounted) unawaited(SoundService.instance.dealCards());
+        });
         Future.delayed(const Duration(milliseconds: 1400), () {
           if (mounted) setState(() => _dealing = false);
         });
@@ -98,9 +121,20 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       } else if (status == 'banker_ask' || status == 'betting') {
         if (_top.isEmpty && _bottom.isEmpty) _syncDraftFromSeat(game);
       }
+
+      // Chip ချ — a stake landed since last poll.
+      if (seen && gameId > 0 && bets > _betsSeen) {
+        unawaited(SoundService.instance.chips());
+      }
+      _betsSeen = bets;
+
       if (status == 'arranging' && _seenStatus != 'arranging') {
-        // 5th card just dealt — brief deal flash then open arrange.
+        // ဖဲဆွဲ — 5th card dealt after bets.
         if (_seenStatus == 'betting') {
+          if (seen) unawaited(SoundService.instance.flipCard());
+          Future.delayed(const Duration(milliseconds: 160), () {
+            if (mounted) unawaited(SoundService.instance.cardDrop());
+          });
           _dealing = true;
           Future.delayed(const Duration(milliseconds: 900), () {
             if (mounted) setState(() => _dealing = false);
@@ -184,7 +218,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   void _autoLocal(List<Map> cards) {
-    // Prefer ဖြစ် bottom (sum % 10 == 0) with best poke.
+    // Prefer ဖြစ် → ဘူကြီး → ဘူးလေး → highest poke.
     Map? best;
     var bestScore = -1;
     for (var i = 0; i < 5; i++) {
@@ -193,7 +227,10 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         final bottom = [for (var k = 0; k < 5; k++) if (k != i && k != j) cards[k]];
         final valid = _bottomSum(bottom) % 10 == 0;
         final p = _poke(top);
-        final score = (valid ? 1000 : 0) + p;
+        final boogyi = valid && p == 0;
+        final buLay = _handSum(top, bottom) <= 11;
+        final tier = !valid ? 0 : (boogyi ? 3 : (buLay ? 2 : 1));
+        final score = (valid ? 100000 : 0) + tier * 1000 + (boogyi || buLay ? 0 : p);
         if (score > bestScore) {
           bestScore = score;
           best = {'top': top, 'bottom': bottom};
@@ -211,8 +248,30 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     if (gameId <= 0) return;
     try {
       final r = await Api.instance.get('/boogyi/games/$gameId/result') as Map;
-      if (mounted) setState(() => _result = r);
+      if (!mounted) return;
+      setState(() => _result = r);
+      _playSettleSound(r, gameId);
     } catch (_) {}
+  }
+
+  void _playSettleSound(Map result, int gameId) {
+    if (_soundedResultId == gameId) return;
+    _soundedResultId = gameId;
+    Map? mine;
+    for (final s in (result['seats'] as List?) ?? const []) {
+      if (s is Map && asInt(s['user_id']) == _me) { mine = s; break; }
+    }
+    final delta = asInt(mine?['delta']);
+    if (delta > 0) {
+      unawaited(SoundService.instance.success());
+      Future.delayed(const Duration(milliseconds: 220), () {
+        if (mounted) unawaited(SoundService.instance.returnChips());
+      });
+    } else if (delta < 0) {
+      unawaited(SoundService.instance.loseChips());
+    } else {
+      unawaited(SoundService.instance.chips());
+    }
   }
 
   Future<void> _act(Future<dynamic> Function() action) async {
@@ -264,6 +323,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   Future<void> _submitArrange({required bool submit}) async {
     final game = _game;
     if (game == null || _top.length != 2 || _bottom.length != 3) return;
+    if (submit) unawaited(SoundService.instance.cardDrop());
     await _act(() => Api.instance.post('/boogyi/games/${game['id']}/arrange', {
       'top': _top,
       'bottom': _bottom,
@@ -445,7 +505,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                             onDone: () => _submitArrange(submit: true),
                             seconds: seconds,
                             poke: _top.length == 2 ? _poke(_top) : null,
-                            doubled: _top.length == 2 && _isDoubled(_top),
+                            handLabel: _top.length == 2 && _bottom.length == 3 ? _handLabel(_top, _bottom) : null,
+                            doubled: _top.length == 2 && _bottom.length == 3 && _handMult(_top, _bottom) >= 2,
+                            mult: _top.length == 2 && _bottom.length == 3 ? _handMult(_top, _bottom) : 1,
                             validBottom: _bottom.length == 3 ? _bottomSum(_bottom) % 10 == 0 : null,
                             busy: busy,
                           ),
@@ -629,7 +691,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
           cardHeight: isMe ? 48 : 36,
           compact: true,
           poke: showAll && seat?['poke'] != null ? asInt(seat?['poke']) : null,
+          handLabel: showAll && seat != null ? _seatHandLabel(seat) : null,
           doubled: showAll && seat?['doubled'] == true,
+          mult: showAll ? asInt(seat?['mult'] ?? (seat?['doubled'] == true ? 2 : 1)) : 1,
           onTap: isMe && status == 'arranging'
               ? () => setState(() => _arrangeOpen = true)
               : showAll
@@ -718,7 +782,10 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
           for (final chip in chips)
             FilledButton(
-              onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/games/${_game!['id']}/bet', {'bet': chip})),
+              onPressed: busy ? null : () {
+                unawaited(SoundService.instance.chips());
+                _act(() => Api.instance.post('/boogyi/games/${_game!['id']}/bet', {'bet': chip}));
+              },
               child: Text('$chip'),
             ),
         ]),
@@ -780,8 +847,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                           leading: PlayerAvatar(userId: s['user_id'], username: s['username'], radius: 16),
                           title: Text(
                             '${asInt(s['user_id']) == bankerId ? 'ဒိုင် · ' : ''}${s['name'] ?? s['username']}'
-                            '${s['doubled'] == true ? ' · နှစ်ဆ' : ''}'
-                            '${s['valid_bottom'] == false ? ' · ပျက်ဖဲ' : ''}',
+                            '${_multTag(s['mult'], s['doubled'])}'
+                            '${s['valid_bottom'] == false ? ' · ပျက်ဖဲ' : ''}'
+                            '${_seatHandLabel(s) != null ? ' · ${_seatHandLabel(s)}' : ''}',
                             style: const TextStyle(color: Colors.white),
                           ),
                           subtitle: Text('ပေါက် ${s['poke'] ?? '-'} · လောင်း ${s['bet'] ?? 0}',
@@ -838,7 +906,8 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(
                 '${seat['name'] ?? seat['username'] ?? 'ကစားသမား'}'
-                '${seat['doubled'] == true ? ' · x2' : ''}',
+                '${_multTag(seat['mult'], seat['doubled'])}'
+                '${_seatHandLabel(seat) != null ? ' · ${_seatHandLabel(seat)}' : ''}',
                 style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
@@ -847,7 +916,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                 bottom: bottom,
                 cardHeight: 100,
                 poke: seat['poke'] is num ? (seat['poke'] as num).toInt() : null,
+                handLabel: _seatHandLabel(seat),
                 doubled: seat['doubled'] == true,
+                mult: asInt(seat['mult'] ?? (seat['doubled'] == true ? 2 : 1)),
               ),
               const SizedBox(height: 16),
               TextButton(onPressed: () => setState(() => _inspectSeat = null), child: const Text('ပိတ်မည်')),
@@ -868,7 +939,45 @@ int _faceValue(Map card) {
 
 int _bottomSum(List<Map> bottom) => bottom.fold(0, (s, c) => s + _faceValue(c));
 
+int _handSum(List<Map> top, List<Map> bottom) =>
+    _bottomSum(bottom) + _faceValue(top[0]) + _faceValue(top[1]);
+
 int _poke(List<Map> top) => (_faceValue(top[0]) + _faceValue(top[1])) % 10;
 
-bool _isDoubled(List<Map> top) =>
-    top[0]['suit'] == top[1]['suit'] || top[0]['rank'] == top[1]['rank'];
+bool _isBoogyi(List<Map> top, List<Map> bottom) =>
+    _bottomSum(bottom) % 10 == 0 && _poke(top) == 0;
+
+bool _isBuLay(List<Map> top, List<Map> bottom) => _handSum(top, bottom) <= 11;
+
+String? _handLabel(List<Map> top, List<Map> bottom) {
+  if (_bottomSum(bottom) % 10 != 0) return null;
+  if (_isBoogyi(top, bottom)) return 'ဘူကြီး';
+  if (_isBuLay(top, bottom)) return 'ဘူးလေး';
+  return null;
+}
+
+int _handMult(List<Map> top, List<Map> bottom) {
+  final topSuit = top[0]['suit'] == top[1]['suit'];
+  final topPair = top[0]['rank'] == top[1]['rank'];
+  final bottomFlush = bottom[0]['suit'] == bottom[1]['suit']
+      && bottom[1]['suit'] == bottom[2]['suit'];
+  if (topSuit && bottomFlush) return 5;
+  if (topSuit || topPair) return 2;
+  return 1;
+}
+
+String _multTag(Object? mult, Object? doubled) {
+  final m = mult is num ? mult.toInt() : (doubled == true ? 2 : 1);
+  if (m >= 5) return ' · x5';
+  if (m >= 2 || doubled == true) return ' · x2';
+  return '';
+}
+
+String? _seatHandLabel(Map seat) {
+  if (seat['boogyi'] == true) return 'ဘူကြီး';
+  if (seat['bu_lay'] == true) return 'ဘူးလေး';
+  final top = (seat['top'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
+  final bottom = (seat['bottom'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
+  if (top.length == 2 && bottom.length == 3) return _handLabel(top, bottom);
+  return null;
+}
