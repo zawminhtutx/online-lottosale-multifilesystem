@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
+import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
@@ -225,7 +226,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 width: 36, height: 36, decoration: BoxDecoration(shape: BoxShape.circle,
                   border: Border.all(color: const Color(0xffffd783), width: 2),
                   boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)]),
-                child: ClipOval(child: Image.asset('assets/shan/dealer.png', package: 'online_lotto_mobile', fit: BoxFit.cover))))),
+                child: ClipOval(child: gameAsset('assets/shan/dealer.png', fit: BoxFit.cover))))),
             for (var i = 0; i < opponents.length && i < 4; i++)
               Align(alignment: rummyOpponentPosition(i, opponents.length), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),

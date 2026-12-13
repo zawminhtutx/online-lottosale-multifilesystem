@@ -13,8 +13,8 @@ function roomForm(room, settings) {
   const body = h('div', {},
     field('စားပွဲအမည်', input('name', { type: 'text', maxlength: 60, placeholder: 'ဥပမာ: ဘူကြီး ၁', value: room?.name ?? '' })),
     field('ထိုင်ခုံ', seats),
-    field('လောင်းငွေ အနည်းဆုံး', betMin),
-    field('လောင်းငွေ အများဆုံး', betMax, `admin ceiling ${money(settings.bet_max)}`));
+    field('ထိုးကြေး အနည်းဆုံး (point)', betMin),
+    field('ထိုးကြေး အများဆုံး (point)', betMax, `ကစားသမား chip ရွေးရာ — ceiling ${money(settings.bet_max)}`));
   const payload = (values) => ({
     seats: Number(values.seats),
     bet_min: Number(values.bet_min),
@@ -78,8 +78,8 @@ async function renderBoogyi(main, settingsOnly) {
     h('h2', {}, 'ဂိမ်း Settings'),
     field('ကစားသမားများအတွက် ဖွင့်မည်', enabled, 'ပိတ်ထားပါက user app တွင် ဘူကြီး စားပွဲများ မပေါ်ပါ'),
     field('ပုံမှန် ထိုင်ခုံ (၂–၆)', seats),
-    field('လောင်းငွေ အနည်းဆုံး', betMin),
-    field('လောင်းငွေ အများဆုံး', betMax),
+    field('ထိုးကြေး အနည်းဆုံး (point)', betMin, 'ကစားသမား chip ရွေးနိုင်သည့် အနည်းဆုံး'),
+    field('ထိုးကြေး အများဆုံး (point)', betMax, 'ကစားသမား chip ရွေးနိုင်သည့် အများဆုံး'),
     field('ဖဲစီချိန် (စက္ကန့်)', arrangeSeconds),
     field('ဒိုင်မေးချိန် (စက္ကန့်)', bankerAskSeconds),
     field('လောင်းချိန် (စက္ကန့်)', bettingSeconds),
@@ -136,7 +136,7 @@ async function renderBoogyi(main, settingsOnly) {
     { label: '#', render: (room) => `#${room.id}` },
     { label: 'အမည်', render: (room) => room.name ?? '—' },
     { label: 'ထိုင်ခုံ', align: 'right', render: (room) => `${room.people_count}/${room.seats}${room.bot_count ? ` (+bot ${room.bot_count})` : ''}` },
-    { label: 'လောင်း', align: 'right', render: (room) => `${money(room.bet_min)}–${money(room.bet_max)}` },
+    { label: 'ထိုးကြေး', align: 'right', render: (room) => `${money(room.bet_min)}–${money(room.bet_max)}` },
     { label: 'အခြေအနေ', render: (room) => (room.playing ? 'ကစားနေသည်' : 'အလွတ်') },
     { label: 'ဖွင့်သည့်အချိန်', render: (room) => dateTime(room.created_at) },
     { label: '', render: (room) => h('div', { class: 'actions' },

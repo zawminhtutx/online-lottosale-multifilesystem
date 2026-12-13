@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../screens/game_assets.dart';
+
 /// The common face and back used by every card game in the mobile app.
 class PlayingCardView extends StatelessWidget {
   const PlayingCardView({
@@ -157,7 +159,7 @@ class _RummyJokerArtwork extends StatelessWidget {
           minHeight: imageHeight, maxHeight: imageHeight,
           child: Transform.translate(
             offset: Offset(-width * 388 / 375, -cardHeight * 165 / 533),
-            child: Image.asset('assets/rummy/joker.jpeg', package: 'online_lotto_mobile', width: imageWidth, height: imageHeight, fit: BoxFit.fill),
+            child: gameAsset('assets/rummy/joker.jpeg', width: imageWidth, height: imageHeight, fit: BoxFit.fill),
           ),
         ));
         if (!red) artwork = ColorFiltered(colorFilter: _monochrome, child: artwork);

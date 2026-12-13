@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/playing_card.dart';
 import '../services/sound_service.dart';
+import 'game_assets.dart';
 
 // The bot dealer working the deck, over the felt, as a player comes to the table — both tables use
 // it, ရှမ်းကိုးမီး (shan_room_detail_screen.dart) and ဘစ်ဂျူး (big2_table_screen.dart), so sitting
@@ -92,7 +93,7 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
                 scale: .82 + .18 * entry,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [
-                    const CircleAvatar(radius: 16, backgroundImage: AssetImage('assets/shan/dealer.png', package: 'online_lotto_mobile')),
+                    CircleAvatar(radius: 16, backgroundImage: gameAssetImage('assets/shan/dealer.png')),
                     const SizedBox(width: 8),
                     Text(widget.label, style: const TextStyle(
                       color: Color(0xffffdc91), fontSize: 13, fontWeight: FontWeight.bold)),

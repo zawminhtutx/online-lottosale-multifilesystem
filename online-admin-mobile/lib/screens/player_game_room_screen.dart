@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:online_lotto_mobile/screens/game_assets.dart';
 import 'package:online_lotto_mobile/screens/game_selection_screen.dart';
 import 'package:online_lotto_mobile/screens/game_rooms_shell.dart';
 import 'package:online_lotto_mobile/services/api.dart' as player;
@@ -25,6 +26,8 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
   @override
   void initState() {
     super.initState();
+    // User-app screens load assets from this package when embedded in admin.
+    configureGameAssets(package: 'online_lotto_mobile');
     final current = context.read<admin.Session>();
     player.Api.instance.useSession(
       server: admin.Api.instance.server,
@@ -39,6 +42,7 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
   void dispose() {
     session.dispose();
     player.Api.instance.useSession(server: admin.Api.instance.server, token: null);
+    configureGameAssets(package: null);
     // Admin dashboard is portrait.
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/playing_card.dart';
+import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'russian_arrange.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
@@ -426,9 +427,9 @@ class RussianTable extends StatelessWidget {
   Widget _waiting() => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      const CircleAvatar(
+      CircleAvatar(
         radius: 21,
-        backgroundImage: AssetImage('assets/shan/dealer.png', package: 'online_lotto_mobile'),
+        backgroundImage: gameAssetImage('assets/shan/dealer.png'),
       ),
       const SizedBox(height: 6),
       const Text(

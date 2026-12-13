@@ -24,6 +24,7 @@ import 'settings_screen.dart';
 import 'shan_bot_settings_screen.dart';
 import 'game_point_vouchers_screen.dart';
 import 'big2_screen.dart';
+import 'boogyi_screen.dart';
 import 'russian_screen.dart';
 import 'rummy_admin_screen.dart';
 import 'player_game_room_screen.dart';
@@ -50,7 +51,7 @@ class HomeScreen extends StatefulWidget {
 
 // The admin opens master accounts and the system-wide pages (the money report and the game point
 // cards) — nothing of a master's book. Same split as the dashboard sidebar (public/admin/js/app.js).
-const _adminTiles = {'Masters', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
+const _adminTiles = {'Masters', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ဘူကြီး', 'ရာရှင်', 'ပိုကာ', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
 // Game point cards are printed money: the admin prints them, and so does a master the admin has
 // switched on (Session.sellsPointCards).
 const _pointCardTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
@@ -61,7 +62,7 @@ const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
 // (အရောင်း → အပါတ်စဥ်ရွေးရန်), so the agent's dashboard does not carry it.
 const _notForAgent = {'Agents', 'အပါတ်စဥ်'};
 // The admin's alone: opening master accounts, and the game room the whole system shares.
-const _adminOnlyTiles = {'Masters', 'Admins', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ'};
+const _adminOnlyTiles = {'Masters', 'Admins', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ဘူကြီး', 'ရာရှင်', 'ပိုကာ'};
 
 // Does this role open the tile? Written as statements, and outside the screen so the role split can
 // be tested on its own: an `if ... else` inside a list literal binds its `else` to the nearest inner
@@ -95,6 +96,7 @@ final _allTiles = <_Tile>[
   _Tile('ရှမ်းကိုးမီး', Icons.casino, const Color(0xFF15803D), (_) => const GameRoomScreen()),
   _Tile('Game Room', Icons.sports_esports, const Color(0xFF0369A1), (_) => const PlayerGameRoomScreen()),
   _Tile('ဘစ်ဂျူး', Icons.filter_2, const Color(0xFF0F766E), (_) => const Big2Screen()),
+  _Tile('ဘူကြီး', Icons.style_outlined, const Color(0xFF1D4ED8), (_) => const BoogyiScreen()),
   _Tile('ရာရှင်', Icons.filter_3, const Color(0xFF115E59), (_) => const RussianScreen()),
   _Tile('ပိုကာ', Icons.style, const Color(0xFF9A3412), (_) => const RummyAdminScreen()),
   _Tile('Masters', Icons.workspace_premium, const Color(0xFFBE185D), (_) => const AccountsScreen(role: 'master')),

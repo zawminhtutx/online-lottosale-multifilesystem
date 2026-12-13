@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 import '../widgets/playing_card.dart';
+import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'shan_seats.dart';
 
@@ -108,12 +109,9 @@ class ShanTable extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (turn?['banker_is_bot'] == true)
-                                const CircleAvatar(
+                                CircleAvatar(
                                   radius: 19,
-                                  backgroundImage: AssetImage(
-                                    'assets/shan/dealer.png',
-                                    package: 'online_lotto_mobile',
-                                  ),
+                                  backgroundImage: gameAssetImage('assets/shan/dealer.png'),
                                 ),
                               if (turn?['banker_is_bot'] == true)
                                 const SizedBox(width: 8),
