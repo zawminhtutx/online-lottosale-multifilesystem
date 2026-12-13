@@ -1,5 +1,6 @@
 import { all, db, one, withTransaction } from '../db.js';
 import { advanceBoogyiGame } from './boogyi-game.js';
+import { pruneOfflineBoogyiPublicMembers } from './boogyi-rooms.js';
 
 export async function reconcileBoogyiGames(now = Date.now()) {
   if (!await one(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'boogyi_games'")) return;
@@ -11,6 +12,11 @@ export async function reconcileBoogyiGames(now = Date.now()) {
     } catch (error) {
       console.error(`ဘူကြီး game ${game.id} recovery failed:`, error);
     }
+  }
+  try {
+    await withTransaction((tx) => pruneOfflineBoogyiPublicMembers(tx, now));
+  } catch (error) {
+    console.error('ဘူကြီး public seat prune failed:', error);
   }
 }
 

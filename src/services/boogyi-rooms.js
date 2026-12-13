@@ -3,6 +3,7 @@ import { badRequest, forbidden, notFound } from '../errors.js';
 import { MAX_PLAYERS, MIN_PLAYERS } from './boogyi-cards.js';
 import { boogyiSettings } from './boogyi-settings.js';
 import { boogyiBotIds, fillBoogyiBotSeats } from './boogyi-bot.js';
+import { BOOGYI_PRESENCE_TTL_MS, clearBoogyiPresence, hasBoogyiPresence, renewBoogyiPresence } from './boogyi-presence.js';
 
 const nameKey = (roomId) => `boogyi_room_name:${roomId}`;
 
@@ -104,6 +105,7 @@ export async function joinBoogyiRoom(tx, roomId, userId) {
   const room = await one(tx, `SELECT id, seats FROM boogyi_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
   if (await one(tx, 'SELECT user_id FROM boogyi_room_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) {
+    await renewBoogyiPresence(tx, roomId, userId);
     return boogyiRoom(tx, roomId);
   }
   const bots = await boogyiBotIds(tx);
@@ -115,6 +117,7 @@ export async function joinBoogyiRoom(tx, roomId, userId) {
     /* seats counted in people; bots yield via fill */
   }
   await tx.execute({ sql: 'INSERT INTO boogyi_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  await renewBoogyiPresence(tx, roomId, userId);
   await fillBoogyiBotSeats(tx, roomId);
   return boogyiRoom(tx, roomId);
 }
@@ -123,13 +126,42 @@ export async function leaveBoogyiRoom(tx, roomId, userId) {
   const seat = await one(tx, `SELECT m.user_id FROM boogyi_room_members m JOIN boogyi_rooms r ON r.id = m.room_id
     WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, userId]);
   if (!seat) throw notFound('Room not found');
-  if (await one(tx, `SELECT g.id FROM boogyi_games g JOIN boogyi_game_seats s ON s.game_id = g.id
-    WHERE g.room_id = ? AND g.status IN ('banker_ask','betting','arranging','showdown') AND s.user_id = ?`, [roomId, userId])) {
-    throw badRequest('ကစားနေသော ပွဲ ရှိနေပါသည် — ပွဲပြီးမှ ထွက်နိုင်ပါမည်');
-  }
+  // Same as ရာရှင် / ဘစ်ဂျူး: leaving always drops membership. A live hand keeps its
+  // boogyi_game_seats row so the clock can finish bets/arrange/timeouts for that seat.
   await tx.execute({ sql: 'DELETE FROM boogyi_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  await clearBoogyiPresence(tx, roomId, userId);
   await fillBoogyiBotSeats(tx, roomId);
   return { ok: true };
+}
+
+// Public tables must not keep humans who closed the app without leaving. Mid-hand seats stay so
+// the clock can finish; waiting-only ghosts are removed after table-poll presence expires.
+export async function pruneOfflineBoogyiPublicMembers(tx, now = Date.now()) {
+  if (!await one(tx, "SELECT name FROM sqlite_master WHERE type='table' AND name='boogyi_room_presence'")) return 0;
+  const bots = new Set(await boogyiBotIds(tx));
+  const rooms = await all(tx, "SELECT id FROM boogyi_rooms WHERE kind = 'public' AND status = 'open'");
+  let removed = 0;
+  for (const room of rooms) {
+    const active = await one(tx, `SELECT id FROM boogyi_games WHERE room_id = ? AND status IN
+      ('banker_ask', 'betting', 'arranging', 'showdown')`, [room.id]);
+    const members = await all(tx, 'SELECT user_id FROM boogyi_room_members WHERE room_id = ?', [room.id]);
+    for (const row of members) {
+      const userId = Number(row.user_id);
+      if (bots.has(userId)) continue;
+      if (await hasBoogyiPresence(tx, room.id, userId, now, BOOGYI_PRESENCE_TTL_MS)) continue;
+      if (active) {
+        const inHand = await one(tx, 'SELECT user_id FROM boogyi_game_seats WHERE game_id = ? AND user_id = ?',
+          [active.id, userId]);
+        if (inHand) continue;
+      }
+      await tx.execute({ sql: 'DELETE FROM boogyi_room_members WHERE room_id = ? AND user_id = ?',
+        args: [room.id, userId] });
+      await clearBoogyiPresence(tx, room.id, userId);
+      removed += 1;
+    }
+    await fillBoogyiBotSeats(tx, room.id);
+  }
+  return removed;
 }
 
 export async function closeBoogyiRoom(tx, roomId, { userId = null, admin = false } = {}) {

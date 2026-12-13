@@ -288,25 +288,37 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   Future<void> _leave() async {
+    if (busy || _closed) return;
+    final playing = _game != null;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('ထွက်မည်'),
-        content: const Text('စားပွဲမှ ထွက်မလား?'),
+        title: const Text('စားပွဲမှ ထွက်မည်'),
+        content: Text(playing
+            ? 'ပွဲ ကစားနေဆဲ ဖြစ်သည် — ထွက်ပါက စားပွဲမှ ထွက်သွားမည်။ ပွဲကို server က ဆက်ပြီး ရှင်းပေးမည်။'
+            : 'ဤဘူကြီးစားပွဲမှ ထွက်မလား?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မထွက်တော့ပါ')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထွက်မည်')),
         ],
       ),
     );
     if (ok != true || !mounted) return;
+    final navigator = Navigator.of(context);
+    setState(() => busy = true);
     try {
-      if (_game == null) await Api.instance.post('/boogyi/rooms/${widget.roomId}/leave', {});
-    } catch (_) {}
-    if (mounted) {
-      GameRoomsShell.lockPortrait();
-      Navigator.of(context).pop();
+      // Always drop membership like ရာရှင် / ဘစ်ဂျူး so public seats do not keep ghosts.
+      await Api.instance.post('/boogyi/rooms/${widget.roomId}/leave', {});
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
+    _closed = true;
+    _poll?.cancel();
+    _tick?.cancel();
+    GameRoomsShell.lockPortrait();
+    if (navigator.canPop()) navigator.pop();
   }
 
   int _secondsLeft() {
