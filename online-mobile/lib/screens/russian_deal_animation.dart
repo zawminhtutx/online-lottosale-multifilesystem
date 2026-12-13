@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import 'russian_arrange.dart';
 
@@ -13,11 +15,13 @@ class RussianDealAnimation extends StatefulWidget {
     required this.seatUserIds,
     required this.userId,
     required this.onDone,
+    this.sound = true,
   });
 
   final List seatUserIds;
   final Object? userId;
   final VoidCallback onDone;
+  final bool sound;
 
   @override
   State<RussianDealAnimation> createState() => _RussianDealAnimationState();
@@ -32,9 +36,29 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: Duration(milliseconds: ((_seatCount * _cardsPerSeat - 1) * _gap + _flight).round()),
-  )..addStatusListener((status) {
-      if (status == AnimationStatus.completed) widget.onDone();
-    })..forward();
+  );
+  int _lastSoundIndex = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) widget.onDone();
+      })
+      ..addListener(_tickSound)
+      ..forward();
+  }
+
+  void _tickSound() {
+    if (!widget.sound) return;
+    final elapsed = _controller.value * _controller.duration!.inMilliseconds;
+    final index = (elapsed / _gap).floor();
+    if (index == _lastSoundIndex || index < 0) return;
+    _lastSoundIndex = index;
+    // One flick+drop every few cards so a full table deal stays audible without clipping.
+    if (index % 4 == 0) unawaited(SoundService.instance.dealCards());
+  }
 
   @override
   void dispose() {

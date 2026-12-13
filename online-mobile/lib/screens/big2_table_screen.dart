@@ -226,7 +226,11 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
       await session.refresh();
       if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
+      final stale = e is ApiException &&
+          (e.status == 404 ||
+              e.message.contains('Game not found') ||
+              e.message.contains('ပြီးသွား'));
+      if (!stale) messenger.showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => busy = false);
       await _load();

@@ -221,7 +221,12 @@ async function loadArranging(tx, gameId) {
     arrange_deadline_ms, showdown_until_ms, locked_by, lock_reason, top_rate, middle_rate, bottom_rate,
     top_trips_times, quads_times, straight_flush_times, fee_percent FROM russian_games
     WHERE id = ? AND status = 'arranging'`, [gameId]);
-  if (!game) throw notFound('Game not found');
+  if (!game) {
+    // Stale arrange/suggest posts after lock used to surface as a confusing "Game not found".
+    const row = await one(tx, 'SELECT id, status FROM russian_games WHERE id = ?', [gameId]);
+    if (row) throw badRequest('ဖဲစီချိန် ကုန်သွားပါပြီ');
+    throw notFound('Game not found');
+  }
   return { game, state: JSON.parse(game.private_state) };
 }
 

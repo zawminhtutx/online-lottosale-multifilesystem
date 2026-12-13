@@ -167,11 +167,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
         if (resultId == null || _result?['id'] != resultId) _result = null;
         if (resultId == null) _showResult = false;
         error = null;
-        if (game == null) {
+        // Lock / showdown: drop in-flight arrange posts so they do not toast "Game not found".
+        if (game == null || game['status'] != 'arranging') {
           _debounce?.cancel();
           _draftRequest++;
           _draftPostTail = null;
           _arrangeOpen = false;
+        }
+        if (game == null) {
           _railOrder = null;
           _orderGame = null;
           _suggested = null;
@@ -309,11 +312,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       _statusSeen = status;
       return;
     }
-    if (id != null && id != _gameSeen) {
-      unawaited(
-        SoundService.instance.dealCards(),
-      ); // a game has just been dealt
-    } else if (id != null &&
+    // Deal flicks play inside RussianDealAnimation while cards fly.
+    if (id != null &&
         status == 'showdown' &&
         _statusSeen == 'arranging') {
       unawaited(SoundService.instance.chips()); // the table has been called
@@ -340,7 +340,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       await action();
       if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
+      final stale = e is ApiException &&
+          (e.status == 404 ||
+              e.message.contains('Game not found') ||
+              e.message.contains('ဖဲစီချိန်'));
+      if (!stale) messenger.showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => busy = false);
       await _load();
@@ -461,9 +465,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     _sendDraft();
   }
 
+  bool get _dealing => _dealingGameId != null;
+
   void _openArrange() {
     final draft = _draft;
-    if (draft == null || _seconds == 0) return;
+    if (draft == null || _seconds == 0 || _dealing) return;
     setState(() {
       if (draft.placedCount == 0 && draft.hand.length == russianHandSize) {
         draft.place('top', draft.hand.take(3));
@@ -592,6 +598,15 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       });
       return true;
     } catch (e) {
+      // Table already locked / timed out — refresh quietly; do not scare the player mid-hand.
+      final stale = e is ApiException &&
+          (e.status == 404 ||
+              e.message.contains('Game not found') ||
+              e.message.contains('ဖဲစီချိန်'));
+      if (stale) {
+        if (mounted) unawaited(_load());
+        return false;
+      }
       if (mounted && _game?['id'] == gameId && request == _draftRequest)
         GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
       return false;
@@ -769,10 +784,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                       game: game,
                       members: _members,
                       arrangeOpen: _arrangeOpen,
-                      onOpenArrange: _openArrange,
+                      onOpenArrange: _dealing ? null : _openArrange,
                       onDone: _submit,
-                      onSuggest: busy ? null : _suggest,
-                      canSubmit: !busy && (_draft?.complete ?? false),
+                      onSuggest: busy || _dealing ? null : _suggest,
+                      canSubmit: !busy && !_dealing && (_draft?.complete ?? false),
                       myPoints: (table?['my_points'] as num?)?.toInt(),
                       onCloseArrange: () => setState(() => _arrangeOpen = false),
                       userId: me,
@@ -867,6 +882,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                           .map((seat) => seat['user_id'])
                           .toList(),
                       userId: me,
+                      sound: _soundEnabled,
                       onDone: () {
                         if (mounted && _dealingGameId == game['id'])
                           setState(() => _dealingGameId = null);
@@ -965,32 +981,35 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                 ),
               if (arranging && !_arrangeOpen)
                 ShanActionButton(
-                  label: submitted ? 'ဖဲပြန်စီမည်' : 'ဖဲ ၃ ဆင့် စီမည်',
-                  onPressed: busy ? null : _openArrange,
+                  label: _dealing
+                      ? 'ဖဲဝေနေသည်…'
+                      : (submitted ? 'ဖဲပြန်စီမည်' : 'ဖဲ ၃ ဆင့် စီမည်'),
+                  onPressed: busy || _dealing ? null : _openArrange,
                 ),
               if (arranging && _arrangeOpen) ...[
                 ShanActionButton(
                   label: _suggested == null ? 'ဖဲစီပေး' : 'စားပွဲပေါ်တင်',
                   primary: false,
-                  onPressed: busy ? null : _suggest,
+                  onPressed: busy || _dealing ? null : _suggest,
                 ),
                 if (selectedRail == 3 || selectedRail == 5)
                   ShanActionButton(
                     label: '$selectedRail ချပ်တင်',
                     primary: false,
-                    onPressed: busy ? null : _placeSelected,
+                    onPressed: busy || _dealing ? null : _placeSelected,
                   ),
                 if (selectedPlaced)
                   ShanActionButton(
                     label: 'ရွေးထားသည် ရှင်း',
                     primary: false,
-                    onPressed: busy ? null : _clearSelection,
+                    onPressed: busy || _dealing ? null : _clearSelection,
                   ),
                 ShanActionButton(
                   label: 'ပြန်စီ',
                   primary: false,
                   onPressed:
                       busy ||
+                          _dealing ||
                           draft == null ||
                           (draft.placedCount == 0 && _suggested == null)
                       ? null

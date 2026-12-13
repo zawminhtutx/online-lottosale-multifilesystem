@@ -156,7 +156,11 @@ export async function startBig2Game(tx, { roomId, userId }) {
 async function loadPlaying(tx, gameId) {
   const game = await one(tx, `SELECT id, room_id, status, per_card, base_stake, settle_all, fee_percent, private_state
     FROM big2_games WHERE id = ? AND status = 'playing'`, [gameId]);
-  if (!game) throw notFound('Game not found');
+  if (!game) {
+    const row = await one(tx, 'SELECT id, status FROM big2_games WHERE id = ?', [gameId]);
+    if (row) throw badRequest('ဤပွဲ ပြီးသွားပါပြီ');
+    throw notFound('Game not found');
+  }
   return { game, state: JSON.parse(game.private_state) };
 }
 
