@@ -90,7 +90,7 @@ async function renderBig2(main, settingsOnly) {
         fee_percent: Number(feePercent.value),
         turn_seconds: Number(turnSeconds.value),
       });
-      toast('Big 2 settings သိမ်းပြီးပါပြီ', 'good');
+      toast('ဘစ်ဂျူး settings သိမ်းပြီး — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်', 'good');
       rerender();
     } catch (e) {
       toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad');
@@ -98,6 +98,7 @@ async function renderBig2(main, settingsOnly) {
     }
   } },
     h('h2', {}, 'ဂိမ်း Settings'),
+    h('p', { class: 'muted' }, 'ပြောင်းလဲမှုသည် ကစားနေဆဲပွဲကို မထိပါ — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်။'),
     field('ကစားသမားများအတွက် ဖွင့်မည်', enabled, 'ပိတ်ထားပါက user app တွင် ဘစ်ဂျူး စားပွဲများ မပေါ်ပါ'),
     field('ကဒ်တစ်ချပ် (point)', perCard, 'ကစားသမား စားပွဲဖွင့်ရာတွင် ပေးထားမည့် ပမာဏ'),
     field('ကဒ်တစ်ချပ် အများဆုံး', perCardMax, 'ကစားသမား ဤထက် ပိုမသတ်မှတ်နိုင်ပါ'),

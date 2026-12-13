@@ -34,14 +34,14 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
     } catch (e) { if (mounted) setState(() => error = '$e'); }
   }
 
-  Future<void> _run(Future<dynamic> Function() action) async {
+  Future<void> _run(Future<dynamic> Function() action, [String done = 'သိမ်းပြီးပါပြီ']) async {
     if (busy) return;
     setState(() => busy = true);
     try {
       await action();
       if (mounted) setState(() => revision++);
       await _load();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('သိမ်းပြီးပါပြီ')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally { if (mounted) setState(() => busy = false); }
@@ -90,7 +90,10 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
           }, child: const Text('သိမ်းမည်'))],
       )));
     fee.dispose(); rate.dispose(); houseFee.dispose();
-    if (result != null && mounted) await _run(() => Api.instance.put('/myanmar-rummy/settings', result));
+    if (result != null && mounted) {
+      await _run(() => Api.instance.put('/myanmar-rummy/settings', result),
+          'ပိုကာ settings သိမ်းပြီး — အကောက်သည် နောက်ပွဲမှ အသက်ဝင်မည်');
+    }
   }
 
   Future<void> _newRoom() async {

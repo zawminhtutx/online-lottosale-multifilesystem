@@ -138,6 +138,13 @@ export async function saveBoogyiSettings(tx, patch) {
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     args: [KEY, JSON.stringify(next)],
   });
+  // Open public lobbies show the upcoming bet range; live games already snapped their own copy.
+  // Payout အဆ for public tables is read from settings at the next deal (not stored per room).
+  await tx.execute({
+    sql: `UPDATE boogyi_rooms SET bet_min = ?, bet_max = ?
+      WHERE kind = 'public' AND status = 'open'`,
+    args: [next.bet_min, next.bet_max],
+  });
   return next;
 }
 

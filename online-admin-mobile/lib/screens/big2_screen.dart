@@ -120,7 +120,7 @@ class _Big2ScreenState extends State<Big2Screen> {
       'settle_all': settleAll,
       'fee_percent': int.tryParse(feePercent.text.trim()) ?? 0,
       'turn_seconds': int.tryParse(turnSeconds.text.trim()) ?? 30,
-    }), 'ဘစ်ဂျူး settings သိမ်းပြီးပါပြီ');
+    }), 'ဘစ်ဂျူး settings သိမ်းပြီး — အများသုံးတွင် နောက်ပွဲမှ အသက်ဝင်မည်');
   }
 
   // The one form behind both buttons: opening a house table and changing one.

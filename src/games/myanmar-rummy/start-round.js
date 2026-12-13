@@ -49,6 +49,7 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
       minPureRuns: settings.minPureRuns ?? 1,
       wrongShowContinues: settings.wrongShowContinues === true,
       gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards,
+      houseFeePercent: feePercent,
       specialDiscardVersion: 1 } });
   const round = await insertRummyRound(tx, roomId, state);
   const bots = room.kind === 'public' ? await rummyBotIds(tx, roomId) : [];

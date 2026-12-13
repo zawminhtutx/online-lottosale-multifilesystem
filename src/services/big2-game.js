@@ -110,9 +110,12 @@ export async function startBig2Game(tx, { roomId, userId }) {
   }
 
   const settings = await big2Settings(tx);
-  const perCard = Number(room.per_card);
-  const baseStake = Number(room.base_stake);
-  const settleAll = Number(room.settle_all) === 1;
+  // Public tables deal from current admin settings; private tables keep the room stakes.
+  // Copied onto the game row so a mid-hand settings change cannot rewrite a live game.
+  const publicTable = room.kind === 'public';
+  const perCard = publicTable ? settings.per_card : Number(room.per_card);
+  const baseStake = publicTable ? settings.base_stake : Number(room.base_stake);
+  const settleAll = publicTable ? settings.settle_all : Number(room.settle_all) === 1;
   const hold = maximumLoss({ players: players.length, perCard, baseStake, settleAll });
   // A player has to have the worst the game can cost; the house's own bots are funded out of the
   // house wallet when the cards come out, below (services/big2-bot.js).

@@ -78,7 +78,7 @@ async function renderBoogyi(main, settingsOnly) {
         bu_lay_times: Number(buLay.value),
         boogyi_times: Number(boogyiTimes.value),
       });
-      toast('ဘူကြီး settings သိမ်းပြီးပါပြီ', 'good');
+      toast('ဘူကြီး settings သိမ်းပြီး — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်', 'good');
       rerender();
     } catch (e) {
       toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad');
@@ -86,6 +86,7 @@ async function renderBoogyi(main, settingsOnly) {
     }
   } },
     h('h2', {}, 'ဂိမ်း Settings'),
+    h('p', { class: 'muted' }, 'ပြောင်းလဲမှုသည် ကစားနေဆဲပွဲကို မထိပါ — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်။'),
     field('ကစားသမားများအတွက် ဖွင့်မည်', enabled, 'ပိတ်ထားပါက user app တွင် ဘူကြီး စားပွဲများ မပေါ်ပါ'),
     field('ပုံမှန် ထိုင်ခုံ (၂–၆)', seats),
     field('ထိုးကြေး အနည်းဆုံး (point)', betMin, 'ကစားသမား chip ရွေးနိုင်သည့် အနည်းဆုံး'),

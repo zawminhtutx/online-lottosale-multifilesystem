@@ -43,7 +43,7 @@ export default async function shanSettings(main) {
     if (mode.value === 'manual') payload.draw_points = draws.flatMap((input, i) => input.checked ? [i] : []);
     if (mode.value === 'target') payload.player_win_target = Number(target.value);
     const button = form.querySelector('button[type="submit"]'); button.disabled = true;
-    try { settings = await api.put('/shan/settings', payload); toast('Settings သိမ်းပြီးပါပြီ', 'good'); }
+    try { settings = await api.put('/shan/settings', payload); toast('Settings သိမ်းပြီး — ဒိုင်အလှည့်အသစ်မှ အသက်ဝင်မည်', 'good'); }
     catch (e) { toast(`မသိမ်းနိုင်ပါ: ${e.message}`, 'bad'); }
     finally { button.disabled = false; }
   } }, h('h2', {}, 'Game settings'),

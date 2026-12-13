@@ -83,6 +83,12 @@ export async function saveBig2Settings(tx, patch) {
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     args: [KEY, JSON.stringify(next)],
   });
+  // Open public lobbies show the upcoming stakes; live games already snapped their own copy.
+  await tx.execute({
+    sql: `UPDATE big2_rooms SET per_card = ?, base_stake = ?, settle_all = ?
+      WHERE kind = 'public' AND status = 'open'`,
+    args: [next.per_card, next.base_stake, next.settle_all ? 1 : 0],
+  });
   return next;
 }
 

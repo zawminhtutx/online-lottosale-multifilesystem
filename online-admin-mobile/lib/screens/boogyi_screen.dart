@@ -124,7 +124,7 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
       'suited_five_times': int.tryParse(suitedFive.text.trim()) ?? 5,
       'bu_lay_times': int.tryParse(buLay.text.trim()) ?? 3,
       'boogyi_times': int.tryParse(boogyiTimes.text.trim()) ?? 5,
-    }), 'ဘူကြီး settings သိမ်းပြီးပါပြီ');
+    }), 'ဘူကြီး settings သိမ်းပြီး — အများသုံးတွင် နောက်ပွဲမှ အသက်ဝင်မည်');
   }
 
   Future<Map<String, Object?>?> _ask(Map? room, Map settings) async {

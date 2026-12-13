@@ -60,10 +60,11 @@ async function renderRussian(main, settingsOnly) {
     try {
       await api.put('/russian/settings', { enabled: enabled.checked, wheel: wheel.value,
         ...Object.fromEntries(settingFields.map(([key]) => [key, Number(fields[key].value)])) });
-      toast('ရာရှင် settings သိမ်းပြီးပါပြီ', 'good');
+      toast('ရာရှင် settings သိမ်းပြီး — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်', 'good');
       reload();
     } catch (error) { toast(`မသိမ်းနိုင်ပါ: ${error.message}`, 'bad'); button.disabled = false; }
   } }, h('h2', {}, 'ဂိမ်း Settings'),
+  h('p', { class: 'muted' }, 'ပြောင်းလဲမှုသည် ကစားနေဆဲပွဲကို မထိပါ — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်။'),
   field('ကစားသမားများအတွက် ဖွင့်မည်', enabled),
   field('ငွေရှင်းပုံ', h('span', {}, 'ပတ်လည်ရှင်း')), field('A-2-3-4-5 စည်းမျဉ်း', wheel),
   ...settingFields.map(([key, label]) => field(label, fields[key], key === 'fee_percent'

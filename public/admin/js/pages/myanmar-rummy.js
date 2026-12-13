@@ -35,9 +35,10 @@ async function render(main, settingsOnly) {
             loneCards: { allowJokers: allowJokers.checked, allowedFaces: faceBoxes.filter(({ box }) => box.checked).map(({ suit, rank }) => ({ suit, rank })) },
           },
         });
-        toast('ပိုကာ settings သိမ်းပြီးပါပြီ', 'good'); reload();
+        toast('ပိုကာ settings သိမ်းပြီး — အကောက်သည် နောက်ပွဲမှ အသက်ဝင်မည်', 'good'); reload();
       } catch (error) { toast(`မသိမ်းနိုင်ပါ: ${error.message}`, 'bad'); }
     } }, h('h2', {}, 'ပိုကာ Settings'),
+    h('p', { class: 'muted' }, 'အကောက် ပြောင်းလဲမှုသည် ကစားနေဆဲပွဲကို မထိပါ — နောက်ပွဲမှ အသက်ဝင်မည်။'),
     field('ကစားသမားများအတွက် ဖော်ပြမည်', enabled),
     field('အကောက် (%)', houseFee, 'နိုင်သူထံမှသာ ကောက်မည် — admin သာ ပြင်နိုင်သည် (ပုံမှန် ၅%)'),
     field('ဂိမ်းကြေး အများဆုံး (point)', maxGameFee), field('လုံးဖဲ တစ်လုံးနှုန်း အများဆုံး (point)', maxLoneRate),

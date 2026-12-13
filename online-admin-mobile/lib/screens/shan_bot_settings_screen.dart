@@ -125,7 +125,11 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         if (mode == 'target') 'player_win_target': playerWinTarget,
         if (mode == 'manual') 'draw_points': drawPoints.toList()..sort(),
       });
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('သိမ်းဆည်းပြီးပါပြီ')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('သိမ်းဆည်းပြီး — ဒိုင်အလှည့်အသစ်မှ အသက်ဝင်မည်'),
+        ));
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {

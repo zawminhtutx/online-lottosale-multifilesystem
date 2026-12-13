@@ -196,7 +196,7 @@ class _RussianScreenState extends State<RussianScreen> {
       'rate_max': figure('rate_max', 10000),
       'times_max': figure('times_max', 1) < 1 ? 1 : figure('times_max', 1),
       'fee_percent': figure('fee_percent', 0),
-    }), 'ရာရှင် settings သိမ်းပြီးပါပြီ');
+    }), 'ရာရှင် settings သိမ်းပြီး — အများသုံးတွင် နောက်ပွဲမှ အသက်ဝင်မည်');
   }
 
   // The one form behind both buttons: opening a house table and changing one.

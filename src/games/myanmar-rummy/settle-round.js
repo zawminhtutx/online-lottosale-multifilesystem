@@ -121,8 +121,10 @@ async function settleRound(tx, roundId, kind) {
       }
     }
   }
-  const adminSettings = await readRummySettings(tx);
-  const feePercent = Number(adminSettings.house_fee_percent ?? 5);
+  // Prefer the % snapshotted at deal so a mid-round admin change cannot rewrite this settle.
+  const feePercent = Number(state.rules?.houseFeePercent
+    ?? (await readRummySettings(tx)).house_fee_percent
+    ?? 5);
   const ledgerOn = Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'"));
   // no_winner / wrong_show / abandonment: flat cut of gameFee per seat. normal_win: % of each seat's win.
   const flatFee = kind === 'normal_win' ? 0 : noWinnerFee(state.rules.gameFee, feePercent).fee;

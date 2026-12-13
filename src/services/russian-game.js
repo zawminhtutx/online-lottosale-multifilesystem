@@ -129,13 +129,14 @@ export async function startRussianGame(tx, { roomId, userId, now = Date.now(), a
   if (!players.some((player) => !bots.includes(player))) throw badRequest('အနည်းဆုံး ကစားသမား တစ်ဦး လိုပါသည်');
 
   const settings = await russianSettings(tx);
-  // Russian hands have one shared, server-authoritative minute to arrange. The clock worker
-  // auto-arranges unfinished seats and locks the hand when this deadline expires.
-  const arrangeMs = 60_000;
-  // What the table is played for, copied off the room so that changing the room cannot change a
-  // game already being played, and the house's cut as it stands now.
-  const rates = russianRates(room);
-  const times = russianTimes(room);
+  // Public tables deal from current admin settings (next game after a settings save).
+  // Private tables keep the owner's room stakes. Both are copied onto the game row so a mid-hand
+  // settings change cannot rewrite a game already being played.
+  const publicTable = room.kind === 'public';
+  const arrangeSeconds = publicTable ? settings.arrange_seconds : Number(room.arrange_seconds);
+  const arrangeMs = Math.max(30, arrangeSeconds) * 1000;
+  const rates = russianRates(publicTable ? settings : room);
+  const times = russianTimes(publicTable ? settings : room);
   const holdFor = (player) => russianMaximumLoss({
     players: players.length, mode: 'all_pairs', rates, times,
   });

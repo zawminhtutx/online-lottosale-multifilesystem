@@ -161,6 +161,15 @@ export async function saveRussianSettings(tx, patch) {
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     args: [KEY, JSON.stringify(next)],
   });
+  // Open public lobbies show the upcoming stakes; live games already snapped their own copy.
+  await tx.execute({
+    sql: `UPDATE russian_rooms SET arrange_seconds = ?,
+      top_rate = ?, middle_rate = ?, bottom_rate = ?,
+      top_trips_times = ?, quads_times = ?, straight_flush_times = ?
+      WHERE kind = 'public' AND status = 'open'`,
+    args: [next.arrange_seconds, next.top_rate, next.middle_rate, next.bottom_rate,
+      next.top_trips_times, next.quads_times, next.straight_flush_times],
+  });
   return russianSettings(tx);
 }
 

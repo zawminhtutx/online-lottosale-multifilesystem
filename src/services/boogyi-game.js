@@ -121,8 +121,10 @@ export async function startBoogyiGame(tx, { roomId, userId, now = Date.now() }) 
   if (humans.length < 1) throw badRequest('အနည်းဆုံး ကစားသမား တစ်ဦး လိုပါသည်');
 
   const settings = await boogyiSettings(tx);
-  const betMin = Number(room.bet_min);
-  const betMax = Number(room.bet_max);
+  // Public tables deal from current admin settings; private tables keep the room bet range.
+  const publicTable = room.kind === 'public';
+  const betMin = publicTable ? settings.bet_min : Number(room.bet_min);
+  const betMax = publicTable ? settings.bet_max : Number(room.bet_max);
   // No entry balance gate — anyone seated may start. Affording bet×2 is checked only when a
   // player places a stake (or when the banker coverage hold is taken).
 
@@ -151,6 +153,7 @@ export async function startBoogyiGame(tx, { roomId, userId, now = Date.now() }) 
     showdownMs: settings.showdown_seconds * 1000,
     bettingMs: settings.betting_seconds * 1000,
     bankerAskMs: settings.banker_ask_seconds * 1000,
+    feePercent: settings.fee_percent,
     rates,
   };
 
@@ -491,9 +494,9 @@ async function pickBankerAndSettle(tx, gameId, state, now) {
     bottom: parse(bankerSeat.bottom_json) ?? state.drafts[bankerId].bottom,
   };
   const rates = state.rates;
-  const settings = await boogyiSettings(tx);
   const ledger = await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'");
-  const feePercent = ledger ? Number(settings.fee_percent ?? 5) : 0;
+  // Fee % was snapshotted at deal — a mid-hand admin change must not rewrite this settle.
+  const feePercent = ledger ? Number(state.feePercent ?? 5) : 0;
 
   const deltas = Object.fromEntries(state.order.map((id) => [id, 0]));
   for (const seat of seats) {
