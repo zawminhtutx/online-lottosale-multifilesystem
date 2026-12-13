@@ -13,6 +13,7 @@ import 'shan_seats.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
 import '../widgets/shan/shan_action_button.dart';
+import '../widgets/shan/shan_chip_stack.dart';
 import '../widgets/shan/shan_palette.dart';
 import 'shan_catch_animation.dart';
 import 'card_shuffle_animation.dart';
@@ -944,7 +945,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
             if (((turn['topped_up'] as num?)?.toInt() ?? 0) > 0)
               ListTile(dense: true, title: Text('ထပ်ထည့်ထားငွေ: ${shanPointLabel(turn['topped_up'] as num)} point'),
                 subtitle: const Text('ဒိုင်အလှည့် အတွင်း ထပ်ထည့်ထားသော မတည်ငွေ — အမြတ်ခ ကောက်ရာတွင် မပါဝင်ပါ')),
-            if (turn['minimum_bet'] != null) ListTile(dense: true, title: Text('အနည်းဆုံး: ${turn['minimum_bet']} point'), subtitle: const Text('လောင်းကြေး၏ ၃ ဆကို ယာယီထိန်းထားမည် — ဒိုင် မတည်ငွေ ထပ်ထည့်လည်း ဤပမာဏ မပြောင်းပါ')),
+            if (turn['minimum_bet'] != null) ListTile(dense: true, title: Text('အနည်းဆုံး: ${turn['minimum_bet']} point'), subtitle: const Text('လောင်းကြေး၏ ၅ ဆကို ယာယီထိန်းထားမည် — ဒိုင် မတည်ငွေ ထပ်ထည့်လည်း ဤပမာဏ မပြောင်းပါ')),
             if (hand?['wait_for_next_hand'] == true) const ListTile(dense: true, title: Text('လက်ရှိလက်ပြီးမှ စတင်ကစားနိုင်ပါမည်')),
             if (((hand?['players'] as List?) ?? []).any((player) => player['user_id'] == myId && player['caught'] == true) && status == 'playing')
               const ListTile(dense: true, title: Text('ဒိုင်ဖမ်းထားသည်။ အခြားအိမ်များပြီးမှ ငွေရှင်းပါမည်။')),
@@ -1051,6 +1052,10 @@ class _AmountDialogState extends State<_AmountDialog> {
   bool _replaceOnDigit = true;
   String? _error;
 
+  int get _value => int.tryParse(_controller.text) ?? 0;
+
+  List<int> get _quickAdds => widget.isBet ? const [5, 10, 50, 100] : const [500, 1000, 5000, 10000];
+
   @override
   void initState() {
     super.initState();
@@ -1058,6 +1063,7 @@ class _AmountDialogState extends State<_AmountDialog> {
   }
 
   void _key(String key) {
+    HapticFeedback.selectionClick();
     setState(() {
       _error = null;
       if (key == 'C') {
@@ -1075,8 +1081,8 @@ class _AmountDialogState extends State<_AmountDialog> {
   }
 
   void _increase(int amount) {
-    final value = int.tryParse(_controller.text) ?? 0;
-    final next = value + amount;
+    HapticFeedback.lightImpact();
+    final next = _value + amount;
     if (next > 9007199254740991) return;
     setState(() { _controller.text = '$next'; _replaceOnDigit = false; _error = null; });
   }
@@ -1088,9 +1094,10 @@ class _AmountDialogState extends State<_AmountDialog> {
       return;
     }
     if (widget.isBet && widget.balance != null && value > widget.balance! ~/ 3) {
-      setState(() => _error = 'လောင်းကြေး ၃ ဆစာ point လိုပါသည်');
+      setState(() => _error = 'လောင်းကြေး ၅ ဆစာ point လိုပါသည်');
       return;
     }
+    HapticFeedback.mediumImpact();
     Navigator.pop(context, value);
   }
 
@@ -1101,41 +1108,222 @@ class _AmountDialogState extends State<_AmountDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 600),
-      child: SingleChildScrollView(padding: const EdgeInsets.all(12), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(controller: _controller, readOnly: true, showCursor: false,
-              decoration: InputDecoration(labelText: 'point', isDense: true, errorText: _error)),
-            if (widget.isBet && widget.balance != null) ...[
-              Text('Wallet: ${widget.balance} point'),
-              Text('လောင်းပြီးလက်ကျန်: ${widget.balance! - (int.tryParse(_controller.text) ?? 0)} point'),
-              Text('ယာယီသုံးမရ: ${(int.tryParse(_controller.text) ?? 0) * 2} point'),
-              Text('သုံးနိုင်မည့်လက်ကျန်: ${widget.balance! - (int.tryParse(_controller.text) ?? 0) * 3} point'),
+  Widget build(BuildContext context) {
+    final amount = _value;
+    final wide = MediaQuery.sizeOf(context).width >= 560;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xff1a3d2a), ShanPalette.nightMid, ShanPalette.nightBg],
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: ShanPalette.rail, width: 2.4),
+            boxShadow: const [
+              BoxShadow(color: Colors.black87, blurRadius: 28, offset: Offset(0, 12)),
+              BoxShadow(color: Color(0x55c9a227), blurRadius: 18),
             ],
-            if (widget.minimum != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('အနည်းဆုံး ${widget.minimum} point', style: Theme.of(context).textTheme.bodySmall)),
-            Wrap(spacing: 4, children: [
-              TextButton(onPressed: () => _increase(widget.isBet ? 5 : 500), child: Text(widget.isBet ? '+5' : '+500')),
-              TextButton(onPressed: () => _increase(widget.isBet ? 10 : 1000), child: Text(widget.isBet ? '+10' : '+1,000')),
-            ]),
-            Wrap(spacing: 4, children: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('ပယ်ဖျက်')),
-              FilledButton(onPressed: _submit, child: const Text('အတည်ပြု')),
-            ]),
-          ])),
-          const SizedBox(width: 12),
-          SizedBox(width: 190, child: GridView.count(crossAxisCount: 3, childAspectRatio: 1.7, shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            children: [for (final key in ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'])
-              TextButton(onPressed: () => _key(key), child: Text(key))],
-          )),
-        ]),
-      ])),
-    ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  ShanChipStack(stake: amount > 0 ? amount : (widget.minimum ?? 100), size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(widget.title,
+                    style: const TextStyle(color: ShanPalette.gold, fontWeight: FontWeight.w800, fontSize: 17, letterSpacing: .3))),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, color: ShanPalette.cream, size: 20),
+                  ),
+                ]),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xff06140c),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: ShanPalette.goldSoft.withValues(alpha: .55)),
+                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8, offset: Offset(0, 3))],
+                  ),
+                  child: Column(children: [
+                    Text(amount > 0 ? shanPointLabel(amount) : '—',
+                      style: TextStyle(
+                        color: amount > 0 ? ShanPalette.gold : ShanPalette.cream.withValues(alpha: .45),
+                        fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 1.2, height: 1.05,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      )),
+                    const SizedBox(height: 2),
+                    Text('POINT', style: TextStyle(color: ShanPalette.cream.withValues(alpha: .55), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 2)),
+                    if (_error != null) ...[
+                      const SizedBox(height: 6),
+                      Text(_error!, textAlign: TextAlign.center,
+                        style: const TextStyle(color: Color(0xffff8a80), fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                  ]),
+                ),
+                if (widget.isBet && widget.balance != null) ...[
+                  const SizedBox(height: 8),
+                  _walletStrip(amount),
+                ],
+                if (widget.minimum != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text('အနည်းဆုံး ${shanPointLabel(widget.minimum!)} point',
+                      style: TextStyle(color: ShanPalette.cream.withValues(alpha: .7), fontSize: 12)),
+                  ),
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                  for (final step in _quickAdds) _QuickChip(label: '+${shanPointLabel(step)}', stake: step, onTap: () => _increase(step)),
+                ]),
+                const SizedBox(height: 12),
+                Flex(
+                  direction: wide ? Axis.horizontal : Axis.vertical,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (wide) ...[
+                      Expanded(child: _keypad()),
+                      const SizedBox(width: 12),
+                      SizedBox(width: 148, child: _actionsColumn()),
+                    ] else ...[
+                      _keypad(),
+                      const SizedBox(height: 12),
+                      _actionsRow(),
+                    ],
+                  ],
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _walletStrip(int amount) {
+    final balance = widget.balance!;
+    final held = amount * 2;
+    final usable = balance - amount * 3;
+    TextStyle style([Color? c]) => TextStyle(color: c ?? ShanPalette.cream.withValues(alpha: .78), fontSize: 11, height: 1.35);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: .28),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: ShanPalette.feltLight.withValues(alpha: .35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Wallet: ${shanPointLabel(balance)} point', style: style(ShanPalette.goldSoft)),
+        Text('လောင်းပြီးလက်ကျန်: ${shanPointLabel(balance - amount)} point', style: style()),
+        Text('ယာယီသုံးမရ: ${shanPointLabel(held)} point', style: style()),
+        Text('သုံးနိုင်မည့်လက်ကျန်: ${shanPointLabel(usable)} point',
+          style: style(usable < 0 ? const Color(0xffff8a80) : ShanPalette.cream.withValues(alpha: .78))),
+      ]),
+    );
+  }
+
+  Widget _keypad() => GridView.count(
+    crossAxisCount: 3,
+    childAspectRatio: 1.55,
+    shrinkWrap: true,
+    mainAxisSpacing: 6,
+    crossAxisSpacing: 6,
+    physics: const NeverScrollableScrollPhysics(),
+    children: [
+      for (final key in const ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'])
+        _PadKey(label: key, accent: key == 'C' || key == '⌫', onTap: () => _key(key)),
+    ],
   );
+
+  Widget _actionsColumn() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    ShanActionButton(label: 'ပယ်ဖျက်', primary: false, onPressed: () => Navigator.pop(context)),
+    const SizedBox(height: 10),
+    ShanActionButton(label: 'အတည်ပြု', onPressed: _submit),
+  ]);
+
+  Widget _actionsRow() => Row(children: [
+    Expanded(child: ShanActionButton(label: 'ပယ်ဖျက်', primary: false, onPressed: () => Navigator.pop(context))),
+    Expanded(child: ShanActionButton(label: 'အတည်ပြု', onPressed: _submit)),
+  ]);
+}
+
+class _QuickChip extends StatelessWidget {
+  const _QuickChip({required this.label, required this.stake, required this.onTap});
+  final String label;
+  final int stake;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ShanChipStack.colorForStake(stake);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color.withValues(alpha: .95), Color.lerp(color, Colors.black, .35)!],
+            ),
+            border: Border.all(color: ShanPalette.gold.withValues(alpha: .45)),
+            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2))],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PadKey extends StatelessWidget {
+  const _PadKey({required this.label, required this.onTap, this.accent = false});
+  final String label;
+  final VoidCallback onTap;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = accent ? const Color(0xff3a2a14) : const Color(0xff1e6b45);
+    final bottom = accent ? const Color(0xff1c1408) : const Color(0xff0d3d28);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom]),
+            border: Border.all(color: ShanPalette.gold.withValues(alpha: accent ? .7 : .4), width: 1.1),
+            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2))],
+          ),
+          child: Center(
+            child: Text(label, style: TextStyle(
+              color: accent ? ShanPalette.gold : ShanPalette.cream,
+              fontWeight: FontWeight.w800,
+              fontSize: label == '⌫' ? 16 : 18,
+            )),
+          ),
+        ),
+      ),
+    );
+  }
 }
