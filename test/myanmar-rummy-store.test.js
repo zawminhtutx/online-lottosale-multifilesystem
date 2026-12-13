@@ -61,7 +61,8 @@ test('round persistence rejects competing revisions and keeps a single active ro
 
     const actor = { id: Number(owner.id), role: 'user' };
     const roomSettings = { gameFee: 10, loneRate: 1, loneCards: { faces: [{ rank: '7', suit: 'diamonds' }], includeJokers: true },
-      turnSeconds: 30, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
+      turnSeconds: 30, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true,
+      wrongShowContinues: false };
     const policy = { maxGameFee: 100, maxLoneRate: 10, loneCards: { allowedFaces: [{ rank: '7', suit: 'diamonds' }], allowJokers: true } };
     const input = { name: 'new room', kind: 'private', seats: 3, settings: roomSettings };
     await assert.rejects(withTransaction((tx) => createRummyRoom(tx, { actor, room: { ...input, kind: 'public' }, adminPolicy: policy })), /Admin only/);
@@ -141,6 +142,7 @@ test('round persistence rejects competing revisions and keeps a single active ro
     wrong.reason = 'wrong_show';
     wrong.wrongShowBy = actor.id;
     wrong.wrongShowGroups = [groups.flat()];
+    wrong.wrongShowHistory = [{ userId: actor.id, groups: [groups.flat()] }];
     wrong.active = [Number(user2.id), Number(user3.id)];
     wrong.eliminated = [actor.id];
     wrong.turnUserId = null;
@@ -218,19 +220,22 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.equal((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM myanmar_rummy_restarts WHERE previous_round_id=?', args: [replacement.roundId] })).rows[0].n, 1);
     const finalRoundId = Number(recovered.next_round_id);
     const finalState = (await readRummyRound(db, finalRoundId)).state;
-    finalState.discard.push(...finalState.stock.splice(0, finalState.stock.length - 1));
+    // WIN WIN only when stock is empty and the discard cannot recycle (≤1 card left face-up).
+    // Park surplus cards as folded so hands stay 13 and the 108-card invariant holds.
+    const surplus = [...finalState.stock, ...finalState.discard.slice(0, -1)];
+    finalState.stock = [];
+    finalState.discard = finalState.discard.slice(-1);
+    finalState.discardOwners = [finalState.lastDiscardBy ?? null];
+    finalState.foldedCards = [...(finalState.foldedCards ?? []), ...surplus];
     finalState.revision = 1;
     await withTransaction((tx) => writeRummyRound(tx, finalRoundId, 0, finalState));
     const finalActor = finalState.turnUserId;
-    const lastDraw = await withTransaction((tx) => applyRummyAction(tx, { roundId: finalRoundId, userId: finalActor,
-      action: { type: 'draw', source: 'stock' }, revision: 1, now: 3001 }));
-    assert.equal(lastDraw.view.phase, 'turn_discard');
     const houseBefore = Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance);
     const endWinWin = () => withTransaction((tx) => applyRummyAction(tx, { roundId: finalRoundId, userId: finalActor,
-      action: { type: 'discard', cardId: lastDraw.view.myHand[0].id }, revision: 2, now: 3002 }));
+      action: { type: 'draw', source: 'stock' }, revision: 1, now: 3001 }));
     await db.execute("CREATE TRIGGER rummy_test_winwin_failure BEFORE INSERT ON shan_house_transactions BEGIN SELECT RAISE(ABORT, 'winwin fee failure'); END");
     await assert.rejects(endWinWin(), /winwin fee failure/);
-    assert.equal((await readRummyRound(db, finalRoundId)).state.phase, 'turn_discard');
+    assert.equal((await readRummyRound(db, finalRoundId)).state.phase, 'turn_draw');
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), houseBefore);
     await db.execute('DROP TRIGGER rummy_test_winwin_failure');
     const winWin = await endWinWin();

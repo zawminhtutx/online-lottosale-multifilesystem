@@ -15,6 +15,9 @@ const parse = (value) => (value ? JSON.parse(value) : null);
 const saveState = (tx, gameId, state) =>
   tx.execute({ sql: 'UPDATE boogyi_games SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), gameId] });
 
+/** Highest public-table အဆ (ဘူကြီး / suit flush) — wallet hold covers a full loss. */
+export const BOOGYI_MAX_MULT = 5;
+
 const ACTIVE = `status IN ('banker_ask','betting','arranging','showdown')`;
 
 function revealed(status) {
@@ -157,7 +160,7 @@ export async function startBoogyiGame(tx, { roomId, userId, now = Date.now() }) 
     });
   }
 
-  // Bots auto-bet min when starting in betting phase (banker bot bets 0). Hold 2× bet for double.
+  // Bots auto-bet min when starting in betting phase (banker bot bets 0). Hold max အဆ.
   if (soloHuman) {
     for (const bot of state.bots) {
       const botBet = Number(bot) === Number(bankerUserId) ? 0 : betMin;
@@ -165,7 +168,7 @@ export async function startBoogyiGame(tx, { roomId, userId, now = Date.now() }) 
         args: [botBet, game.id, bot] });
       if (botBet > 0) {
         await setBoogyiReserved(tx, {
-          gameId: game.id, userId: bot, amount: botBet * 2, bots, note: `ဘူကြီး game ${game.id}: bot bet hold`,
+          gameId: game.id, userId: bot, amount: botBet * BOOGYI_MAX_MULT, bots, note: `ဘူကြီး game ${game.id}: bot bet hold`,
         });
       }
     }
@@ -174,7 +177,7 @@ export async function startBoogyiGame(tx, { roomId, userId, now = Date.now() }) 
   return { game, state };
 }
 
-/** Hold (or release) wallet points for a seat so a 2× loss can be paid. */
+/** Hold (or release) wallet points for a seat so a max-အဆ loss can be paid. */
 async function setBoogyiReserved(tx, { gameId, userId, amount, bots = [], note }) {
   const seat = await one(tx, 'SELECT reserved FROM boogyi_game_seats WHERE game_id = ? AND user_id = ?',
     [gameId, userId]);
@@ -188,7 +191,7 @@ async function setBoogyiReserved(tx, { gameId, userId, amount, bots = [], note }
       await fundBoogyiBot(tx, { gameId, userId, amount: await gamePointBalance(tx, userId) + diff });
     }
     if (await gamePointBalance(tx, userId) < diff) {
-      throw badRequest(`ပွိုင့် မလုံလောက်ပါ — နှစ်ဆပေးနိုင်ရန် ${target} point လိုသည်`);
+      throw badRequest(`ပွိုင့် မလုံလောက်ပါ — အဆ ${BOOGYI_MAX_MULT} ပေးနိုင်ရန် ${target} point လိုသည်`);
     }
     await applyGamePoints(tx, userId, -diff, 'bet', { note: note ?? `ဘူကြီး game ${gameId}: hold` });
   } else {
@@ -230,10 +233,10 @@ export async function placeBoogyiBet(tx, { gameId, userId, bet, now = Date.now()
     if (!Number.isSafeInteger(bet) || bet < Number(game.bet_min) || bet > Number(game.bet_max)) {
       throw badRequest(`လောင်းငွေသည် ${game.bet_min} မှ ${game.bet_max} အတွင်း ဖြစ်ရမည်`);
     }
-    // Hold 2× bet so a suit/pair double loss can be paid from what the player has.
+    // Hold 5× bet so ဘူကြီး / flush အဆ loss can be paid from what the player has.
     await setBoogyiReserved(tx, {
-      gameId, userId, amount: bet * 2, bots,
-      note: `ဘူကြီး game ${gameId}: bet ${bet} hold×2`,
+      gameId, userId, amount: bet * BOOGYI_MAX_MULT, bots,
+      note: `ဘူကြီး game ${gameId}: bet ${bet} hold×${BOOGYI_MAX_MULT}`,
     });
     await tx.execute({ sql: 'UPDATE boogyi_game_seats SET bet = ? WHERE game_id = ? AND user_id = ?',
       args: [bet, gameId, userId] });
@@ -304,7 +307,7 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
         sql: `UPDATE boogyi_games SET status = 'betting', banker_user_id = ?, phase_deadline_ms = ? WHERE id = ?`,
         args: [bankerId, now + (state.bettingMs ?? 20000), gameId],
       });
-      // Bots place min bet immediately (hold 2×). Banker stays at 0.
+      // Bots place min bet immediately (hold max အဆ). Banker stays at 0.
       const betMin = Number(game.bet_min);
       for (const bot of bots) {
         if (bankerId !== null && bot === bankerId) {
@@ -317,7 +320,7 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
           await tx.execute({ sql: 'UPDATE boogyi_game_seats SET bet = ? WHERE game_id = ? AND user_id = ?',
             args: [betMin, gameId, bot] });
           await setBoogyiReserved(tx, {
-            gameId, userId: bot, amount: betMin * 2, bots,
+            gameId, userId: bot, amount: betMin * BOOGYI_MAX_MULT, bots,
             note: `ဘူကြီး game ${gameId}: bot min bet hold`,
           });
         }
@@ -339,13 +342,13 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
         const uid = Number(row.user_id);
         try {
           await setBoogyiReserved(tx, {
-            gameId, userId: uid, amount: betMin * 2, bots,
+            gameId, userId: uid, amount: betMin * BOOGYI_MAX_MULT, bots,
             note: `ဘူကြီး game ${gameId}: timeout min bet hold`,
           });
           await tx.execute({ sql: 'UPDATE boogyi_game_seats SET bet = ? WHERE game_id = ? AND user_id = ?',
             args: [betMin, gameId, uid] });
         } catch {
-          // Cannot afford min×2 — sit out with bet 0 (push vs banker).
+          // Cannot afford min×max အဆ — sit out with bet 0 (push vs banker).
           await tx.execute({ sql: 'UPDATE boogyi_game_seats SET bet = 0 WHERE game_id = ? AND user_id = ?',
             args: [gameId, uid] });
         }
@@ -359,7 +362,7 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
           await tx.execute({ sql: 'UPDATE boogyi_game_seats SET bet = ? WHERE game_id = ? AND user_id = ?',
             args: [betMin, gameId, bot] });
           await setBoogyiReserved(tx, {
-            gameId, userId: bot, amount: betMin * 2, bots,
+            gameId, userId: bot, amount: betMin * BOOGYI_MAX_MULT, bots,
             note: `ဘူကြီး game ${gameId}: bot bet hold`,
           });
         }
@@ -451,7 +454,7 @@ async function pickBankerAndSettle(tx, gameId, state, now) {
 
   const coverageFor = (banker, list) => list
     .filter((s) => Number(s.user_id) !== banker)
-    .reduce((sum, s) => sum + Number(s.bet ?? 0) * 2, 0);
+    .reduce((sum, s) => sum + Number(s.bet ?? 0) * BOOGYI_MAX_MULT, 0);
 
   if (bankerId === null) {
     bankerId = await chooseBoogyiBanker(tx, gameId, state, seats);

@@ -3,6 +3,8 @@ import { randomInt } from 'node:crypto';
 export const RUMMY_RANKS = Object.freeze(['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']);
 export const RUMMY_SUITS = Object.freeze(['diamonds', 'clubs', 'hearts', 'spades']);
 export const RUMMY_HAND_SIZE = 13;
+export const RUMMY_MIN_PLAYERS = 3;
+export const RUMMY_MAX_PLAYERS = 6;
 
 // Compare faces, not physical card IDs: the two decks carry separate copies of each face.
 export function sameRummyFace(first, second) {
@@ -32,8 +34,8 @@ export function shuffleRummyDeck(cards = createRummyDeck()) {
 }
 
 export function dealRummyRound(playerCount, deck = shuffleRummyDeck()) {
-  if (!Number.isInteger(playerCount) || playerCount < 3 || playerCount > 5) {
-    throw new RangeError('ပိုကာ requires three to five players');
+  if (!Number.isInteger(playerCount) || playerCount < RUMMY_MIN_PLAYERS || playerCount > RUMMY_MAX_PLAYERS) {
+    throw new RangeError(`ပိုကာ requires ${RUMMY_MIN_PLAYERS} to ${RUMMY_MAX_PLAYERS} players`);
   }
   const expected = new Map(createRummyDeck().map((card) => [card.id, card]));
   if (!Array.isArray(deck) || deck.length !== 108 || new Set(deck.map((card) => card?.id)).size !== 108 ||

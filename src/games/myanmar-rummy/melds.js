@@ -17,6 +17,19 @@ function assertRules(rules) {
       !Number.isInteger(rules.maxJokersPerMeld) || rules.maxJokersPerMeld < 0 || rules.maxJokersPerMeld > 4) {
     throw new RangeError('Explicit rummy joker and pure-sequence rules are required');
   }
+  // minPureRuns: 1 (one pure sequence) or 2 (stricter public table). Omitted → 1.
+  const minPure = rules.minPureRuns ?? 1;
+  if (!Number.isInteger(minPure) || minPure < 1 || minPure > 2) {
+    throw new RangeError('minPureRuns must be 1 or 2');
+  }
+}
+
+function minPureRuns(rules) {
+  return rules.requirePure ? (rules.minPureRuns ?? 1) : 0;
+}
+
+function enoughPure(pureCount, rules) {
+  return pureCount >= minPureRuns(rules);
 }
 
 // Returns every feasible interpretation, because one joker can represent different faces.
@@ -74,18 +87,18 @@ export function validateRummyDeclaration({ handIds, discardId, groups, rules }) 
     return { status: 'malformed' };
   }
   const choices = groups.map((group) => rummyMeldInterpretations(group, rules));
-  const visit = (index, pure, naturals, represented, chosen) => {
-    if (index === choices.length) return !rules.requirePure || pure ? chosen : null;
+  const visit = (index, pureCount, naturals, represented, chosen) => {
+    if (index === choices.length) return enoughPure(pureCount, rules) ? chosen : null;
     for (const choice of choices[index]) {
       if (choice.naturalFaces.some((item) => represented.has(item)) ||
           choice.representedFaces.some((item) => naturals.has(item))) continue;
-      const result = visit(index + 1, pure || choice.pure,
+      const result = visit(index + 1, pureCount + (choice.pure ? 1 : 0),
         new Set([...naturals, ...choice.naturalFaces]), new Set([...represented, ...choice.representedFaces]), [...chosen, choice]);
       if (result) return result;
     }
     return null;
   };
-  const melds = visit(0, false, new Set(), new Set(), []);
+  const melds = visit(0, 0, new Set(), new Set(), []);
   return melds ? { status: 'valid', melds } : { status: 'wrong_show' };
 }
 
@@ -171,23 +184,23 @@ export function suggestRummyDeclaration(handIds, rules, { maxStates = 100000, on
   for (let discard = 0; discard < handIds.length; discard += 1) {
     if (onlyDiscardId !== null && handIds[discard] !== onlyDiscardId) continue;
     const memo = new Set();
-    const visit = (remaining, pure, naturals, represented, groups) => {
-      if (!remaining) return !rules.requirePure || pure ? groups : null;
+    const visit = (remaining, pureCount, naturals, represented, groups) => {
+      if (!remaining) return enoughPure(pureCount, rules) ? groups : null;
       if (++states > maxStates) { limited = true; return null; }
-      const key = `${remaining}|${pure ? 1 : 0}|${[...naturals].sort().join(',')}|${[...represented].sort().join(',')}`;
+      const key = `${remaining}|${pureCount}|${[...naturals].sort().join(',')}|${[...represented].sort().join(',')}`;
       if (memo.has(key)) return null;
       const first = Math.clz32(remaining & -remaining) ^ 31;
       for (const { mask, ids, meld } of byCard[first]) {
         if ((mask & remaining) !== mask || meld.naturalFaces.some((value) => represented.has(value)) ||
             meld.representedFaces.some((value) => naturals.has(value))) continue;
-        const result = visit(remaining ^ mask, pure || meld.pure,
+        const result = visit(remaining ^ mask, pureCount + (meld.pure ? 1 : 0),
           new Set([...naturals, ...meld.naturalFaces]), new Set([...represented, ...meld.representedFaces]), [...groups, ids]);
         if (result || limited) return result;
       }
       memo.add(key);
       return null;
     };
-    const groups = visit(((1 << 14) - 1) ^ (1 << discard), false, new Set(), new Set(), []);
+    const groups = visit(((1 << 14) - 1) ^ (1 << discard), 0, new Set(), new Set(), []);
     if (groups) {
       const discardId = handIds[discard];
       if (validateRummyDeclaration({ handIds, discardId, groups, rules }).status !== 'valid') {

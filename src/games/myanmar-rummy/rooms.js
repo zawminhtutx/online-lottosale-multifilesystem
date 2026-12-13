@@ -16,6 +16,9 @@ export const settingsSchema = z.object({
   turnSeconds: z.number().int().min(5).max(300).optional(),
   requirePure: z.boolean(), allowAllJokers: z.boolean(),
   maxJokersPerMeld: z.number().int().min(0).max(4), allowDiscardDrawn: z.boolean(),
+  // Public-table options: second pure sequence; drop a wrong show and keep playing.
+  minPureRuns: z.number().int().min(1).max(2).optional(),
+  wrongShowContinues: z.boolean().optional(),
 }).strict();
 export const policySchema = z.object({
   maxGameFee: integer, maxLoneRate: integer,
@@ -29,12 +32,17 @@ export function validateRummyRoomSettings(settings, adminPolicy) {
   validateLoneCardRate(data.loneRate, { maxPoints: policy.maxLoneRate });
   validateLoneCardSelection(data.loneCards, policy.loneCards);
   // Pure sequence is mandatory for every paid/local room; clients cannot turn it off.
-  return { ...data, requirePure: true };
+  return {
+    ...data,
+    requirePure: true,
+    minPureRuns: data.minPureRuns ?? 1,
+    wrongShowContinues: data.wrongShowContinues ?? true,
+  };
 }
 
 const roomSchema = z.object({
   name: z.string().trim().min(1).max(60), kind: z.enum(['private', 'public']),
-  seats: z.number().int().min(3).max(5), settings: settingsSchema,
+  seats: z.number().int().min(3).max(6), settings: settingsSchema,
 }).strict();
 
 export async function createRummyRoom(tx, { actor, room, adminPolicy }) {

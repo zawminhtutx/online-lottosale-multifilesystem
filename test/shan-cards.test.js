@@ -26,9 +26,19 @@ test('points count to the last digit, and one suit or one rank multiplies the st
   for (const rank of ['2', '3', '4', '7', '8', '9']) {
     assert.equal(handMultiplier([c(rank, 'spades'), c(rank, 'hearts')]), 2, `${rank}+${rank} pays double`);
   }
-  // Three of a kind pays triple; two of one rank out of three pay nothing extra.
-  assert.equal(handMultiplier([c('2', 'spades'), c('2', 'hearts'), c('2', 'clubs')]), 3);
-  assert.equal(handMultiplier([c('8', 'spades'), c('8', 'hearts'), c('5', 'clubs')]), 1);
+  // Three of a kind pays 5×; a pair inside three cards still pays 2×.
+  assert.equal(handMultiplier([c('2', 'spades'), c('2', 'hearts'), c('2', 'clubs')]), 5);
+  assert.equal(handMultiplier([c('8', 'spades'), c('8', 'hearts'), c('5', 'clubs')]), 2);
+});
+
+test('three of a kind beats plain points and loses only to blackjack', () => {
+  const trips = [c('3', 'spades'), c('3', 'hearts'), c('3', 'clubs')];
+  const plainNine = [c('4', 'spades'), c('5', 'hearts')];
+  const plainThreeCardNine = [c('2', 'clubs'), c('3', 'diamonds'), c('4', 'hearts')];
+  assert.ok(compareHands(trips, plainNine) > 0);
+  assert.ok(compareHands(trips, plainThreeCardNine) > 0);
+  assert.ok(compareHands([c('A', 'spades'), c('8', 'hearts')], trips) > 0);
+  assert.ok(compareHands(trips, [c('2', 'spades'), c('2', 'hearts'), c('2', 'diamonds')]) > 0);
 });
 
 test('equal points go to the shorter hand, then the better cards, then the suit', () => {

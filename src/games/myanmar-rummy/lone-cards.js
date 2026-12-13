@@ -74,7 +74,7 @@ export function validateLoneCardRate(pointsPerUnit, { maxPoints } = {}) {
 // Pure pairwise ledger: each unequal pair transfers the difference in units times the room rate.
 // Unit calculation, participant eligibility and wallet movements are separate explicit steps.
 export function settleLoneCardUnits(players, pointsPerUnit) {
-  if (!Array.isArray(players) || players.length < 3 || players.length > 5 ||
+  if (!Array.isArray(players) || players.length < 3 || players.length > 6 ||
       !Number.isSafeInteger(pointsPerUnit) || pointsPerUnit < 0 ||
       players.some((player) => !Number.isSafeInteger(player?.userId) || player.userId <= 0 ||
         !Number.isSafeInteger(player?.units) || player.units < 0) ||

@@ -19,16 +19,30 @@ export function points(cards) {
     ['10', 'J', 'Q', 'K'].includes(card.rank) ? 0 : Number(card.rank)), 0) % 10;
 }
 
-// What the winning hand pays: two cards of one suit 2× and three 3×, and the same for one rank —
-// a pair that stands pays 2× (၂+၂, ၃+၃, ၄+၄, ၇+၇, ၈+၈, ၉+၉: the pairs worth four points or more, since
-// anything less has to draw) and three of a kind pays 3×. A pair of one suit is impossible — each
-// physical card exists once — so the two readings never both apply. Two cards of one rank out of
-// three (၈+၈+၅) pay 1×: the whole hand has to be of one rank or one suit.
+// What the winning hand pays (public table odds):
+//   • two of one suit, or a standing pair → 2×
+//   • two of one rank inside a three-card hand (၈+၈+၅) → 2×
+//   • three of one suit → 3×
+//   • three of one rank (၃လုံးတူ) → 5×
+// A pair of one suit is impossible — each physical card exists once — so suit and rank readings
+// never stack. The most any hand pays is 5×, which is what every bet reserves up front.
 export function handMultiplier(cards) {
   if (cards.length < 2) return 1;
-  const oneSuit = cards.every((card) => card.suit === cards[0].suit);
   const oneRank = cards.every((card) => card.rank === cards[0].rank);
-  return oneSuit || oneRank ? cards.length : 1;
+  if (oneRank && cards.length === 3) return 5;
+  if (oneRank && cards.length === 2) return 2;
+  const oneSuit = cards.every((card) => card.suit === cards[0].suit);
+  if (oneSuit) return cards.length; // 2× or 3×
+  if (cards.length === 3) {
+    const byRank = new Map();
+    for (const card of cards) byRank.set(card.rank, (byRank.get(card.rank) ?? 0) + 1);
+    if ([...byRank.values()].some((count) => count >= 2)) return 2;
+  }
+  return 1;
+}
+
+export function isTrips(cards) {
+  return Array.isArray(cards) && cards.length === 3 && cards.every((card) => card.rank === cards[0].rank);
 }
 
 // Cards highest first: by rank in the order A, K, Q, J, 10 … 2, and a tie on rank by suit
@@ -57,12 +71,13 @@ function compareCards(first, second) {
 
 // A positive result means the first hand wins; a negative result means the second wins.
 //
-// A blackjack (the agreed 18 / 19 pairs) beats any plain hand. Otherwise the points decide, and
-// equal points are read in this order:
-//
-//   1. the shorter hand wins — two cards beat three, so ၁+၄ takes it from ၁+၂+၂;
-//   2. hands of the same length go to the higher card — ၁+၄ beats ၂+၃;
-//   3. and when the ranks match too, to the higher suit — စပိတ်, ဟက်, ဒေါင့်, ညှင်း.
+// Ranking order:
+//   1. a blackjack (the agreed 18 / 19 pairs) beats everything else;
+//   2. ၃လုံးတူ (three of a kind) beats any plain points hand;
+//   3. otherwise the points decide, and equal points are read as:
+//        • the shorter hand wins — two cards beat three, so ၁+၄ takes it from ၁+၂+၂;
+//        • hands of the same length go to the higher card — ၁+၄ beats ၂+၃;
+//        • and when the ranks match too, to the higher suit — စပိတ်, ဟက်, ဒေါင့်, ညှင်း.
 export function compareHands(first, second) {
   const aBlackjack = blackjackValue(first);
   const bBlackjack = blackjackValue(second);
@@ -70,6 +85,13 @@ export function compareHands(first, second) {
     if (aBlackjack === null) return -1;
     if (bBlackjack === null) return 1;
     if (aBlackjack !== bBlackjack) return aBlackjack - bBlackjack;
+    return compareCards(first, second);
+  }
+  const aTrips = isTrips(first);
+  const bTrips = isTrips(second);
+  if (aTrips || bTrips) {
+    if (!bTrips) return 1;
+    if (!aTrips) return -1;
     return compareCards(first, second);
   }
   const difference = points(first) - points(second);

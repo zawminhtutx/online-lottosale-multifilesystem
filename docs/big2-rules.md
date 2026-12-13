@@ -33,10 +33,10 @@ the lowest straight flush beats four aces:
 
 **straight › flush › full house › four of a kind (with any fifth card) › straight flush**
 
-A straight runs ၃-၄-၅-၆-၇ up to ၁၀-J-Q-K-A. **The ၂ is no part of a straight**: it outranks the ace
-here, which would make J-Q-K-A-၂ look like a run and A-၂-၃-၄-၅ like one wrapped round the end.
-Every other five-card hand may hold a ၂ freely. Four of a kind on its own is not a play — it goes
-with a fifth card.
+A straight runs ၃-၄-၅-၆-၇ up to ၁၀-J-Q-K-A, and the public high straight **J-Q-K-A-၂** (the ၂ only as
+that top — it beats every other straight). **A-၂-၃-၄-၅** and **၂-၃-၄-၅-၆** are not straights: the ၂
+does not wrap and is not a low end. Every other five-card hand may hold a ၂ freely. Four of a kind
+on its own is not a play — it goes with a fifth card.
 
 Two hands of the same kind are separated by the card that decides each: the three of a kind in a
 full house, the four in four of a kind, and the highest card otherwise. A tie on rank goes to the

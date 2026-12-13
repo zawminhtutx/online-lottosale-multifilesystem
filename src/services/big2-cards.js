@@ -63,13 +63,18 @@ const counted = (cards) => {
   return [...byRank.entries()].sort((a, b) => b[1].length - a[1].length || rankIndex(b[0]) - rankIndex(a[0]));
 };
 
-// A straight runs ၃-၄-၅-၆-၇ up to ၁၀-J-Q-K-A, and the ၂ is no part of one. The ၂ outranks the ace
-// in this game, which would make J-Q-K-A-၂ look like a run and A-၂-၃-၄-၅ like one wrapped round the
-// end; neither is a straight here. Every other five-card hand may hold a ၂ freely.
+// A straight runs ၃-၄-၅-၆-၇ up to ၁၀-J-Q-K-A, and the public high straight J-Q-K-A-၂ (the ၂ only as
+// that top). A-၂-၃-၄-၅ and ၂-၃-၄-၅-၆ are not straights — the ၂ does not wrap, and it is not a low
+// end. Every other five-card hand may hold a ၂ freely.
 const straightRun = (cards) => {
   const sorted = ascending(cards);
-  if (sorted.some((card) => card.rank === '2')) return null;
   if (new Set(sorted.map((card) => card.rank)).size !== 5) return null;
+  const ranks = sorted.map((card) => card.rank);
+  // J-Q-K-A-2 sorts as J,Q,K,A,2 under Big Two order — the only legal straight that holds a 2.
+  if (ranks[0] === 'J' && ranks[1] === 'Q' && ranks[2] === 'K' && ranks[3] === 'A' && ranks[4] === '2') {
+    return sorted;
+  }
+  if (sorted.some((card) => card.rank === '2')) return null;
   for (let i = 1; i < 5; i += 1) {
     if (rankIndex(sorted[i].rank) - rankIndex(sorted[i - 1].rank) !== 1) return null;
   }

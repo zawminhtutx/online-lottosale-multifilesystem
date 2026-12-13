@@ -48,14 +48,17 @@ async function render(main, settingsOnly) {
     const faceBoxes = faces.map((face) => ({ face, box: h('input', { type: 'checkbox', checked: true }) }));
     const roomJokers = h('input', { type: 'checkbox', checked: settings.policy.loneCards.allowJokers,
       disabled: !settings.policy.loneCards.allowJokers });
-    const allJokers = h('input', { type: 'checkbox', checked: true });
+    const allJokers = h('input', { type: 'checkbox', checked: false });
+    const wrongContinues = h('input', { type: 'checkbox', checked: true });
     const body = h('div', {},
       field('စားပွဲအမည်', input('name', { required: true, maxlength: 60 })),
-      field('ကစားအိမ်', select('seats', [[4, '၄ ဦး'], [5, '၅ ဦး']], '4')),
+      field('ကစားအိမ်', select('seats', [[4, '၄ ဦး'], [5, '၅ ဦး'], [6, '၆ ဦး']], '4')),
       field('ဂိမ်းကြေး', num('gameFee', 0, settings.policy.maxGameFee)),
       field('လုံးဖဲ တစ်လုံးနှုန်း', num('loneRate', 0, settings.policy.maxLoneRate)),
-      field('တစ်အုပ်တွင် Joker အများဆုံး', select('maxJokersPerMeld', [0, 1, 2, 3, 4].map((n) => [n, String(n)]), '4')),
+      field('တစ်အုပ်တွင် Joker အများဆုံး', select('maxJokersPerMeld', [0, 1, 2, 3, 4].map((n) => [n, String(n)]), '1')),
+      field('Pure sequence အရေအတွက်', select('minPureRuns', [[1, '၁ ခု'], [2, '၂ ခု']], '1')),
       field('Joker သာပါသော အုပ်ကိုခွင့်ပြုသည်', allJokers),
+      field('မှားပိတ်သူချန်ပြီး ဆက်ကစား', wrongContinues),
       h('p', {}, 'Pure sequence မဖြစ်မနေ လိုအပ်သည်။ အောက်အိမ်စားဖဲနှင့် နံပါတ်တူဖဲများကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'), field('Joker လုံးဖဲ', roomJokers),
       h('p', {}, 'ဤစားပွဲတွင် သုံးမည့် လုံးဖဲများ'),
       h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' }, ...faceBoxes.map(({ box, face }) =>
@@ -65,7 +68,8 @@ async function render(main, settingsOnly) {
         gameFee: Number(v.gameFee), loneRate: Number(v.loneRate),
         loneCards: { faces: faceBoxes.filter(({ box }) => box.checked).map(({ face }) => face), includeJokers: roomJokers.checked },
         requirePure: true, allowAllJokers: allJokers.checked,
-        maxJokersPerMeld: Number(v.maxJokersPerMeld), allowDiscardDrawn: true,
+        maxJokersPerMeld: Number(v.maxJokersPerMeld), minPureRuns: Number(v.minPureRuns),
+        wrongShowContinues: wrongContinues.checked, allowDiscardDrawn: true,
       } });
       toast('စားပွဲဖွင့်ပြီးပါပြီ', 'good'); reload();
     } });

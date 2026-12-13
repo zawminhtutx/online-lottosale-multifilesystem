@@ -71,7 +71,10 @@ test('banker takeover plays a funded bot player and settles without stranding fu
   const id = Number((await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('shared-bot-banker', 'unused', 'user', 'banker', 5000) RETURNING id")).rows[0].id);
   // A room of the house's own: the bot sits down opposite in a public room, never in a room a
   // player opened for themselves (services/shan-room.js).
-  const room = Number((await db.execute({ sql: "INSERT INTO shan_rooms(owner_id, kind) VALUES (?, 'public') RETURNING id", args: [id] })).rows[0].id);
+  const room = Number((await db.execute({
+    sql: "INSERT INTO shan_rooms(owner_id, kind, room_type, banker_bankroll) VALUES (?, 'public', 'normal', 5000) RETURNING id",
+    args: [id],
+  })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, id] });
   const turn = await withTransaction((tx) => startHumanBanker(tx, { roomId: room, userId: id, bankroll: 5000 }));
   await db.execute({ sql: "UPDATE shan_banker_turns SET rules_accepted_at = datetime('now') WHERE id = ?", args: [turn.id] });
@@ -89,7 +92,7 @@ test('banker takeover plays a funded bot player and settles without stranding fu
   assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [botId] })).rows[0].balance), 0);
 });
 
-test('disconnected banker draws only when A+9 requires it and settles once', async () => {
+test('disconnected banker draws when 0–3 requires it and settles once', async () => {
   const banker = Number((await db.execute("INSERT INTO users(username,password_hash,role,name,balance) VALUES ('forced-banker','x','user','banker',5000) RETURNING id")).rows[0].id);
   const player = Number((await db.execute("INSERT INTO users(username,password_hash,role,name,balance) VALUES ('forced-player','x','user','player',5000) RETURNING id")).rows[0].id);
   const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [banker] })).rows[0].id);

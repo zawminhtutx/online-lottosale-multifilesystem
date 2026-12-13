@@ -29,9 +29,9 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   const players = members.map((row) => Number(row.user_id));
   if (!players.includes(userId)) throw forbidden('ထိုင်ထားသူသာ ပွဲစနိုင်သည်');
   if (room.kind === 'private' && Number(room.owner_id) !== userId) throw forbidden('စားပွဲဖွင့်သူသာ ပွဲစနိုင်သည်');
-  if (players.length < 3 || players.length > Number(room.seats) || players.length > 5 ||
+  if (players.length < 3 || players.length > Number(room.seats) || players.length > 6 ||
       members.some((row) => row.status !== 'active' || !['user', 'agent', 'master'].includes(row.role))) {
-    throw badRequest('ကစားသမား ၃ ဦးမှ ၅ ဦးအထိ လိုအပ်ပါသည်');
+    throw badRequest('ကစားသမား ၃ ဦးမှ ၆ ဦးအထိ လိုအပ်ပါသည်');
   }
   if (await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id = ? AND
     phase IN ('turn_draw', 'turn_discard', 'scoring_pending', 'needs_resolution')`, [roomId])) {
@@ -44,6 +44,8 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   const state = newRummyRound({ players, now, deck,
     rules: { requirePure: true, allowAllJokers: settings.allowAllJokers,
       maxJokersPerMeld: settings.maxJokersPerMeld, allowDiscardDrawn: settings.allowDiscardDrawn,
+      minPureRuns: settings.minPureRuns ?? 1,
+      wrongShowContinues: settings.wrongShowContinues === true,
       gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards,
       specialDiscardVersion: 1 } });
   const round = await insertRummyRound(tx, roomId, state);

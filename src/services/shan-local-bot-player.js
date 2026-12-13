@@ -36,7 +36,7 @@ export async function addLocalPublicBotBet(tx, handId, roomSettingKey = 'shan_lo
   const funded = Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'"));
   if (roomSettingKey !== 'shan_local_public_room' && !funded) throw new Error('House ledger is required for an online bot player');
   const stake = minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(tx, hand.turn_id));
-  const reserve = stake * 3;
+  const reserve = stake * 5;
   if (funded) {
     const wallet = await one(tx, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
     if (!wallet || wallet.balance < reserve) return;

@@ -48,7 +48,8 @@ test('rummy API uses authenticated participants, server policy and private views
     assert.equal((await api(users[1], '/features')).body.indicator_cards, true);
     await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('rummy_room_hour_price','2')");
     const roomSettings = { gameFee: 10, loneRate: 1, loneCards: { faces: [{ rank: '7', suit: 'diamonds' }], includeJokers: true },
-      turnSeconds: 30, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
+      turnSeconds: 30, requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true,
+      wrongShowContinues: false };
     const created = await api(users[1], '/rooms', 'POST', { name: 'test', seats: 3, settings: roomSettings, rent_hours: 2, rent_price: 2 });
     assert.equal(created.status, 201);
     const roomId = created.body.id;

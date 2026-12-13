@@ -5,7 +5,8 @@ import { newRummyRound, drawRummyCard, discardRummyCard, declareRummy, advanceRu
 
 const rules = { requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
 const create = () => newRummyRound({ players: [1, 2, 3], rules, turnMs: 10000, deck: createRummyDeck(), now: 1000 });
-const allCards = (state) => [...Object.values(state.hands).flat(), ...state.stock, ...state.discard, ...state.muck, state.lowerIndicator];
+const allCards = (state) => [...Object.values(state.hands).flat(), ...state.stock, ...state.discard, ...state.muck,
+  ...(state.foldedCards ?? []), state.lowerIndicator];
 
 test('public discards stay by their owner and a taken discard disappears', () => {
   let state = create();
@@ -96,6 +97,23 @@ test('malformed declarations are rejected; a genuine wrong show ends the round',
   assert.equal(viewRummyRound(wrong, 2).discardTop.id, drawn.discard.at(-1).id);
 });
 
+test('wrongShowContinues folds the offender and keeps the round alive', () => {
+  const base = create();
+  base.rules = { ...base.rules, wrongShowContinues: true };
+  const drawn = drawRummyCard(base, { userId: 1, source: 'stock', revision: 0, now: 2000 });
+  const ids = drawn.hands[1].map((card) => card.id);
+  const next = declareRummy(drawn, { userId: 1, discardId: ids[13], groups: [ids.slice(0, 13)], revision: 1, now: 3000 });
+  assert.deepEqual(next.eliminated, [1]);
+  assert.deepEqual(next.active, [2, 3]);
+  assert.equal(next.phase, 'turn_draw');
+  assert.equal(next.turnUserId, 2);
+  assert.equal(next.reason, null);
+  assert.equal(next.muck.length, 0);
+  assert.equal(next.foldedCards.length, 1);
+  assert.equal(next.wrongShowHistory.length, 1);
+  assert.equal(allCards(next).length, 108);
+});
+
 test('valid declaration moves the face-down discard to private muck and waits for scoring', () => {
   const state = create();
   const id = (suit, rank) => `d0:${suit}:${rank}`;
@@ -124,16 +142,36 @@ test('valid declaration moves the face-down discard to private muck and waits fo
   assert.equal('muck' in opponentView, false);
 });
 
-test('empty stock ends the round without recycling; the last drawn card can be played first', () => {
+test('empty stock recycles the discard under the top card on the next draw', () => {
   const state = create();
   state.discard.push(...state.stock.splice(0, state.stock.length - 1));
   const drawn = drawRummyCard(state, { userId: 1, source: 'stock', revision: 0, now: 2000 });
   assert.equal(drawn.phase, 'turn_discard');
   assert.equal(drawn.stock.length, 0);
-  const ended = discardRummyCard(drawn, { userId: 1, cardId: drawn.hands[1][0].id, revision: 1, now: 2001 });
+  const afterDiscard = discardRummyCard(drawn, { userId: 1, cardId: drawn.hands[1][0].id, revision: 1, now: 2001 });
+  assert.equal(afterDiscard.phase, 'turn_draw');
+  assert.equal(afterDiscard.turnUserId, 2);
+  assert.equal(afterDiscard.stock.length, 0);
+  const top = afterDiscard.discard.at(-1).id;
+  const recycled = drawRummyCard(afterDiscard, { userId: 2, source: 'stock', revision: afterDiscard.revision, now: 2002 });
+  assert.equal(recycled.phase, 'turn_discard');
+  assert.ok(recycled.stock.length > 0);
+  assert.equal(recycled.stockRecycles, 1);
+  assert.equal(recycled.discard.at(-1).id, top);
+  assert.equal(allCards(recycled).length, 108);
+});
+
+test('stock that cannot recycle ends WIN WIN', () => {
+  const state = create();
+  // Park every stock card in hands so the 108-card invariant stays, then leave only the top discard.
+  const parked = [...state.stock];
+  state.stock = [];
+  state.hands[3].push(...parked);
+  state.discard = [state.discard[0]];
+  state.discardOwners = [null];
+  const ended = drawRummyCard(state, { userId: 1, source: 'stock', revision: 0, now: 2000 });
   assert.equal(ended.phase, 'scoring_pending');
   assert.equal(ended.reason, 'stock_exhausted');
-  assert.equal(ended.discard.length, state.discard.length + 1);
   assert.equal(allCards(ended).length, 108);
 });
 

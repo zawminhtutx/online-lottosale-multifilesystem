@@ -1,4 +1,4 @@
-import { dealRummyRound } from './cards.js';
+import { dealRummyRound, RUMMY_MAX_PLAYERS, RUMMY_MIN_PLAYERS, shuffleRummyDeck } from './cards.js';
 import { findCompleteRummyHand, rummyMeldInterpretations, suggestRummyDeclaration, validateRummyDeclaration } from './melds.js';
 import { canDiscardRummyPair, clearFeedRankOnDiscard, forgetRummyDiscards, rememberRummyEat, rummyDiscardRestriction, unlockMatchingRummyEat } from './discard-rules.js';
 import { sameRummyFace } from './cards.js';
@@ -6,7 +6,7 @@ import { sameRummyFace } from './cards.js';
 // Pure, in-memory transitions only. The future API must load, check revision and persist them in
 // one database transaction; no wallet, worker, live endpoint or production activation exists yet.
 export function newRummyRound({ players, rules, deck, now = Date.now() }) {
-  if (!Array.isArray(players) || players.length < 3 || players.length > 5 ||
+  if (!Array.isArray(players) || players.length < RUMMY_MIN_PLAYERS || players.length > RUMMY_MAX_PLAYERS ||
       players.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(players).size !== players.length ||
       !Number.isSafeInteger(now)) {
     throw new RangeError('Invalid round participants or time');
@@ -136,7 +136,7 @@ export function drawRummyCard(previous, { userId, source, discardId, revision, n
   if (!Array.isArray(state.discardOwners) || state.discardOwners.length !== state.discard.length) {
     state.discardOwners = state.discard.map((_, i) => i === state.discard.length - 1 ? state.lastDiscardBy ?? null : null);
   }
-  if (source === 'stock' && state.stock.length === 0) {
+  if (source === 'stock' && state.stock.length === 0 && !recycleRummyStock(state)) {
     state.phase = 'scoring_pending';
     state.reason = 'stock_exhausted';
     state.deadlineMs = null;
@@ -196,16 +196,8 @@ export function discardRummyCard(previous, { userId, cardId, revision, now = Dat
   }].slice(-100);
   state.lastDiscardBy = userId;
   state.lastDraw = null;
-  // The player may declare after drawing the last stock card. Once they discard instead,
-  // the exhausted round ends without a winner; the discard pile is never recycled.
-  if (state.stock.length === 0) {
-    state.phase = 'scoring_pending';
-    state.reason = 'stock_exhausted';
-    state.turnUserId = null;
-    state.deadlineMs = null;
-    state.revision += 1;
-    return state;
-  }
+  // After the last stock card is discarded, the next seat draws — recycle fills the stock from
+  // the discard pile (keeping the top face-up). WIN WIN only when recycle is impossible.
   state.turnUserId = nextPlayer(state, userId);
   state.phase = 'turn_draw';
   state.deadlineMs = null;
@@ -238,19 +230,30 @@ export function discardRummyPair(previous, { userId, cardIds, revision, now = Da
   state.pairDiscards.push({ owner: userId, recipient: nextPlayer(state, userId), ids: [...cardIds], ready: false });
   // Keep lastDiscardBy null so ordinary "take top discard" stays closed; pair take uses pairChoices.
   state.lastDiscardBy = null; state.lastDraw = null;
-  // Same WIN WIN rule as a single discard after the last stock card: do not offer the pair.
-  if (state.stock.length === 0) {
-    state.phase = 'scoring_pending';
-    state.reason = 'stock_exhausted';
-    state.turnUserId = null;
-    state.deadlineMs = null;
-    state.revision += 1;
-    return state;
-  }
+  // Pair after the last stock card: next seat may still recycle and draw; do not end WIN WIN here.
   state.turnUserId = nextPlayer(state, userId); state.phase = 'turn_draw';
   state.deadlineMs = null;
   state.revision++;
   return state;
+}
+
+// Public table: when the stock is empty, shuffle every discard except the face-up top back into
+// the stock. Returns false when there is nothing to recycle (WIN WIN).
+export function recycleRummyStock(state) {
+  if (!Array.isArray(state.stock) || state.stock.length > 0) return false;
+  if (!Array.isArray(state.discard) || state.discard.length <= 1) return false;
+  if (!Array.isArray(state.discardOwners) || state.discardOwners.length !== state.discard.length) {
+    state.discardOwners = state.discard.map((_, i) => i === state.discard.length - 1 ? state.lastDiscardBy ?? null : null);
+  }
+  const top = state.discard.pop();
+  const topOwner = state.discardOwners.pop();
+  const recycled = state.discard.splice(0, state.discard.length);
+  state.discardOwners.length = 0;
+  state.stock = shuffleRummyDeck(recycled);
+  state.discard.push(top);
+  state.discardOwners.push(topOwner ?? null);
+  state.stockRecycles = (state.stockRecycles ?? 0) + 1;
+  return true;
 }
 
 // No autonomous worker is connected yet. Calling code must select the approved timeout policy.
@@ -271,9 +274,10 @@ export function declareRummy(previous, { userId, discardId, groups, revision, no
   }
   const state = structuredClone(previous);
   const index = state.hands[userId].findIndex((card) => card.id === discardId);
-  state.muck.push(state.hands[userId].splice(index, 1)[0]);
+  const discarded = state.hands[userId].splice(index, 1)[0];
   state.revision += 1;
   if (declaration.status === 'valid') {
+    state.muck.push(discarded);
     state.phase = 'scoring_pending';
     state.winnerId = userId;
     state.winningGroups = structuredClone(groups);
@@ -282,11 +286,24 @@ export function declareRummy(previous, { userId, discardId, groups, revision, no
   }
   state.active = state.active.filter((id) => id !== userId);
   state.eliminated.push(userId);
-  // A wrong show ends the entire round immediately; no other player takes another turn.
-  state.phase = 'scoring_pending';
-  state.reason = 'wrong_show';
+  state.wrongShowHistory = [...(state.wrongShowHistory ?? []), { userId, groups: structuredClone(groups) }];
   state.wrongShowBy = userId;
   state.wrongShowGroups = structuredClone(groups);
+  // Public table: fold the offender and keep playing when enough seats remain.
+  const canContinue = state.rules.wrongShowContinues === true && state.active.length >= 2;
+  if (canContinue) {
+    state.foldedCards = [...(state.foldedCards ?? []), discarded];
+    state.phase = 'turn_draw';
+    state.reason = null;
+    state.turnUserId = nextPlayer(state, userId);
+    state.lastDiscardBy = null;
+    state.lastDraw = null;
+    state.deadlineMs = null;
+    return state;
+  }
+  state.muck.push(discarded);
+  state.phase = 'scoring_pending';
+  state.reason = 'wrong_show';
   state.turnUserId = null;
   state.deadlineMs = null;
   return state;

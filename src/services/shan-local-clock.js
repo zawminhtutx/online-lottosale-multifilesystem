@@ -139,7 +139,7 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
       AND NOT EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.request_id = 'local_bot_hand_' || h.id || '_request')
       AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`, [roomSettingKey, roomSettingKey]);
   for (const hand of humanHands) {
-    if (available !== null && available < minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(db, hand.turn_id)) * 3) continue;
+    if (available !== null && available < minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(db, hand.turn_id)) * 5) continue;
     await withTransaction((tx) => addLocalPublicBotBet(tx, hand.id, roomSettingKey));
   }
   // A human banker is not left holding the table up. Two backstops, both at the window the admin

@@ -1,8 +1,7 @@
 import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
-import { shuffledDeck } from './shan-cards.js';
+import { compareHands, handMultiplier, points, shuffledDeck } from './shan-cards.js';
 import { bankerDoEndsHand, canBankerDraw, canCatchAtThree, playerActions, singlePlayerHasDo, standsAsDealt } from './shan-actions.js';
-import { compareHands, handMultiplier } from './shan-cards.js';
 import { settleHeldBet } from './shan-payouts.js';
 import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
 import { bankerTurnIsOver } from './shan-settlement.js';
@@ -121,7 +120,8 @@ export async function finishHand(tx, handId) {
   if (!hand) throw notFound('Active hand not found');
   if (hand.hands_played >= 5) throw badRequest('Banker turn is complete');
   const state = JSON.parse(hand.private_state);
-  if (!singlePlayerHasDo(state) && state.banker.length === 2 && state.banker.some((card) => card.rank === 'A') && state.banker.some((card) => card.rank === '9')) throw badRequest('Banker must draw');
+  // Public table: banker on 0–3 must take a third card before the hand can settle.
+  if (state.banker.length === 2 && !bankerDoEndsHand(state.banker) && points(state.banker) < 4) throw badRequest('Banker must draw');
   const bets = await all(tx, `SELECT id, user_id, stake FROM shan_bets WHERE hand_id = ? AND status = 'held' ORDER BY id`, [handId]);
   const pending = bets.map((bet) => ({ bet, player: state.players.find((player) => player.userId === bet.user_id) }));
   // A banker showing ဒို needs nobody's move: whoever is not ဒို has lost already (shan-actions.js).

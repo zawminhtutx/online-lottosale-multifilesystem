@@ -21,24 +21,34 @@ export function previewWrongShowSettlement({ offenderId, players, gameFee, loneR
     balances: players.map(({ userId }) => ({ userId, delta: totals.get(userId) })) };
 }
 
-// A normal round with no eliminated players: each opponent pays the winner one game fee, while
-// လုံးဖဲ is settled independently between every pair. Do not use for a round with prior wrong shows
-// until the remaining double-payment rule has been resolved. This function does not touch wallets.
-export function previewWinnerSettlement({ players, winnerId, gameFee, loneRate, hadWrongShow }) {
-  if (hadWrongShow !== false) throw new RangeError('Wrong-show rounds require separate rules');
+// Normal win: each opponent pays the winner one game fee; လုံးဖဲ is pairwise for every seat.
+// When players were folded for a wrong show mid-round, those offenders also pay one game fee to
+// every other seat (and do not pay the winner a second time).
+export function previewWinnerSettlement({ players, winnerId, gameFee, loneRate, hadWrongShow, wrongShowOffenders = [] }) {
+  if (hadWrongShow !== false && !wrongShowOffenders.length) throw new RangeError('Wrong-show rounds require offender list');
   if (!Array.isArray(players) || !players.some((player) => player.userId === winnerId) ||
       !Number.isSafeInteger(gameFee) || gameFee < 0) throw new RangeError('Invalid winner settlement');
+  const offenders = new Set(wrongShowOffenders);
   const lone = settleLoneCardUnits(players, loneRate);
   const balances = new Map(lone.balances.map(({ userId, delta }) => [userId, delta]));
   const gameFeeTransfers = [];
-  for (const player of players) {
-    if (player.userId === winnerId) continue;
-    const debit = balances.get(player.userId) - gameFee;
-    const credit = balances.get(winnerId) + gameFee;
+  const pay = (from, to, points) => {
+    const debit = balances.get(from) - points;
+    const credit = balances.get(to) + points;
     if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) throw new RangeError('Settlement amount exceeds safe range');
-    balances.set(player.userId, debit);
-    balances.set(winnerId, credit);
-    gameFeeTransfers.push({ from: player.userId, to: winnerId, points: gameFee });
+    balances.set(from, debit);
+    balances.set(to, credit);
+    gameFeeTransfers.push({ from, to, points });
+  };
+  for (const offenderId of offenders) {
+    for (const player of players) {
+      if (player.userId === offenderId) continue;
+      pay(offenderId, player.userId, gameFee);
+    }
+  }
+  for (const player of players) {
+    if (player.userId === winnerId || offenders.has(player.userId)) continue;
+    pay(player.userId, winnerId, gameFee);
   }
   return { gameFeeTransfers, loneTransfers: lone.transfers,
     balances: players.map(({ userId }) => ({ userId, delta: balances.get(userId) })) };

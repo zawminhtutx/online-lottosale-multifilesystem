@@ -28,7 +28,7 @@ function canDiscardAfterEating(state, userId, card) {
 
 // Public tables target four players, but never exceed their configured capacity.
 export function rummyBotCount({ humans, seats, isPublic }) {
-  if (!Number.isInteger(humans) || humans < 0 || !Number.isInteger(seats) || seats < 3 || seats > 5 || humans > seats) {
+  if (!Number.isInteger(humans) || humans < 0 || !Number.isInteger(seats) || seats < 3 || seats > 6 || humans > seats) {
     throw new RangeError('Invalid room occupancy');
   }
   if (!isPublic || humans === 0) return 0;

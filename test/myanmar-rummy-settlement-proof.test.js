@@ -42,7 +42,7 @@ test('worst-case reserve covers wrong-show, abandonment, normal-win, and WIN WIN
     { faces: [], includeJokers: true },
     { faces: [{ rank: '2', suit: 'clubs' }], includeJokers: false },
   ];
-  for (const playerCount of [3, 4, 5]) {
+  for (const playerCount of [3, 4, 5, 6]) {
     for (const gameFee of [0, 1, 10, 100]) {
       for (const loneRate of [0, 1, 5]) {
         for (const loneCards of selections) {

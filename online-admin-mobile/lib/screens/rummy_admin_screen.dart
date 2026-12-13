@@ -87,8 +87,8 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
     final policy = settings!['policy'] as Map;
     final lone = policy['loneCards'] as Map;
     final selected = ((lone['allowedFaces'] as List).cast<Map>()).map(_faceKey).toSet();
-    var seats = 4, maxJokers = 4;
-    var allJokers = true, includeJokers = lone['allowJokers'] == true;
+    var seats = 4, maxJokers = 1, minPureRuns = 1;
+    var allJokers = false, wrongShowContinues = true, includeJokers = lone['allowJokers'] == true;
     final name = TextEditingController(); final fee = TextEditingController(text: '0'); final rate = TextEditingController(text: '0');
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
@@ -96,12 +96,16 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'စားပွဲအမည်')),
           DropdownButtonFormField<int>(initialValue: seats, decoration: const InputDecoration(labelText: 'ကစားသမားအရေအတွက်'),
-            items: [for (final n in [3, 4, 5]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => seats = v!)),
+            items: [for (final n in [3, 4, 5, 6]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => seats = v!)),
           TextField(controller: fee, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'ဂိမ်းကြေး (အများဆုံး ${policy['maxGameFee']})')),
           TextField(controller: rate, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'လုံးဖဲနှုန်း (အများဆုံး ${policy['maxLoneRate']})')),
           DropdownButtonFormField<int>(initialValue: maxJokers, decoration: const InputDecoration(labelText: 'တစ်အုပ်ရှိ Joker အများဆုံး'),
             items: [for (final n in [0, 1, 2, 3, 4]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => maxJokers = v!)),
+          DropdownButtonFormField<int>(initialValue: minPureRuns, decoration: const InputDecoration(labelText: 'Pure sequence အရေအတွက်'),
+            items: const [DropdownMenuItem(value: 1, child: Text('၁ ခု')), DropdownMenuItem(value: 2, child: Text('၂ ခု'))],
+            onChanged: (v) => update(() => minPureRuns = v!)),
           SwitchListTile(title: const Text('Joker သာပါသောအုပ် ခွင့်ပြုမည်'), value: allJokers, onChanged: (v) => update(() => allJokers = v)),
+          SwitchListTile(title: const Text('မှားပိတ်သူချန်ပြီး ဆက်ကစား'), value: wrongShowContinues, onChanged: (v) => update(() => wrongShowContinues = v)),
           const Text('Pure sequence မဖြစ်မနေ လိုအပ်သည်။ အောက်အိမ်စားဖဲနှင့် နံပါတ်တူဖဲများကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
           SwitchListTile(title: const Text('Joker လုံးဖဲ'), value: includeJokers, onChanged: lone['allowJokers'] == true ? (v) => update(() => includeJokers = v) : null),
           const Text('ဤစားပွဲရှိ လုံးဖဲများ'),
@@ -117,7 +121,8 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
             }
             Navigator.pop(ctx, {'name': name.text.trim(), 'seats': seats, 'settings': {'gameFee': a, 'loneRate': b,
               'loneCards': {'faces': _faces(selected), 'includeJokers': includeJokers}, 'requirePure': true,
-              'allowAllJokers': allJokers, 'maxJokersPerMeld': maxJokers, 'allowDiscardDrawn': true}});
+              'allowAllJokers': allJokers, 'maxJokersPerMeld': maxJokers, 'minPureRuns': minPureRuns,
+              'wrongShowContinues': wrongShowContinues, 'allowDiscardDrawn': true}});
           }, child: const Text('ဖွင့်မည်'))],
       )));
     name.dispose(); fee.dispose(); rate.dispose();

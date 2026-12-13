@@ -65,10 +65,13 @@ test('the five-card hands are read and ranked straight, flush, full house, four,
   assert.ok(beats(fullHouse, flush));
   assert.ok(beats(flush, straight));
   assert.ok(!beats(straight, flush));
-  // A straight runs through the order and does not wrap round the 2.
+  // A straight does not wrap (A-2-3-4-5) and 2 is not a low end (2-3-4-5-6); J-Q-K-A-2 is the high straight.
   assert.equal(play(c('A', 'hearts'), c('2', 'clubs'), c('3', 'spades'), c('4', 'diamonds'), c('5', 'hearts')), null);
-  assert.equal(play(c('J', 'hearts'), c('Q', 'clubs'), c('K', 'spades'), c('A', 'diamonds'), c('2', 'hearts')), null);
+  assert.equal(play(c('2', 'hearts'), c('3', 'clubs'), c('4', 'spades'), c('5', 'diamonds'), c('6', 'hearts')), null);
+  const highStraight = play(c('J', 'hearts'), c('Q', 'clubs'), c('K', 'spades'), c('A', 'diamonds'), c('2', 'hearts'));
+  assert.equal(highStraight.kind, 'straight');
   assert.equal(play(c('10', 'hearts'), c('J', 'clubs'), c('Q', 'spades'), c('K', 'diamonds'), c('A', 'hearts')).kind, 'straight');
+  assert.ok(beats(highStraight, play(c('10', 'hearts'), c('J', 'clubs'), c('Q', 'spades'), c('K', 'diamonds'), c('A', 'hearts'))));
   // Five cards that are none of the five hands are not a play at all.
   assert.equal(play(c('3', 'hearts'), c('4', 'clubs'), c('5', 'spades'), c('6', 'diamonds'), c('8', 'hearts')), null);
 });

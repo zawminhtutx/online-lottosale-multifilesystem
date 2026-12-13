@@ -103,13 +103,24 @@ describe('boogyi poke and compare', () => {
   });
 });
 
-describe('boogyi mult x2 / x5', () => {
-  it('top suit or pair is x2; top suit + bottom flush is x5', () => {
-    assert.equal(handMultiplier([c('4', 'spades'), c('4', 'hearts')], [c('K', 'clubs'), c('Q', 'diamonds'), c('J', 'spades')]), 2);
+describe('boogyi mult x2 / x3 / x5', () => {
+  it('top suit or pair is x2; top suit + bottom flush is x5; ဘူးလေး x3; ဘူကြီး x5', () => {
+    // Pair with a high five-card sum (not ဘူးလေး) stays ×2.
+    assert.equal(handMultiplier([c('9', 'spades'), c('9', 'hearts')], [c('K', 'clubs'), c('Q', 'diamonds'), c('J', 'spades')]), 2);
     assert.equal(handMultiplier([c('A', 'spades'), c('8', 'spades')], [c('2', 'clubs'), c('3', 'diamonds'), c('5', 'hearts')]), 2);
     assert.equal(handMultiplier(
       [c('A', 'spades'), c('8', 'spades')],
       [c('2', 'spades'), c('3', 'spades'), c('5', 'spades')],
+    ), 5);
+    // ဘူးလေး: ဖြစ် + five-card sum ≤ 11 → ×3 (bottom face cards = 0, top A+2 = 3)
+    assert.equal(handMultiplier(
+      [c('A', 'clubs'), c('2', 'diamonds')],
+      [c('K', 'spades'), c('Q', 'hearts'), c('J', 'clubs')],
+    ), 3);
+    // ဘူကြီး: ဖြစ် + poke 0 → ×5
+    assert.equal(handMultiplier(
+      [c('A', 'clubs'), c('9', 'diamonds')],
+      [c('2', 'spades'), c('3', 'hearts'), c('5', 'clubs')],
     ), 5);
     assert.equal(isDoubled([c('A', 'spades'), c('8', 'hearts')]), false);
   });
@@ -165,7 +176,7 @@ describe('boogyi autoArrange', () => {
 
 describe('boogyi readHand', () => {
   it('exposes poke and doubled', () => {
-    const read = readHand([c('4', 'spades'), c('4', 'hearts')], [c('K', 'clubs'), c('Q', 'diamonds'), c('J', 'spades')]);
+    const read = readHand([c('9', 'spades'), c('9', 'hearts')], [c('K', 'clubs'), c('Q', 'diamonds'), c('J', 'spades')]);
     assert.equal(read.poke, 8);
     assert.equal(read.doubled, true);
     assert.equal(read.mult, 2);

@@ -7,7 +7,7 @@ import { noWinnerFee } from './compensation.js';
 // as three units. Counting every
 // selectable card is conservative, even when other players hold some of those same cards.
 export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards }) {
-  if (!Number.isInteger(playerCount) || playerCount < 3 || playerCount > 5 ||
+  if (!Number.isInteger(playerCount) || playerCount < 3 || playerCount > 6 ||
       !Number.isSafeInteger(gameFee) || gameFee < 0 || !Number.isSafeInteger(loneRate) || loneRate < 0) {
     throw new RangeError('Invalid rummy reserve terms');
   }
@@ -26,7 +26,7 @@ export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards
 // signed settlement delta plus the optional 5% house fee (0 on a normal win).
 export function reserveCoversSettlement({ reserve, balances, feePerPlayer = 0 }) {
   if (!Number.isSafeInteger(reserve) || reserve < 0 || !Number.isSafeInteger(feePerPlayer) || feePerPlayer < 0 ||
-      !Array.isArray(balances) || balances.length < 3 || balances.length > 5) {
+      !Array.isArray(balances) || balances.length < 3 || balances.length > 6) {
     throw new RangeError('Invalid reserve coverage check');
   }
   return balances.every(({ delta }) => {
@@ -40,7 +40,7 @@ export function reserveCoversSettlement({ reserve, balances, feePerPlayer = 0 })
 // rules on the server. Never expose another player's balance in a public room response. This method
 // deliberately neither holds nor settles funds; preflight alone is not a guarantee against races.
 export async function inspectRummyWallets(tx, reservations) {
-  if (!Array.isArray(reservations) || reservations.length < 3 || reservations.length > 5 ||
+  if (!Array.isArray(reservations) || reservations.length < 3 || reservations.length > 6 ||
       reservations.some((entry) => !Number.isSafeInteger(entry?.userId) || entry.userId <= 0 ||
         !Number.isSafeInteger(entry?.required) || entry.required < 0) ||
       new Set(reservations.map((entry) => entry.userId)).size !== reservations.length) {

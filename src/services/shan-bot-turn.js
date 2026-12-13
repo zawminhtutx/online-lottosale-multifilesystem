@@ -3,6 +3,7 @@ import { badRequest, notFound } from '../errors.js';
 import { botDecision } from './shan-bot.js';
 import { bankerDraw, catchPlayer, finishHand } from './shan-deal.js';
 import { bankerDoEndsHand, singlePlayerHasDo } from './shan-actions.js';
+import { points } from './shan-cards.js';
 
 async function botPolicy(tx) {
   const row = await one(tx, `SELECT value FROM settings WHERE key = 'shan_bot_settings'`);
@@ -50,6 +51,9 @@ export async function advanceBotIfReady(tx, handId, now = Date.now()) {
     await tx.execute({ sql: 'UPDATE shan_hands SET private_state = ? WHERE id = ?', args: [JSON.stringify(state), handId] });
   }
   if (singlePlayerHasDo(state)) {
+    if (state.banker.length === 2 && !bankerDoEndsHand(state.banker) && points(state.banker) < 4) {
+      await bankerDraw(tx, handId);
+    }
     await finishHand(tx, handId);
     return { advanced: true };
   }
@@ -57,8 +61,8 @@ export async function advanceBotIfReady(tx, handId, now = Date.now()) {
   const players = new Map(state.players.map((player) => [player.userId, player]));
   if (hand.banker_taken_over) {
     if (!bankerDoEndsHand(state.banker) && held.some((row) => !players.get(row.user_id)?.stood)) return { advanced: false };
-    // A+9 is the sole forced banker draw; otherwise stand on current cards.
-    if (state.banker.length === 2 && state.banker.some((card) => card.rank === 'A') && state.banker.some((card) => card.rank === '9')) {
+    // Public table: banker on 0–3 must take a third card before settlement.
+    if (state.banker.length === 2 && !bankerDoEndsHand(state.banker) && points(state.banker) < 4) {
       await bankerDraw(tx, handId);
     }
     await finishHand(tx, handId);

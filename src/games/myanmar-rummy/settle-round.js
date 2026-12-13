@@ -38,20 +38,26 @@ async function settleRound(tx, roundId, kind) {
     return { replay: true, settlement: state.settlement };
   }
   const declarer = kind === 'normal_win' ? state.winnerId : kind === 'wrong_show' ? state.wrongShowBy : kind === 'abandonment' ? state.abandonedBy : null;
+  const wrongShowOffenders = (state.wrongShowHistory ?? []).map((entry) => entry.userId);
+  const historyMatches = state.eliminated.length === wrongShowOffenders.length &&
+    state.eliminated.every((id) => wrongShowOffenders.includes(id));
   if (state.phase !== 'scoring_pending' ||
       (['normal_win', 'wrong_show'].includes(kind) && (!state.players.includes(declarer) ||
         (state.muck.length !== 1 && !(kind === 'normal_win' && state.autoInitialWin === true && state.muck.length === 0)))) ||
       (kind === 'abandonment' && (!state.players.includes(declarer) || state.reason !== 'abandonment' ||
         state.winnerId !== null || state.muck.length !== 0 || state.eliminated.length !== 0)) ||
       (kind === 'no_winner' && (state.reason !== 'stock_exhausted' || state.stock.length !== 0 ||
-        state.muck.length !== 0 || state.eliminated.length !== 0 || state.winnerId !== null)) ||
-      (kind === 'normal_win' && state.eliminated.length !== 0) ||
+        state.muck.length !== 0 || state.winnerId !== null ||
+        (state.eliminated.length !== 0 && !historyMatches))) ||
+      (kind === 'normal_win' && state.eliminated.length !== 0 && !historyMatches) ||
       (kind === 'wrong_show' && (state.reason !== 'wrong_show' || state.winnerId !== null ||
-        state.eliminated.length !== 1 || state.eliminated[0] !== declarer))) {
+        state.eliminated.length < 1 || state.eliminated.at(-1) !== declarer || !historyMatches))) {
     throw badRequest('ဤပွဲအတွက် ငွေရှင်းစည်းမျဉ်း မသတ်မှတ်ရသေးပါ');
   }
+  const folded = state.foldedCards ?? [];
   const cardIds = [...state.players.flatMap((userId) => state.hands[userId] ?? []),
-    ...state.stock, ...state.discard, ...state.muck, ...(state.lowerIndicator ? [state.lowerIndicator] : [])].map((card) => card?.id);
+    ...state.stock, ...state.discard, ...state.muck, ...folded,
+    ...(state.lowerIndicator ? [state.lowerIndicator] : [])].map((card) => card?.id);
   const expectedCards = new Set(createRummyDeck().map((card) => card.id));
   const validHands = state.players.every((userId) => state.hands[userId]?.length === 13 ||
     (state.rules.specialDiscardVersion === 1 && state.skipDiscard?.[userId] === true && state.hands[userId]?.length === 12) ||
@@ -76,10 +82,44 @@ async function settleRound(tx, roundId, kind) {
     return { userId, units: countLoneCardUnits(owned, state.rules.loneCards) +
       (state.upperIndicator ? countIndicatorLoneUnits(owned, state.upperIndicator, state.lowerIndicator) : 0) };
   });
-  const preview = kind === 'no_winner' ? { gameFeeTransfers: [], loneTransfers: [],
-    balances: players.map(({ userId }) => ({ userId, delta: 0 })) } : kind === 'normal_win'
-    ? previewWinnerSettlement({ players, winnerId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate, hadWrongShow: false })
-    : previewWrongShowSettlement({ players, offenderId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate });
+  let preview;
+  if (kind === 'no_winner') {
+    preview = { gameFeeTransfers: [], loneTransfers: [],
+      balances: players.map(({ userId }) => ({ userId, delta: 0 })) };
+    // Folded wrong-show offenders still pay the game fee to everyone else; WIN WIN keeps no လုံးဖဲ.
+    for (const offenderId of wrongShowOffenders) {
+      const part = previewWrongShowSettlement({
+        players: players.map(({ userId }) => ({ userId, units: 0 })),
+        offenderId, gameFee: state.rules.gameFee, loneRate: 0,
+      });
+      preview.gameFeeTransfers.push(...part.gameFeeTransfers);
+      for (const { userId, delta } of part.balances) {
+        const row = preview.balances.find((entry) => entry.userId === userId);
+        row.delta += delta;
+      }
+    }
+  } else if (kind === 'normal_win') {
+    preview = previewWinnerSettlement({
+      players, winnerId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate,
+      hadWrongShow: wrongShowOffenders.length > 0, wrongShowOffenders,
+    });
+  } else {
+    // Final wrong show (table cannot continue): charge every folded offender, လုံးဖဲ once.
+    preview = previewWrongShowSettlement({
+      players, offenderId: declarer, gameFee: state.rules.gameFee, loneRate: state.rules.loneRate,
+    });
+    for (const offenderId of wrongShowOffenders.filter((id) => id !== declarer)) {
+      const part = previewWrongShowSettlement({
+        players: players.map(({ userId }) => ({ userId, units: 0 })),
+        offenderId, gameFee: state.rules.gameFee, loneRate: 0,
+      });
+      preview.gameFeeTransfers.push(...part.gameFeeTransfers);
+      for (const { userId, delta } of part.balances) {
+        const row = preview.balances.find((entry) => entry.userId === userId);
+        row.delta += delta;
+      }
+    }
+  }
   const fee = kind === 'normal_win' ? 0 : noWinnerFee(state.rules.gameFee).fee;
   if (fee && !await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'")) {
     throw new Error('rummy_house_ledger_unavailable');

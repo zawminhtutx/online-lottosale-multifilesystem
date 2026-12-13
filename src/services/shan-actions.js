@@ -24,12 +24,24 @@ export function canBankerDraw(hand) {
   return Array.isArray(hand) && hand.length === 2 && !isDo(hand);
 }
 
+// Public table: 0–3 (and A+9, which is 0) must draw for both seats.
+export function mustDraw(hand) {
+  return Array.isArray(hand) && hand.length === 2 && !isDo(hand) && points(hand) < 4;
+}
+
 // Player hands below four points must draw; finished hands always stand.
 export function playerActions(hand) {
   if (hand.length !== 2 && hand.length !== 3) throw new RangeError('Invalid hand size');
   if (hand.length === 3 || isDo(hand)) return ['stand'];
-  const aNine = hand.some((card) => card.rank === 'A') && hand.some((card) => card.rank === '9');
-  if (aNine || points(hand) < 4) return ['draw'];
+  if (mustDraw(hand)) return ['draw'];
+  return ['draw', 'stand'];
+}
+
+// Banker draws under the same 0–3 rule as the player. At 4–7 they may stand; ဒို stands alone.
+export function bankerActions(hand) {
+  if (!Array.isArray(hand) || (hand.length !== 2 && hand.length !== 3)) throw new RangeError('Invalid hand size');
+  if (hand.length === 3 || isDo(hand)) return ['stand'];
+  if (mustDraw(hand)) return ['draw'];
   return ['draw', 'stand'];
 }
 

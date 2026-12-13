@@ -29,7 +29,7 @@ async function playRummyBots(roundId) {
 
 export const router = Router();
 const id = z.coerce.number().int().positive().safe();
-const roomInput = z.object({ name: z.string().trim().min(1).max(60), seats: z.number().int().min(3).max(5), settings: settingsSchema }).strict();
+const roomInput = z.object({ name: z.string().trim().min(1).max(60), seats: z.number().int().min(3).max(6), settings: settingsSchema }).strict();
 const cardId = z.string().min(1).max(40);
 const actionInput = z.object({ revision: z.number().int().nonnegative().safe(), action: z.discriminatedUnion('type', [
   z.object({ type: z.literal('draw'), source: z.enum(['stock', 'discard']), discardId: cardId.optional() }).strict(),

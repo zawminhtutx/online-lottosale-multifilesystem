@@ -24,17 +24,19 @@ it stands. **Nobody draws against it**: a player who is not ဒို themselves
 having to draw, and the banker settles the hand as it is. Every hand therefore **stands as it was
 dealt**: the table offers no draw or stand (`hand.banker_do`), asking for a card is refused, and the
 clock moves nobody — there is nothing left for a seat to decide. A banker who has already taken a third card is not this: that hand is played
-out as usual, and so is A+9, which must draw.
+out as usual. A banker (like a player) on **0–3 points must draw** a third card before the hand
+settles — A+9 is 0 and is included.
 
 ## Who wins
 
-1. A blackjack beats any plain hand. Two blackjacks: the higher total (19 beats 18) — so **A+၇ (18)
+1. A blackjack beats any other hand. Two blackjacks: the higher total (19 beats 18) — so **A+၇ (18)
    does not beat a ကုလားဖဲ with ၉ (19)**, and **A+၈ (19) does**, on the ace being the higher card of
    the two nineteens.
-2. Otherwise the higher points win.
-3. **Equal points go to the shorter hand**: two cards beat three. ၁+၄ and ၁+၂+၂ are both five, and
+2. **၃လုံးတူ** (three of a kind) beats any plain points hand. Two trips: the higher cards, then suit.
+3. Otherwise the higher points win.
+4. **Equal points go to the shorter hand**: two cards beat three. ၁+၄ and ၁+၂+၂ are both five, and
    the two-card ၁+၄ takes it.
-4. **Equal points and the same number of cards go to the better cards**:
+5. **Equal points and the same number of cards go to the better cards**:
    - the higher card wins, in the order **A, K, Q, J, 10, 9 … 2**; if the top cards match, the next
      ones decide;
    - all ranks equal: the higher **suit** wins — **စပိတ် (spade) › ဟက် (heart) › ဒေါင့် (diamond) › ညှင်း
@@ -42,8 +44,8 @@ out as usual, and so is A+9, which must draw.
      ၂+၃ of ဒေါင့်/ညှင်း beats ၂+၃ of စပိတ်/ညှင်း because the three of ဒေါင့် outranks the three of ညှင်း.
 
    So ၁+၄ and ၂+၃ are both five, and ၁+၄ takes it; 4+4 and 5+3 are both eight, and 5+3 takes it on
-   the five; 5♠+3♥ beats 5♦+3♣ on the suit. More points still win outright, however many cards
-   either hand holds — a three-card nine beats a two-card eight.
+   the five; 5♠+3♥ beats 5♦+3♣ on the suit. More points still win outright among plain hands —
+   a three-card nine beats a two-card eight — but trips still beat that nine.
 
 ## What is paid
 
@@ -53,14 +55,16 @@ The stake times the winner's multiplier:
 | --- | --- |
 | Two cards of one suit (two spades, two hearts, two diamonds, two clubs) | **2×** |
 | Two cards of one rank — a pair that stands: ၂+၂, ၃+၃, ၄+၄ (ဒို), ၇+၇, ၈+၈, ၉+၉ (ဒို) | **2×** |
-| Three cards of one suit (all three စပိတ်, or all three ဟက် …), or three of one rank | **3×** |
-| Anything else — two of one rank out of three included (၈+၈+၅) | 1× |
+| Two of one rank out of three after a draw (၈+၈+၅) | **2×** |
+| Three cards of one suit (all three စပိတ်, or all three ဟက် …) | **3×** |
+| Three of one rank — ၃လုံးတူ | **5×** |
+| Anything else | 1× |
 
-Those six are every pair that can stand: a pair worth less than four points (၅+၅, ၆+၆, A+A, and a
-pair of ၁၀/J/Q/K) has to draw a third card, and the whole hand then has to be of one rank or one
-suit to pay more than 1×. A pair is never of one suit — each physical card exists once — so the two
-2× readings can never both apply, and the most any hand pays is 3×, which is what every bet
-reserves up front.
+Those six are every pair that can stand as two cards: a pair worth less than four points (၅+၅, ၆+၆,
+A+A, and a pair of ၁၀/J/Q/K) has to draw a third card, and then a remaining pair still pays 2× (or
+trips 5× / three-suit 3×). A pair is never of one suit — each physical card exists once — so suit
+and rank readings never stack. The most any hand pays is **5×**, which is what every bet reserves
+up front.
 
 A player's winnings are capped by what the banker's bankroll can pay, and the house fee is taken off
 the profit (ရှမ်းကိုးမီး Settings → အကောက်နှုန်း).

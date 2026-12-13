@@ -117,14 +117,14 @@ test('room လုံးဖဲ selection follows admin policy and recognizes both
   assert.throws(() => validateLoneCardSelection({ faces: [allowedFaces[0], allowedFaces[0]], includeJokers: false }, policy));
 });
 
-test('108 unique cards deal 13 to three, four or five players', () => {
+test('108 unique cards deal 13 to three through six players', () => {
   const deck = createRummyDeck();
   assert.equal(deck.length, 108);
   assert.equal(new Set(deck.map((item) => item.id)).size, 108);
   assert.equal(deck.filter((item) => item.joker).length, 4);
   assert.equal(deck.filter((item) => item.joker && item.color === 'red').length, 2);
   assert.equal(deck.filter((item) => item.joker && item.color === 'black').length, 2);
-  for (const count of [3, 4, 5]) {
+  for (const count of [3, 4, 5, 6]) {
     const round = dealRummyRound(count, shuffleRummyDeck(deck));
     assert.ok(round.hands.every((hand) => hand.length === 13));
     assert.equal(round.discard.length, 1);
@@ -132,7 +132,7 @@ test('108 unique cards deal 13 to three, four or five players', () => {
     assert.equal(new Set([...round.hands.flat(), ...round.stock, ...round.discard, round.lowerIndicator].map((item) => item.id)).size, 108);
   }
   assert.throws(() => dealRummyRound(2, deck), RangeError);
-  assert.throws(() => dealRummyRound(6, deck), RangeError);
+  assert.throws(() => dealRummyRound(7, deck), RangeError);
   assert.throws(() => dealRummyRound(3, [...deck.slice(1), deck[1]]), RangeError);
   const forged = deck.map((item) => item.id === 'joker:0' ? { ...item, color: 'black' } : item);
   assert.throws(() => dealRummyRound(3, forged), RangeError);
@@ -162,6 +162,33 @@ test('the pictured hand wins with duplicate suits from separate decks', () => {
   assert.equal(validateRummyDeclaration({ handIds: [...hand, discard], discardId: discard, groups, rules }).status, 'valid');
   assert.equal(findCompleteRummyHand(hand, rules).status, 'found');
   assert.equal(suggestRummyDeclaration([...hand, discard], rules).status, 'found');
+});
+
+test('minPureRuns=2 rejects a hand with only one pure sequence', () => {
+  // One pure run + set + impure run + impure run → valid at minPureRuns=1, wrong at 2.
+  const onePure = [[c('3'), c('4'), c('5')], [d('8'), h('8'), s('8')],
+    [h('9'), h('10'), 'joker:1'], [s('4'), s('5'), 'joker:0', s('7')]];
+  const discardId = d('A');
+  const oneIds = [...onePure.flat(), discardId];
+  assert.equal(validateRummyDeclaration({ handIds: oneIds, discardId, groups: onePure, rules }).status, 'valid');
+  assert.equal(validateRummyDeclaration({
+    handIds: oneIds, discardId, groups: onePure, rules: { ...rules, minPureRuns: 2 },
+  }).status, 'wrong_show');
+  const twoPure = [[c('3'), c('4'), c('5')], [d('8'), h('8'), s('8')],
+    [h('9'), h('10'), h('J')], [s('4'), s('5'), s('6'), s('7')]];
+  const twoIds = [...twoPure.flat(), discardId];
+  assert.equal(validateRummyDeclaration({
+    handIds: twoIds, discardId, groups: twoPure, rules: { ...rules, minPureRuns: 2 },
+  }).status, 'valid');
+});
+
+test('maxJokersPerMeld=1 rejects a two-joker meld', () => {
+  const groups = [[c('3'), c('4'), c('5')], [d('8'), h('8'), s('8')],
+    [h('9'), h('10'), h('J')], [s('4'), 'joker:0', 'joker:1', s('7')]];
+  const discardId = d('A');
+  assert.equal(validateRummyDeclaration({
+    handIds: [...groups.flat(), discardId], discardId, groups, rules: { ...rules, maxJokersPerMeld: 1 },
+  }).status, 'wrong_show');
 });
 
 test('declaration validates exact owned cards, pure sequences and joker conflicts across groups', () => {

@@ -11,7 +11,7 @@ exist under `src/games/myanmar-rummy/`, with isolated unit tests. Migration 045 
 store prototype persist round snapshots, but they have only been tested on isolated local databases.
 They are not yet wired into a live room, wallet, worker, HTTP route, WebSocket or mobile app; they do
 not make the game playable.
-The local room-service prototype validates room settings, admin ceilings, 3–5-seat limits, membership
+The local room-service prototype validates room settings, admin ceilings, 3–6-seat limits, membership
 and active-round restrictions in caller-owned transactions; it is not wired to routes or the lobby.
 Its current explicit-leave restriction during a round is provisional and needs a product decision.
 The local start-round implementation calculates a conservative reserve and atomically writes the deal,
@@ -22,9 +22,9 @@ verification and outstanding decisions are required before enabling paid play.
 ## 1. Rules and explicit decisions
 
 - **Confirmed deck:** two standard 52-card decks plus four printed jokers, for exactly 108 physical
-  cards. A table starts with **3, 4 or 5 players**; fewer than three cannot start, and a sixth seat
-  cannot join. Each gets 13, then one card is turned face up. The initial stock therefore contains
-  68, 55 or 42 cards respectively. Validate the same limits at room creation, seating and the deal.
+  cards. A table starts with **3–6 players**; fewer than three cannot start. Each gets 13, then one
+  card is turned face up. The initial stock therefore contains 68, 55, 42 or 28 cards respectively.
+  Validate the same limits at room creation, seating and the deal.
   Cards have unique opaque IDs including deck/copy identity;
   suit and rank alone do not identify a physical card in two-deck games. The server uses a
   cryptographically secure shuffle and never exposes the seed or undealt order during a round.
@@ -137,7 +137,7 @@ Lobby/API → authenticate + scope → transaction → game strategy → persist
   terms. Only authorized admins can change defaults; room creators may change only explicitly
   allowed fields within the admin's ceilings. Never accept rule outcomes from clients. Persist the
   effective, versioned rules on every round when it starts, so later admin edits cannot change a
-  live round or its payout. The 108-card composition and 3–5-player limits are fixed for this mode
+  live round or its payout. The 108-card composition and 3–6-player limits are fixed for this mode
   unless the owner explicitly changes the product rule later.
 - Suggested files: `src/games/registry.js`, `src/games/myanmar-rummy/{cards,melds,scoring,engine,
   view,worker}.js`, `src/routes/myanmar-rummy.js`, dedicated migration and tests. The common wallet

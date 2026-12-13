@@ -66,13 +66,18 @@ export function isBottomFlush(bottom) {
   return bottom[0].suit === bottom[1].suit && bottom[1].suit === bottom[2].suit;
 }
 
-// အပွင့်တူ အပေါ်၂ → x2; အပွင့်တူ အောက်၃ + အပွင့်တူ အပေါ်၂ → x5; ကပ် (pair) → x2
+// Public-table အဆ: အပွင့်တူ အပေါ်၂ / ကပ် → ×2; အပွင့်တူ အောက်၃+အပေါ်၂ → ×5;
+// ဘူးလေး (ဖြစ် + sum ≤ 11) → ×3; ဘူကြီး (ဖြစ် + poke 0) → ×5. Suit/pair and special odds do not
+// stack — the higher figure wins.
 export function handMultiplier(top, bottom) {
+  let mult = 1;
   const topSuit = isTopSuited(top);
   const bottomFlush = isBottomFlush(bottom);
-  if (topSuit && bottomFlush) return 5;
-  if (topSuit || isTopPair(top)) return 2;
-  return 1;
+  if (topSuit && bottomFlush) mult = 5;
+  else if (topSuit || isTopPair(top)) mult = 2;
+  if (isValidBottom(bottom) && poke(top) === 0) return Math.max(mult, 5);
+  if (isValidBottom(bottom) && handSum(top, bottom) <= 11) return Math.max(mult, 3);
+  return mult;
 }
 
 /** @deprecated prefer handMultiplier — true when mult ≥ 2 */

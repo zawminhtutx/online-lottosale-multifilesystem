@@ -6,13 +6,14 @@ import { isDo } from './shan-actions.js';
 // The caller validates settings and applies the rules through the game state machine.
 export function botDecision(hand, opponents, settings = {}) {
   if (isDo(hand)) return { action: 'stand' };
-  const isA9 = hand.length === 2 && hand.some((card) => card.rank === 'A') && hand.some((card) => card.rank === '9');
-  if (isA9) return { action: 'draw' };
   const score = points(hand);
+  // ဖမ်း at three comes before the forced draw: a 3-point banker may catch a finished three-card hand.
   if (score === 3 && settings.catchEnabled) {
     const candidate = opponents.find((opponent) => opponent.cardCount === 3 && opponent.catchable);
     if (candidate) return { action: 'catch', targetId: candidate.id };
   }
+  // Public table: banker on 0–3 (A+9 included) must draw, whatever the stand_at policy says.
+  if (hand.length === 2 && score < 4) return { action: 'draw' };
   if (hand.length >= 3) return { action: 'stand' };
   if (Array.isArray(settings.drawPoints)) return { action: settings.drawPoints.includes(score) ? 'draw' : 'stand' };
   if (Number.isInteger(settings.playerWinTarget)) {
