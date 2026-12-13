@@ -59,7 +59,8 @@ async function render(main, settingsOnly) {
     const wrongContinues = h('input', { type: 'checkbox', checked: true });
     const body = h('div', {},
       field('စားပွဲအမည်', input('name', { required: true, maxlength: 60 })),
-      field('ကစားအိမ်', select('seats', [[4, '၄ ဦး'], [5, '၅ ဦး'], [6, '၆ ဦး']], '4')),
+      field('ကစားအိမ်', select('seats', [[3, '၃ ဦး'], [4, '၄ ဦး'], [5, '၅ ဦး'], [6, '၆ ဦး']], '4'),
+        'အများသုံး စားပွဲတွင် အနည်းဆုံး ၄ ဦးအထိ အလိုအလျောက် တိုးနိုင်သည်'),
       field('ဂိမ်းကြေး', num('gameFee', 0, settings.policy.maxGameFee)),
       field('လုံးဖဲ တစ်လုံးနှုန်း', num('loneRate', 0, settings.policy.maxLoneRate)),
       field('တစ်အုပ်တွင် Joker အများဆုံး', select('maxJokersPerMeld', [0, 1, 2, 3, 4].map((n) => [n, String(n)]), '1')),

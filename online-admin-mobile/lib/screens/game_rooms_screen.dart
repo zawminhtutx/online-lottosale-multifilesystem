@@ -127,6 +127,68 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
     );
   }
 
+  Future<void> _editPrivateRent() async {
+    const games = [
+      ('russian', 'ရာရှင်'),
+      ('rummy', 'ပိုကာ'),
+      ('big2', 'ဘစ်ဂျူး'),
+      ('boogyi', 'ဘူကြီး'),
+    ];
+    try {
+      final current = await Future.wait([
+        for (final g in games) Api.instance.get('/private-room-rent/${g.$1}/terms'),
+      ]);
+      if (!mounted) return;
+      final controllers = {
+        for (var i = 0; i < games.length; i++)
+          games[i].$1: TextEditingController(
+            text: '${asInt((current[i] as Map)['hour_price'])}',
+          ),
+      };
+      final save = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Private room အခန်းခ'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('တစ်နာရီ ဖွင့်ခ (point) — ရှမ်း မပါ',
+                    style: TextStyle(fontSize: 12, color: Colors.black54)),
+                ),
+                for (final g in games)
+                  TextField(
+                    controller: controllers[g.$1],
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(labelText: g.$2, suffixText: 'point/နာရီ'),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('သိမ်းမည်')),
+          ],
+        ),
+      );
+      if (save == true) {
+        await _run(() async {
+          for (final g in games) {
+            final price = int.tryParse(controllers[g.$1]!.text.trim()) ?? 0;
+            await Api.instance.put('/private-room-rent/${g.$1}/terms', {'hour_price': price});
+          }
+        }, 'အခန်းခ သိမ်းပြီးပါပြီ');
+      }
+      for (final c in controllers.values) {
+        c.dispose();
+      }
+    } catch (e) {
+      _say('အခန်းခ ဖတ်မရပါ: $e');
+    }
+  }
+
   Future<void> _open() async {
     final payload = await _ask(null);
     if (payload == null) return;
@@ -156,6 +218,11 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('ရှမ်းကိုးမီး ကစားခန်းများ'), actions: [
+      IconButton(
+        onPressed: saving ? null : _editPrivateRent,
+        icon: const Icon(Icons.payments_outlined),
+        tooltip: 'Private room အခန်းခ',
+      ),
       IconButton(onPressed: saving ? null : _open, icon: const Icon(Icons.add), tooltip: 'ခန်းအသစ်'),
     ]),
     body: Loader<List<dynamic>>(
@@ -163,8 +230,15 @@ class _GameRoomsScreenState extends State<GameRoomsScreen> {
       load: _load,
       builder: (context, rooms, reload) => ListView(padding: const EdgeInsets.all(12), children: [
             const Padding(padding: EdgeInsets.only(bottom: 10), child: Text(
-              'အများသုံးနှင့် player ဖွင့်ထားသော room များကို ကြည့်ရှု၍ ပိတ်နိုင်သည်။',
+              'အများသုံးနှင့် player ဖွင့်ထားသော room များကို ကြည့်ရှု၍ ပိတ်နိုင်သည်။ '
+              'ရာရှင် / ပိုကာ / ဘစ်ဂျူး / ဘူကြီး private room အခန်းခကို အပေါ်ဘား ငွေခလုတ်မှ ပြင်နိုင်သည်။',
               style: TextStyle(fontSize: 12.5))),
+            OutlinedButton.icon(
+              onPressed: saving ? null : _editPrivateRent,
+              icon: const Icon(Icons.payments_outlined, size: 18),
+              label: const Text('Private room အခန်းခ သတ်မှတ်မည်'),
+            ),
+            const SizedBox(height: 10),
             if (rooms.isEmpty) const Text('ဖွင့်ထားသော room မရှိပါ'),
             for (final room in rooms.cast<Map>())
               SectionCard(children: [

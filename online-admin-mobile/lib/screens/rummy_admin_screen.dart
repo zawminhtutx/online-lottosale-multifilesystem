@@ -61,6 +61,9 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
       builder: (ctx, update) => AlertDialog(
         title: const Text('ပိုကာ Settings'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Align(alignment: Alignment.centerLeft, child: Text(
+            'အကောက် ပြောင်းလဲမှုသည် နောက်ပွဲမှ အသက်ဝင်မည်။ လက်ရှိတွင် ငွေသုံးကစားခြင်းကို wallet gate ဖြင့် ထိန်းချုပ်ထားသည်။',
+            style: TextStyle(fontSize: 12, color: Colors.black54))),
           SwitchListTile(title: const Text('ပိုကာ ဖွင့်မည်'), value: enabled, onChanged: (v) => update(() => enabled = v)),
           TextField(controller: houseFee, keyboardType: TextInputType.number, decoration: const InputDecoration(
             labelText: 'အကောက် (%)',

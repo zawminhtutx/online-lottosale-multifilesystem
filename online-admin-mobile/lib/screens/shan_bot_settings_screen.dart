@@ -188,7 +188,14 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
           DropdownButtonFormField<int>(initialValue: playerWinTarget, decoration: const InputDecoration(labelText: 'Player နိုင်နှုန်း ရည်မှန်းချက်'), items: [for (var i = 40; i <= 60; i++) DropdownMenuItem(value: i, child: Text('$i%'))], onChanged: (value) { if (value != null) setState(() => playerWinTarget = value); }),
           const Text('Bot ဒိုင်အတွက် စမ်းသပ်ရည်မှန်းချက်သာ ဖြစ်ပြီး နိုင်နှုန်းအတိအကျ အာမမခံပါ။ ဖဲအစဉ်မပြောင်းဘဲ bot ၏ ဆွဲ/ရပ်ပုံသာ ပြောင်းသည်။ ၅၀% အောက် ရည်မှန်းချက်များသည် တူညီသော အားကောင်းသည့် bot ပုံစံကို သုံးပြီး ၄၀% ရရှိမည်ဟု မဆိုလိုပါ။ Player ကစားပုံ၊ ဖမ်းခြင်းနှင့် အရေအတွက်ကြောင့် ရလဒ်ကွာနိုင်သည်။'),
         ],
-        if (mode != 'auto') SwitchListTile(title: const Text('ဖမ်းခြင်း ဖွင့်မည်'), value: catchEnabled, onChanged: (value) => setState(() => catchEnabled = value)),
+        SwitchListTile(
+          title: const Text('ဖမ်းခြင်း ဖွင့်မည်'),
+          subtitle: mode == 'auto'
+              ? const Text('Auto mode တွင် ပုံမှန် ဖမ်းခြင်း စည်းမျဉ်း သုံးသည်')
+              : null,
+          value: catchEnabled,
+          onChanged: (value) => setState(() => catchEnabled = value),
+        ),
         const SizedBox(height: 16),
         FilledButton(onPressed: saving ? null : _save, child: const Text('သိမ်းမည်')),
       ]),

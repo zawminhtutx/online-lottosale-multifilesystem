@@ -13,6 +13,7 @@ const stakeFields = [
 ];
 const settingFields = [
   ['seats', 'မူလ ထိုင်ခုံ', 2, 4],
+  ['arrange_seconds', 'ဖဲစီချိန် (စက္ကန့်)', 30, 300],
   ['showdown_seconds', 'ရလဒ်ပြချိန် (စက္ကန့်)', 5, 120],
   ...stakeFields,
   ['rate_max', 'ကစားသမားစားပွဲ နှုန်းအများဆုံး', 0, 10000000],
@@ -28,10 +29,12 @@ function roomForm(room, settings) {
   const body = h('div', {},
     field('စားပွဲအမည်', input('name', { type: 'text', maxlength: 60, value: room?.name ?? '' })),
     field('ထိုင်ခုံ', select('seats', [[2, '၂ ဦး'], [3, '၃ ဦး'], [4, '၄ ဦး']], String(source.seats))),
-    field('ဖဲစီချိန်', h('div', { className: 'muted' }, '၁ မိနစ် (အလိုအလျောက် စီပြီးပွဲပိတ်မည်)')),
+    field('ဖဲစီချိန် (စက္ကန့်)', numberInput('arrange_seconds', source.arrange_seconds ?? settings.arrange_seconds ?? 120, 30, 300),
+      '၃၀–၃၀၀ — ချိန်ပြည့်လျှင် မတင်ရသေးသူကို အလိုအလျောက် စီပြီး ပွဲပိတ်မည်'),
     ...stakeFields.map(([key, label, min, max]) => field(label, numberInput(key, source[key], min, max))));
   return { body, payload: (values) => ({
     name: values.name.trim(), seats: Number(values.seats),
+    arrange_seconds: Number(values.arrange_seconds),
     ...Object.fromEntries(stakeFields.map(([key]) => [key, Number(values[key])])),
   }) };
 }
@@ -66,9 +69,11 @@ async function renderRussian(main, settingsOnly) {
   } }, h('h2', {}, 'ဂိမ်း Settings'),
   h('p', { class: 'muted' }, 'ပြောင်းလဲမှုသည် ကစားနေဆဲပွဲကို မထိပါ — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်။'),
   field('ကစားသမားများအတွက် ဖွင့်မည်', enabled),
-  field('ငွေရှင်းပုံ', h('span', {}, 'ပတ်လည်ရှင်း')), field('A-2-3-4-5 စည်းမျဉ်း', wheel),
-  ...settingFields.map(([key, label]) => field(label, fields[key], key === 'fee_percent'
-    ? 'အနိုင်ရသူ၏ အသားတင်နိုင်ငွေမှသာ ကောက်မည်။ House ledger ဖွင့်ထားရန် လိုသည်။' : undefined)),
+  field('ငွေရှင်းပုံ', h('span', {}, 'ပတ်လည်ရှင်း — အချင်းချင်း')), field('A-2-3-4-5 စည်းမျဉ်း', wheel),
+  ...settingFields.map(([key, label]) => field(label, fields[key],
+    key === 'fee_percent' ? 'အနိုင်ရသူ၏ အသားတင်နိုင်ငွေမှသာ ကောက်မည်။ House ledger ဖွင့်ထားရန် လိုသည်။'
+    : key === 'arrange_seconds' ? '၃၀–၃၀၀ — အများသုံး စားပွဲများတွင် နောက်ပွဲမှ အသက်ဝင်မည်'
+    : undefined)),
   h('button', { type: 'submit', class: 'btn btn-primary' }, 'သိမ်းမည်'));
 
   if (settingsOnly) {
@@ -96,6 +101,7 @@ async function renderRussian(main, settingsOnly) {
     { label: 'အမည်', render: (room) => room.name ?? '—' },
     { label: 'လူ / ထိုင်ခုံ', render: (room) => `${room.people_count}/${room.seats}` },
     { label: 'အပေါ် / အလယ် / အောက်', render: (room) => [room.top_rate, room.middle_rate, room.bottom_rate].map(money).join(' / ') },
+    { label: 'ဖဲစီချိန်', render: (room) => `${room.arrange_seconds ?? '—'}s` },
     { label: 'ငွေရှင်းပုံ', render: () => 'ပတ်လည်ရှင်း' },
     { label: 'အခြေအနေ', render: (room) => room.playing ? 'ကစားနေသည်' : 'အလွတ်' },
     { label: 'ဖွင့်ချိန်', render: (room) => dateTime(room.created_at) },
