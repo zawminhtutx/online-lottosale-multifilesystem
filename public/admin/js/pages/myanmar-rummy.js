@@ -48,16 +48,15 @@ async function render(main, settingsOnly) {
     const faceBoxes = faces.map((face) => ({ face, box: h('input', { type: 'checkbox', checked: true }) }));
     const roomJokers = h('input', { type: 'checkbox', checked: settings.policy.loneCards.allowJokers,
       disabled: !settings.policy.loneCards.allowJokers });
-    const pure = h('input', { type: 'checkbox', checked: true });
-    const allJokers = h('input', { type: 'checkbox' });
+    const allJokers = h('input', { type: 'checkbox', checked: true });
     const body = h('div', {},
       field('စားပွဲအမည်', input('name', { required: true, maxlength: 60 })),
       field('ကစားအိမ်', select('seats', [[4, '၄ ဦး'], [5, '၅ ဦး']], '4')),
       field('ဂိမ်းကြေး', num('gameFee', 0, settings.policy.maxGameFee)),
       field('လုံးဖဲ တစ်လုံးနှုန်း', num('loneRate', 0, settings.policy.maxLoneRate)),
-      field('တစ်အုပ်တွင် Joker အများဆုံး', select('maxJokersPerMeld', [0, 1, 2, 3, 4].map((n) => [n, String(n)]), '2')),
-      field('Pure sequence လိုအပ်သည်', pure), field('Joker သာပါသော အုပ်ကိုခွင့်ပြုသည်', allJokers),
-      h('p', {}, 'စားဖဲနှင့် အောက်အိမ်စားဖဲတူကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'), field('Joker လုံးဖဲ', roomJokers),
+      field('တစ်အုပ်တွင် Joker အများဆုံး', select('maxJokersPerMeld', [0, 1, 2, 3, 4].map((n) => [n, String(n)]), '4')),
+      field('Joker သာပါသော အုပ်ကိုခွင့်ပြုသည်', allJokers),
+      h('p', {}, 'Pure sequence မဖြစ်မနေ လိုအပ်သည်။ အောက်အိမ်စားဖဲနှင့် နံပါတ်တူဖဲများကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'), field('Joker လုံးဖဲ', roomJokers),
       h('p', {}, 'ဤစားပွဲတွင် သုံးမည့် လုံးဖဲများ'),
       h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px' }, ...faceBoxes.map(({ box, face }) =>
         h('label', {}, box, ` ${face.rank}${suits.find(([suit]) => suit === face.suit)?.[1] ?? ''}`))));
@@ -65,8 +64,8 @@ async function render(main, settingsOnly) {
       await api.post('/myanmar-rummy/rooms-admin', { name: v.name.trim(), seats: Number(v.seats), settings: {
         gameFee: Number(v.gameFee), loneRate: Number(v.loneRate),
         loneCards: { faces: faceBoxes.filter(({ box }) => box.checked).map(({ face }) => face), includeJokers: roomJokers.checked },
-        requirePure: pure.checked, allowAllJokers: allJokers.checked,
-        maxJokersPerMeld: Number(v.maxJokersPerMeld), allowDiscardDrawn: false,
+        requirePure: true, allowAllJokers: allJokers.checked,
+        maxJokersPerMeld: Number(v.maxJokersPerMeld), allowDiscardDrawn: true,
       } });
       toast('စားပွဲဖွင့်ပြီးပါပြီ', 'good'); reload();
     } });

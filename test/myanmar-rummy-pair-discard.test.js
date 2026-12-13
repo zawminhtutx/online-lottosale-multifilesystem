@@ -100,3 +100,26 @@ test('server permits a restricted discard only when no ordinary single or pair i
   assert.equal(next.turnUserId, 2);
   assert.equal(cardCount(next).length, 108);
 });
+
+test('pair discard with an empty stock ends WIN WIN without offering the pair', () => {
+  let state = newRummyRound({ players: [1, 2, 3], rules, deck: createRummyDeck() });
+  const all = [state.stock, ...Object.values(state.hands), state.discard, [state.lowerIndicator]];
+  for (const id of ['d0:hearts:K', 'd1:hearts:K']) {
+    if (state.hands[1].some(card => card.id === id)) continue;
+    const source = all.find(list => list !== state.hands[1] && list.some(card => card.id === id));
+    assert.ok(source && source !== all.at(-1));
+    const index = source.findIndex(card => card.id === id);
+    const replace = state.hands[1].findIndex(card => !['d0:hearts:K', 'd1:hearts:K'].includes(card.id));
+    [state.hands[1][replace], source[index]] = [source[index], state.hands[1][replace]];
+  }
+  state.discard.push(...state.stock.splice(0, state.stock.length - 1));
+  state = draw(state, 1);
+  assert.equal(state.stock.length, 0);
+  const pair = ['d0:hearts:K', 'd1:hearts:K'];
+  state = discardRummyPair(state, { userId: 1, cardIds: pair, revision: state.revision });
+  assert.equal(state.phase, 'scoring_pending');
+  assert.equal(state.reason, 'stock_exhausted');
+  assert.equal(state.turnUserId, null);
+  assert.equal(state.hands[1].length, 12);
+  assert.equal(cardCount(state).length, 108);
+});

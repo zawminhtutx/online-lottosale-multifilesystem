@@ -48,8 +48,8 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     var jokers = (policy?['loneCards'] as Map?)?['allowJokers'] == true;
     var seats = 3;
     var rentHours = 1;
-    var pure = true, allowAllJokers = false;
-    var jokerLimit = 2;
+    var allowAllJokers = true;
+    var jokerLimit = 4;
     final result = await showDialog<Map>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
       title: const Text('ပိုကာ စားပွဲဖွင့်မည်'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -63,9 +63,8 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
           items: [for (final n in [3, 4, 5]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => seats = v ?? 3)),
         DropdownButtonFormField<int>(initialValue: jokerLimit, decoration: const InputDecoration(labelText: 'ဖဲအုပ်တစ်အုပ်ရှိ Joker အများဆုံး'),
           items: [for (final n in [0, 1, 2, 3, 4]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => jokerLimit = v ?? 2)),
-        SwitchListTile(dense: true, title: const Text('Pure sequence လိုအပ်သည်'), value: pure, onChanged: (v) => update(() => pure = v)),
         SwitchListTile(dense: true, title: const Text('Joker သာပါသော ဖဲအုပ်ခွင့်ပြုသည်'), value: allowAllJokers, onChanged: (v) => update(() => allowAllJokers = v)),
-        const Text('စားဖဲနှင့် အောက်အိမ်စားဖဲတူကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
+        const Text('Pure sequence မဖြစ်မနေ လိုအပ်သည်။ အောက်အိမ်စားဖဲနှင့် နံပါတ်တူဖဲများကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
         for (var i = 0; i < allowed.length; i++) CheckboxListTile(dense: true, value: selected.contains(i),
           title: Text('${allowed[i]['rank']} ${allowed[i]['suit']}'), onChanged: (value) => update(() { if (value == true) { selected.add(i); } else { selected.remove(i); } })),
         if ((policy?['loneCards'] as Map?)?['allowJokers'] == true)
@@ -79,8 +78,8 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
           Navigator.pop(context, {'name': name.text.trim(), 'seats': seats, 'rent_hours': rentHours,
             'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0, 'settings': {
             'gameFee': amount, 'loneRate': loneRate, 'loneCards': {'faces': selected.map((i) => allowed[i]).toList(), 'includeJokers': jokers},
-            'requirePure': pure, 'allowAllJokers': allowAllJokers,
-            'maxJokersPerMeld': jokerLimit, 'allowDiscardDrawn': false,
+            'requirePure': true, 'allowAllJokers': allowAllJokers,
+            'maxJokersPerMeld': jokerLimit, 'allowDiscardDrawn': true,
           }});
         }, child: const Text('ဖွင့်မည်'))],
     )));

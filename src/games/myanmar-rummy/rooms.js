@@ -28,7 +28,8 @@ export function validateRummyRoomSettings(settings, adminPolicy) {
   if (data.gameFee > policy.maxGameFee) throw badRequest('ဂိမ်းကြေး သတ်မှတ်ချက်ထက် များနေပါသည်');
   validateLoneCardRate(data.loneRate, { maxPoints: policy.maxLoneRate });
   validateLoneCardSelection(data.loneCards, policy.loneCards);
-  return data;
+  // Pure sequence is mandatory for every paid/local room; clients cannot turn it off.
+  return { ...data, requirePure: true };
 }
 
 const roomSchema = z.object({

@@ -22,6 +22,20 @@ export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards
   return { reserve: Number(reserve), maxLoneUnits: maxUnits, noWinnerFee: noWinner };
 }
 
+// Pure check used by tests and settle preflight: every seat's reserved hold must cover its
+// signed settlement delta plus the optional 5% house fee (0 on a normal win).
+export function reserveCoversSettlement({ reserve, balances, feePerPlayer = 0 }) {
+  if (!Number.isSafeInteger(reserve) || reserve < 0 || !Number.isSafeInteger(feePerPlayer) || feePerPlayer < 0 ||
+      !Array.isArray(balances) || balances.length < 3 || balances.length > 5) {
+    throw new RangeError('Invalid reserve coverage check');
+  }
+  return balances.every(({ delta }) => {
+    if (!Number.isSafeInteger(delta)) throw new RangeError('Invalid settlement delta');
+    const amount = reserve + delta - feePerPlayer;
+    return Number.isSafeInteger(amount) && amount >= 0;
+  });
+}
+
 // Internal preflight only; callers must authorize the room and calculate each reserve from approved
 // rules on the server. Never expose another player's balance in a public room response. This method
 // deliberately neither holds nor settles funds; preflight alone is not a guarantee against races.

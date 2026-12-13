@@ -42,7 +42,7 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
     loneRate: settings.loneRate, loneCards: settings.loneCards });
   const reservations = players.map((id) => ({ userId: id, required: reserve }));
   const state = newRummyRound({ players, now, deck,
-    rules: { requirePure: settings.requirePure, allowAllJokers: settings.allowAllJokers,
+    rules: { requirePure: true, allowAllJokers: settings.allowAllJokers,
       maxJokersPerMeld: settings.maxJokersPerMeld, allowDiscardDrawn: settings.allowDiscardDrawn,
       gameFee: settings.gameFee, loneRate: settings.loneRate, loneCards: settings.loneCards,
       specialDiscardVersion: 1 } });

@@ -87,8 +87,8 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
     final policy = settings!['policy'] as Map;
     final lone = policy['loneCards'] as Map;
     final selected = ((lone['allowedFaces'] as List).cast<Map>()).map(_faceKey).toSet();
-    var seats = 4, maxJokers = 2;
-    var pure = true, allJokers = false, includeJokers = lone['allowJokers'] == true;
+    var seats = 4, maxJokers = 4;
+    var allJokers = true, includeJokers = lone['allowJokers'] == true;
     final name = TextEditingController(); final fee = TextEditingController(text: '0'); final rate = TextEditingController(text: '0');
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
@@ -101,9 +101,8 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
           TextField(controller: rate, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'လုံးဖဲနှုန်း (အများဆုံး ${policy['maxLoneRate']})')),
           DropdownButtonFormField<int>(initialValue: maxJokers, decoration: const InputDecoration(labelText: 'တစ်အုပ်ရှိ Joker အများဆုံး'),
             items: [for (final n in [0, 1, 2, 3, 4]) DropdownMenuItem(value: n, child: Text('$n'))], onChanged: (v) => update(() => maxJokers = v!)),
-          SwitchListTile(title: const Text('Pure sequence လိုအပ်သည်'), value: pure, onChanged: (v) => update(() => pure = v)),
           SwitchListTile(title: const Text('Joker သာပါသောအုပ် ခွင့်ပြုမည်'), value: allJokers, onChanged: (v) => update(() => allJokers = v)),
-          const Text('စားဖဲနှင့် အောက်အိမ်စားဖဲတူကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
+          const Text('Pure sequence မဖြစ်မနေ လိုအပ်သည်။ အောက်အိမ်စားဖဲနှင့် နံပါတ်တူဖဲများကို စည်းကမ်းအတိုင်း စစ်ဆေးပါမည်။'),
           SwitchListTile(title: const Text('Joker လုံးဖဲ'), value: includeJokers, onChanged: lone['allowJokers'] == true ? (v) => update(() => includeJokers = v) : null),
           const Text('ဤစားပွဲရှိ လုံးဖဲများ'),
           Wrap(spacing: 4, children: [for (final face in (lone['allowedFaces'] as List).cast<Map>())
@@ -117,8 +116,8 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အမည်နှင့် နှုန်းထားများကို မှန်ကန်စွာ ထည့်ပါ'))); return;
             }
             Navigator.pop(ctx, {'name': name.text.trim(), 'seats': seats, 'settings': {'gameFee': a, 'loneRate': b,
-              'loneCards': {'faces': _faces(selected), 'includeJokers': includeJokers}, 'requirePure': pure,
-              'allowAllJokers': allJokers, 'maxJokersPerMeld': maxJokers, 'allowDiscardDrawn': false}});
+              'loneCards': {'faces': _faces(selected), 'includeJokers': includeJokers}, 'requirePure': true,
+              'allowAllJokers': allJokers, 'maxJokersPerMeld': maxJokers, 'allowDiscardDrawn': true}});
           }, child: const Text('ဖွင့်မည်'))],
       )));
     name.dispose(); fee.dispose(); rate.dispose();

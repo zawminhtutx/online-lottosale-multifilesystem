@@ -39,8 +39,10 @@ export async function recoverRummyDisconnects(now = Date.now()) {
   }
 }
 
-// Retry only the latest settled wrong-show in each room. Each restart and its holds commit in one
-// transaction, separately from the already committed settlement; repeated workers are idempotent.
+// Retry only the latest settled wrong-show in each room. Abandonment / disconnect settlement does
+// not auto-restart: players must press start for the next round. Each wrong-show restart and its
+// holds commit in one transaction, separately from the already committed settlement; workers are
+// idempotent.
 export async function recoverRummyRestarts(now = Date.now()) {
   if (!await one(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='myanmar_rummy_restarts'")) return;
   const settings = await readRummySettings(db);

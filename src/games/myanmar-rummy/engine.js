@@ -1,6 +1,6 @@
 import { dealRummyRound } from './cards.js';
 import { findCompleteRummyHand, rummyMeldInterpretations, suggestRummyDeclaration, validateRummyDeclaration } from './melds.js';
-import { canDiscardRummyPair, forgetRummyDiscards, rememberRummyEat, rummyDiscardRestriction, unlockMatchingRummyEat } from './discard-rules.js';
+import { canDiscardRummyPair, clearFeedRankOnDiscard, forgetRummyDiscards, rememberRummyEat, rummyDiscardRestriction, unlockMatchingRummyEat } from './discard-rules.js';
 import { sameRummyFace } from './cards.js';
 
 // Pure, in-memory transitions only. The future API must load, check revision and persist them in
@@ -186,7 +186,10 @@ export function discardRummyCard(previous, { userId, cardId, revision, now = Dat
     throw new Error('cannot_return_drawn_discard');
   }
   state.discard.push(state.hands[userId].splice(index, 1)[0]);
-  if (state.rules.specialDiscardVersion === 1) forgetRummyDiscards(state, userId, [cardId]);
+  if (state.rules.specialDiscardVersion === 1) {
+    forgetRummyDiscards(state, userId, [cardId]);
+    clearFeedRankOnDiscard(state, userId, state.discard.at(-1));
+  }
   state.discardOwners.push(userId);
   state.discardEvents = [...(state.discardEvents ?? []), {
     revision: state.revision + 1, userId, card: structuredClone(state.discard.at(-1)),
@@ -225,6 +228,7 @@ export function discardRummyPair(previous, { userId, cardIds, revision, now = Da
     const index = state.hands[userId].findIndex(card => card.id === id);
     const card = state.hands[userId].splice(index, 1)[0];
     state.discard.push(card); state.discardOwners.push(userId);
+    clearFeedRankOnDiscard(state, userId, card);
     state.discardEvents = [...(state.discardEvents ?? []), { revision: state.revision + 1, userId, card: structuredClone(card) }].slice(-100);
   }
   forgetRummyDiscards(state, userId, cardIds);
@@ -234,6 +238,15 @@ export function discardRummyPair(previous, { userId, cardIds, revision, now = Da
   state.pairDiscards.push({ owner: userId, recipient: nextPlayer(state, userId), ids: [...cardIds], ready: false });
   // Keep lastDiscardBy null so ordinary "take top discard" stays closed; pair take uses pairChoices.
   state.lastDiscardBy = null; state.lastDraw = null;
+  // Same WIN WIN rule as a single discard after the last stock card: do not offer the pair.
+  if (state.stock.length === 0) {
+    state.phase = 'scoring_pending';
+    state.reason = 'stock_exhausted';
+    state.turnUserId = null;
+    state.deadlineMs = null;
+    state.revision += 1;
+    return state;
+  }
   state.turnUserId = nextPlayer(state, userId); state.phase = 'turn_draw';
   state.deadlineMs = null;
   state.revision++;
@@ -248,13 +261,14 @@ export function advanceRummyTimeout(previous, { revision }) {
 
 export function declareRummy(previous, { userId, discardId, groups, revision, now = Date.now() }) {
   requireTurn(previous, userId, 'turn_discard', revision, now);
-  if (previous.rules.specialDiscardVersion === 1) {
-    const restriction = rummyDiscardRestriction(previous, userId, previous.hands[userId].find(card => card.id === discardId));
-    if (restriction) throw new Error(restriction);
-  }
   const declaration = validateRummyDeclaration({ handIds: previous.hands[userId].map((card) => card.id),
     discardId, groups, rules: previous.rules });
   if (declaration.status === 'malformed') throw new Error('malformed_declaration');
+  // A valid win may discard even a စားဖဲ-restricted card; wrong shows still obey discard rules.
+  if (previous.rules.specialDiscardVersion === 1 && declaration.status !== 'valid') {
+    const restriction = rummyDiscardRestriction(previous, userId, previous.hands[userId].find(card => card.id === discardId));
+    if (restriction) throw new Error(restriction);
+  }
   const state = structuredClone(previous);
   const index = state.hands[userId].findIndex((card) => card.id === discardId);
   state.muck.push(state.hands[userId].splice(index, 1)[0]);

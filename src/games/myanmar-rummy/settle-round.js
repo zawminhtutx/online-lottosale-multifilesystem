@@ -10,8 +10,8 @@ import { readRummyRound, writeRummyRound } from './store.js';
 import { createRummyDeck } from './cards.js';
 import { rummyBotIds, returnRummyBot } from './bot-accounts.js';
 
-// Internal prototype only. The caller owns one write transaction covering this whole function.
-// No HTTP route or worker invokes these settlement prototypes.
+// Caller owns one write transaction covering this whole function. Invoked from applyRummyAction
+// and recovery workers when myanmar_rummy_money_ready=1; keep the flag off until reserves are proved.
 export async function settleRummyNormalWin(tx, roundId) {
   return settleRound(tx, roundId, 'normal_win');
 }

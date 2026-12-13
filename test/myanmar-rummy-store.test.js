@@ -269,10 +269,22 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), beforeAbandonFee + 3);
     await recoverRummyDisconnects(181001);
     assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), beforeAbandonFee + 3);
+    // Abandonment never auto-restarts; the next round only starts when a player presses start.
+    const roundsBeforeRestart = Number((await db.execute({
+      sql: 'SELECT COUNT(*) AS n FROM myanmar_rummy_rounds WHERE room_id=?', args: [roomId],
+    })).rows[0].n);
+    await recoverRummyRestarts(181002);
+    assert.equal(Number((await db.execute({
+      sql: 'SELECT COUNT(*) AS n FROM myanmar_rummy_rounds WHERE room_id=?', args: [roomId],
+    })).rows[0].n), roundsBeforeRestart);
+    assert.equal((await db.execute({
+      sql: 'SELECT COUNT(*) AS n FROM myanmar_rummy_restarts WHERE previous_round_id=?', args: [disconnectRound.roundId],
+    })).rows[0].n, 0);
     // The absent player can be the one holding the extra drawn card. Its lone value still counts,
     // and every opponent receives the agreed game fee exactly once.
     await db.execute('UPDATE game_point_wallets SET balance=100');
     const ownDisconnect = await start();
+    assert.notEqual(ownDisconnect.roundId, disconnectRound.roundId);
     const fourteen = structuredClone(declareState);
     fourteen.revision = 1;
     await withTransaction((tx) => writeRummyRound(tx, ownDisconnect.roundId, 0, fourteen));
@@ -287,10 +299,15 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.deepEqual(ownResult.settlement.gameFeeTransfers.map(({ from, to, points }) => ({ from, to, points })), [
       { from: actor.id, to: Number(user2.id), points: 10 }, { from: actor.id, to: Number(user3.id), points: 10 },
     ]);
+    await recoverRummyRestarts(181003);
+    assert.equal((await db.execute({
+      sql: 'SELECT COUNT(*) AS n FROM myanmar_rummy_restarts WHERE previous_round_id=?', args: [ownDisconnect.roundId],
+    })).rows[0].n, 0);
     // An already active production round has no indicator metadata. It must still settle under
     // the original rules and conserve all 108 cards after the server upgrade.
     await db.execute('UPDATE game_point_wallets SET balance=100');
     const legacyRound = await start();
+    assert.equal(legacyRound.state.phase, 'turn_draw');
     const legacy = structuredClone(legacyRound.state);
     legacy.stock.push(legacy.lowerIndicator);
     delete legacy.upperIndicator;
