@@ -1,7 +1,7 @@
 # ပိုကာ — ဆက်လုပ်ရန် မှတ်စု
 
-ဤမှတ်စုသည် ၂၀၂၆-၁၂-၀၉ တွင် ရပ်ထားသော အခြေအနေဖြစ်သည်။ ဂိမ်းသည် prototype အဆင့်ဖြစ်ပြီး
-production မှာ ဖွင့်ထားခြင်း၊ wallet မှ ငွေထိန်း/ဖြတ်/ပေးခြင်း မရှိသေးပါ။ အသေးစိတ်အစီအစဉ်မှာ
+ဤမှတ်စုသည် ၂၀၂၆-၁၂-၁၃ အထိ အခြေအနေဖြစ်သည်။ Paid play ဖွင့်ထားပြီး production တွင်
+`myanmar_rummy_money_ready=1`၊ settings `enabled=true`။ အသေးစိတ်အစီအစဉ်မှာ
 [myanmar-rummy-plan.md](myanmar-rummy-plan.md) ဖြစ်သည်။
 
 ## အတည်ပြုပြီး စည်းမျဉ်းများ
@@ -26,24 +26,23 @@ production မှာ ဖွင့်ထားခြင်း၊ wallet မှ �
 - တစ်ပွဲလုံးနှင့် ကစားသူ၏ ဖဲဆွဲ/ဖဲပစ်အလှည့်တို့အတွက် အချိန်ကန့်သတ်ချက် မရှိပါ။ ကိုယ်တိုင်ဖဲဆွဲ၊ ဖဲရွေး၍ Next နှိပ်မှ နောက်အလှည့်ရောက်မည်။ App ပိတ်ခြင်း/room မှထွက်ခြင်းနောက် ၃ မိနစ်အတွင်း ပြန်မဝင်လျှင် ပွဲဆုံးပြီး ထွက်သူက အခြားသူများကို မှားပိတ်သကဲ့သို့ လျော်ကာ လုံးဖဲနှင့် လူတိုင်း၏ ၅% ကိုပါ ရှင်းမည်။ Disconnect/abandonment ပြီးနောက် ပွဲသစ်ကို auto-restart မလုပ် — ကစားသူက ပြန်စ နှိပ်မှသာ စသည်။ မှားပိတ်သာ auto-restart လုပ်သည်။ ဖဲအုပ်ကုန်၍ မည်သူမျှ မပိတ်လျှင် WIN WIN ဖြစ်ပြီး လူတိုင်းထံမှ ၅% သာကောက်သည်၊ လုံးဖဲမရှင်းပါ။
 - ဖဲဝေပြီး အထက်ဖဲ၊ အောက်ဖဲ လှန်ပြသည်။ အောက်ဖဲကို ဖဲအုပ်မှ ဖယ်ထားပြီး အထက်ဖဲကို ပွဲစသူက ပထမအလှည့်တွင်သာ ယူနိုင်သည်။ နောက်အလှည့်များတွင် ဖဲအုပ်မှသာ ဆွဲရမည်။
 - လှန်ဖဲနှင့် နံပါတ်၊ အပွင့်တူသော ဖဲတစ်ချပ်စီသည် လုံးဖဲ ၁ လုံး၊ အထက်/အောက် နှစ်ချပ်တွဲလျှင် ၃ လုံးဖြစ်သည်။ Joker လှန်လျှင် အရောင်တူ Joker နှင့်တွက်သည်။ လှန်ဖဲနှစ်ခုတူသော်လည်း ဖဲတစ်ချပ်တည်းသည် ၁ လုံးသာဖြစ်သည်။ ဤအရေအတွက်ကို သတ်မှတ်ထားသော အခြားလုံးဖဲများအပြင် ထပ်ပေါင်းတွက်သည်။
-- ညွှန်းဖဲစည်းမျဉ်းအသစ်နှင့် ပထမဖွင့်ဖဲယူခွင့်သည် local ပြောင်းလဲမှုဖြစ်ပြီး production သို့ မတင်ရသေးပါ။
 
-## လက်ရှိ local အလုပ်
+## လက်ရှိ အခြေအနေ (၂၀၂၆-၁၂-၁၃)
 
-- `src/games/myanmar-rummy/` ထဲတွင် ဖဲစုံ၊ meld/declaration validation၊ suggestion၊ လုံးဖဲရွေးချယ်မှု၊ turn engine၊ database store နှင့် wallet prototype ရှိသည်။ Authenticated room၊ action နှင့် settings API များ ချိတ်ထားသော်လည်း production တွင် မဖွင့်ရသေးပါ။
-- `db/migrations/045_myanmar_rummy.sql` ကို isolated test database တွင်သာ စမ်းထားသည်။ Production သို့ မ run ရသေးပါ။
-- Wallet hold နှင့် မှန်ပိတ်/မှားပိတ် ငွေရှင်းခြင်းကို local transaction prototype တွင် စမ်းထားသည်။ မှားပိတ် ၅% ကို house ledger သို့ တစ် transaction တည်းဖြင့် ထည့်ပြီး failure နှင့် duplicate အတွက် စမ်းထားသည်။ `myanmar_rummy_money_ready` flag ပိတ်ထားသည်။ အခြားပွဲဆုံးပုံများနှင့် reserve အားလုံး မပြီးသေးသဖြင့် production တွင် flag မဖွင့်ရ။
-- မှားပိတ်ငွေရှင်းပြီး ပွဲသစ်ပြန်စရန် server recovery worker ရှိသည်။ ငွေရှင်းပြီးမှ သီးခြား transaction ဖြင့် hold အသစ်ယူပြီး ပွဲစသည်။ ပွဲသစ်စရန် မအောင်မြင်ပါက စည်းမျဉ်းနှင့် wallet gate ဖွင့်ထားသည့်အချိန် ပြန်ကြိုးစားသည်၊ ထပ်မံခေါ်လျှင် ပွဲထပ်မဖွင့်ပါ။
-- ဖဲဆွဲ၊ ဖဲပစ်၊ ပိတ်၊ အကြံပြုချက်တောင်းခြင်းတို့အတွက် transaction သုံး internal action service ရှိသည်။ ပိတ်ခြင်းနှင့် ငွေရှင်းခြင်းကို တစ် transaction တည်းဆောင်ရွက်ပြီး ကစားသူကို ကိုယ့်ဖဲသာ ပြန်ပေးသည်။ မှားပိတ်ပြီး ပွဲသစ်ပြန်စရန် အချက်ပြသော်လည်း live caller/worker မချိတ်ရသေးပါ။
-- Rules/engine, store နှင့် migration test များကို သီးခြား database ဖြင့် စမ်းသပ်ထားသည်။
-- User app တွင် ပိုကာ room/table၊ ကိုယ်တိုင်အုပ်စုခွဲပိတ်ခြင်း၊ အကြံပြုဖဲစီပုံကြည့်ခြင်းနှင့် ယခင်ပွဲ စာရင်းရှင်း dialog ရှိသည်။ Server က WebSocket change notice ပို့ပြီး mobile သည် နှစ်စက္ကန့်တိုင်း polling လုပ်သည်။ Browser admin တွင် room နှင့် settings စာမျက်နှာများ ရှိသည်။ Admin mobile UI နှင့် full end-to-end tests မပြီးသေးပါ။
+- Server: `src/games/myanmar-rummy/` + `src/routes/myanmar-rummy.js`၊ recovery worker၊ wallet hold/settlement၊ WebSocket `myanmar_rummy` notice။
+- Migrations `045`–`049` (rummy) + schema reconcile ပြီး။ Production `schema_version` ≥ 50 (ဘူကြီး presence အပါအဝင်)။
+- `myanmar_rummy_money_ready=1`၊ staging e2e + settlement-proof tests ရှိ။
+- User app: room/table၊ ပိတ်/အကြံပြု၊ settlement dialog၊ WS notice + ၅ စက္ကန့် poll backup။
+- Admin web + admin mobile rummy screens ရှိ။
+- APK: user `1.0.100` (ဘစ်ဂျူး tile + rummy live refresh)၊ admin `1.0.70`။
 
 ## ဆက်လုပ်ရန်
 
-1. ~~Worst-case reserve / settlement path tests~~ — `test/myanmar-rummy-settlement-proof.test.js` + staging e2e ရှိပြီး။
-2. Timeout discard၊ room policy နှင့် live API/WebSocket/UI၊ admin settings များကို ဆက်တည်ဆောက်ရန်။
-3. ~~Production `schema_version` reconcile~~ — ၂၀၂၆-၁၂-၁၃ တွင် artifacts ရှိပြီးသားကို စစ်ပြီး `30` → `49` သို့ ညှိပြီး။ `myanmar_rummy_money_ready=1` နှင့် settings `enabled=true` ထားရှိသည်။ Staging-style paid e2e: `node --test test/myanmar-rummy-staging-e2e.test.js`။ APK: user `1.0.98` / admin `1.0.70`။
+1. ~~Worst-case reserve / settlement path tests~~
+2. ~~Production schema reconcile + money_ready~~
+3. Live play QA (paid rooms) — ဆက်စောင့်ကြည့်ရန်။
+4. Optional: room policy UI တိုးချဲ့ခြင်း၊ admin analytics။
 
 ## Workspace သတိပြုရန်
 
-ဤအလုပ်များသည် uncommitted/untracked အဖြစ် ရှိနေသည်။ `git status` တွင် ယခင်ကတည်းက ဖျက်ထားသော APK ဖိုင်များလည်း ပေါ်နေသည်; ၎င်းတို့ကို ဤအလုပ်နှင့် မရောထည့်၊ မဖျက်၊ မပြန်လည်ရေးပါနှင့်။
+Repo root ရှိ junk media (`card.jpg`, `video_*.mp4` စသည်) ကို game commit နှင့် မရောထည့်ပါနှင့်။

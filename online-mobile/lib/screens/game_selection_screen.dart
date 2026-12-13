@@ -7,6 +7,7 @@ import '../services/presence.dart';
 import 'game_wallet_screen.dart';
 import 'profile_screen.dart';
 import 'online_players_screen.dart';
+import 'big2_rooms_screen.dart';
 import 'boogyi_rooms_screen.dart';
 import 'russian_rooms_screen.dart';
 import 'shan_rooms_screen.dart';
@@ -41,6 +42,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
   static final _games = <_GameTile>[
     _GameTile(title: 'ရှမ်းကိုးမီး', image: 'assets/games/shan.jpg', color: const Color(0xff176b46), open: () => const ShanRoomsScreen()),
     _GameTile(title: 'ဘူကြီး', image: 'assets/games/boogyi.jpg', color: const Color(0xff315bbb), open: () => const BoogyiRoomsScreen()),
+    _GameTile(title: 'ဘစ်ဂျူး', image: 'assets/games/big2.jpg', color: const Color(0xff0f766e), open: () => const Big2RoomsScreen()),
     _GameTile(title: 'ရာရှင်', image: 'assets/games/russian.jpg', color: const Color(0xffad5b16), open: () => const RussianRoomsScreen()),
     _GameTile(title: 'ပိုကာ', image: 'assets/games/rummy.jpg', color: const Color(0xff7842a1), open: () => const MyanmarRummyRoomsScreen()),
   ];

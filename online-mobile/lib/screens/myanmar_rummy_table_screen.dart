@@ -3,6 +3,7 @@ import '../widgets/private_room_timer.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
+import '../services/presence.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../services/rummy_card_voice.dart';
@@ -25,6 +26,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   String? error, selected;
   bool busy = false, loading = false;
   Timer? timer;
+  final _presence = Presence(scope: 'game-room');
+  StreamSubscription<String>? _live;
   final List<String> order = [];
   final Set<String> groupStarts = {};
   int? seenRound;
@@ -43,8 +46,13 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     GameRoomsShell.lockLandscape();
+    _presence.start();
+    _live = _presence.events.listen((type) {
+      if (type == 'myanmar_rummy') _load(quiet: true);
+    });
     _load();
-    timer = Timer.periodic(const Duration(seconds: 2), (_) { _heartbeat(); _load(quiet: true); });
+    // Poll is a safety net; WebSocket myanmar_rummy notices drive the usual refresh.
+    timer = Timer.periodic(const Duration(seconds: 5), (_) { _heartbeat(); _load(quiet: true); });
   }
 
   @override
@@ -52,6 +60,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     revealTimer?.cancel();
+    unawaited(_live?.cancel() ?? Future<void>.value());
+    _presence.dispose();
     unawaited(cardVoice.stop());
     GameRoomsShell.lockPortrait();
     super.dispose();
@@ -70,7 +80,10 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       GameRoomsShell.lockLandscape();
+      _presence.start();
       _load();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _presence.stop();
     }
   }
 

@@ -5,8 +5,8 @@ import { validateLoneCardRate, validateLoneCardSelection } from './lone-cards.js
 import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
 import { fillRummyBotSeats, rummyBotIds } from './bot-accounts.js';
 
-// No HTTP route exposes these functions yet. The caller owns the write transaction and supplies
-// an authenticated actor and server-loaded admin policy; room creators never supply their policy.
+// Authenticated routes in src/routes/myanmar-rummy.js call these inside a write transaction.
+// Room creators never supply admin policy; the server loads it.
 const integer = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const face = z.object({ rank: z.string(), suit: z.string() }).strict();
 export const settingsSchema = z.object({

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../services/api.dart';
+import '../services/presence.dart';
 import 'game_rooms_shell.dart';
 import 'myanmar_rummy_table_screen.dart';
 
@@ -15,16 +18,39 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   Map rent = const {};
   String? error;
   bool loading = true, busy = false;
+  Timer? _timer;
+  final _presence = Presence(scope: 'game-room');
+  StreamSubscription<String>? _live;
 
   @override
-  void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
+  void initState() {
+    super.initState();
+    _presence.start();
+    _live = _presence.events.listen((type) {
+      if (type == 'myanmar_rummy') _load(quiet: true);
+    });
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted && !busy && ModalRoute.of(context)?.isCurrent == true) _load(quiet: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    unawaited(_live?.cancel() ?? Future<void>.value());
+    _presence.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool quiet = false}) async {
     try {
       final features = await Api.instance.get('/myanmar-rummy/features') as Map;
       final list = await Api.instance.get('/myanmar-rummy/rooms') as List;
       if (mounted) setState(() { policy = features['policy'] as Map; rent = features['rent'] as Map? ?? const {}; rooms = list; error = null; loading = false; });
     } catch (e) {
       if (mounted) setState(() { error = e is ApiException && e.status == 404 ? 'ပိုကာကို ဖွင့်မထားသေးပါ။' : '$e'; loading = false; });
+      if (!quiet) return;
     }
   }
 
