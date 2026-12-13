@@ -306,15 +306,31 @@ Future<T?> showGameRulesDrawer<T>({
     barrierColor: Colors.black.withValues(alpha: .55),
     transitionDuration: const Duration(milliseconds: 260),
     pageBuilder: (ctx, anim, secondary) {
-      return SafeArea(
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: _RulesDrawerPanel(
-            theme: theme,
-            title: title,
-            subtitle: subtitle,
-            fields: fields,
-            onSave: onSave,
+      // Lift the drawer above the IME, then zero viewInsets inside so ListView
+      // / TextField do not pad for the keyboard a second time.
+      final mq = MediaQuery.of(ctx);
+      final lift = EdgeInsets.only(
+        top: mq.padding.top,
+        bottom: mq.viewInsets.bottom + mq.padding.bottom,
+      );
+      return MediaQuery(
+        data: mq.copyWith(
+          viewInsets: EdgeInsets.zero,
+          padding: mq.padding.copyWith(top: 0, bottom: 0),
+        ),
+        child: AnimatedPadding(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: lift,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: _RulesDrawerPanel(
+              theme: theme,
+              title: title,
+              subtitle: subtitle,
+              fields: fields,
+              onSave: onSave,
+            ),
           ),
         ),
       );
@@ -349,133 +365,146 @@ class _RulesDrawerPanel<T> extends StatefulWidget {
 }
 
 class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final width = math.min(420.0, math.max(300.0, size.width * (size.width > size.height ? .42 : .92)));
+    // Parent AnimatedPadding already reserved keyboard space — fill that slot only.
     return Material(
       color: Colors.transparent,
-      child: Container(
+      child: SizedBox(
         width: width,
-        height: size.height,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              widget.theme.nightMid,
-              widget.theme.nightBg,
-              const Color(0xff050807),
+        height: double.infinity,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                widget.theme.nightMid,
+                widget.theme.nightBg,
+                const Color(0xff050807),
+              ],
+            ),
+            border: Border(
+              left: BorderSide(color: ShanPalette.rail.withValues(alpha: .55), width: 1.4),
+            ),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withValues(alpha: .45), blurRadius: 24, offset: const Offset(-8, 0)),
             ],
           ),
-          border: Border(
-            left: BorderSide(color: ShanPalette.rail.withValues(alpha: .55), width: 1.4),
-          ),
-          boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: .45), blurRadius: 24, offset: const Offset(-8, 0)),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: ShanPalette.rail.withValues(alpha: .28))),
-                gradient: LinearGradient(
-                  colors: [
-                    (widget.theme.feltTint ?? ShanPalette.rail).withValues(alpha: .22),
-                    ShanPalette.rail.withValues(alpha: .12),
-                    Colors.transparent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: ShanPalette.rail.withValues(alpha: .28))),
+                  gradient: LinearGradient(
+                    colors: [
+                      (widget.theme.feltTint ?? ShanPalette.rail).withValues(alpha: .22),
+                      ShanPalette.rail.withValues(alpha: .12),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: widget.theme.feltTint ?? ShanPalette.gold,
+                        borderRadius: BorderRadius.circular(4),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (widget.theme.feltTint ?? ShanPalette.gold).withValues(alpha: .35),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(widget.title,
+                            style: const TextStyle(
+                              color: ShanPalette.cream,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                              letterSpacing: .2,
+                            )),
+                          if (widget.subtitle != null) ...[
+                            const SizedBox(height: 3),
+                            Text(widget.subtitle!,
+                              style: TextStyle(color: Colors.white.withValues(alpha: .62), fontSize: 11.5, height: 1.25)),
+                          ],
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close, color: Colors.white.withValues(alpha: .75)),
+                    ),
                   ],
                 ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: widget.theme.feltTint ?? ShanPalette.gold,
-                      borderRadius: BorderRadius.circular(4),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (widget.theme.feltTint ?? ShanPalette.gold).withValues(alpha: .35),
-                          blurRadius: 8,
+              Expanded(
+                child: ListView(
+                  controller: _scroll,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                  children: widget.fields(context, setState),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white70,
+                          side: BorderSide(color: Colors.white.withValues(alpha: .22)),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(widget.title,
-                          style: const TextStyle(
-                            color: ShanPalette.cream,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            letterSpacing: .2,
-                          )),
-                        if (widget.subtitle != null) ...[
-                          const SizedBox(height: 3),
-                          Text(widget.subtitle!,
-                            style: TextStyle(color: Colors.white.withValues(alpha: .62), fontSize: 11.5, height: 1.25)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close, color: Colors.white.withValues(alpha: .75)),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                children: widget.fields(context, setState),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white70,
-                        side: BorderSide(color: Colors.white.withValues(alpha: .22)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        child: const Text('ပယ်ဖျက်'),
                       ),
-                      child: const Text('ပယ်ဖျက်'),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: () {
-                        final value = widget.onSave();
-                        if (value != null) Navigator.pop(context, value);
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ShanPalette.rail,
-                        foregroundColor: const Color(0xff1a1408),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: () {
+                          final value = widget.onSave();
+                          if (value != null) Navigator.pop(context, value);
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ShanPalette.rail,
+                          foregroundColor: const Color(0xff1a1408),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: const Text('သိမ်းမည်', style: TextStyle(fontWeight: FontWeight.w800)),
                       ),
-                      child: const Text('သိမ်းမည်', style: TextStyle(fontWeight: FontWeight.w800)),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -512,7 +541,10 @@ Widget _intField(TextEditingController c, String label, {String? hint}) => Paddi
   child: TextField(
     controller: c,
     keyboardType: TextInputType.number,
+    textInputAction: TextInputAction.next,
     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+    // Extra room so Flutter scrolls this field above the IME inside the drawer ListView.
+    scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 140),
     style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
     cursorColor: ShanPalette.gold,
     decoration: InputDecoration(
