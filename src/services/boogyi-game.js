@@ -292,14 +292,15 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
         await tx.execute({ sql: 'UPDATE boogyi_game_seats SET want_banker = 0 WHERE game_id = ? AND user_id = ?',
           args: [gameId, row.user_id] });
       }
-      // Move to betting; banker still auto-picked after 5th card.
+      const afterAsk = await all(tx, 'SELECT * FROM boogyi_game_seats WHERE game_id = ?', [gameId]);
+      // Pick ဒိုင် now (volunteers, else auto among humans) so the badge + bets see who it is.
+      const bankerId = await chooseBoogyiBanker(tx, gameId, state, afterAsk);
       await tx.execute({
-        sql: `UPDATE boogyi_games SET status = 'betting', phase_deadline_ms = ? WHERE id = ?`,
-        args: [now + (state.bettingMs ?? 20000), gameId],
+        sql: `UPDATE boogyi_games SET status = 'betting', banker_user_id = ?, phase_deadline_ms = ? WHERE id = ?`,
+        args: [bankerId, now + (state.bettingMs ?? 20000), gameId],
       });
-      // Bots place min bet immediately (hold 2×). Known banker bot stays at 0.
+      // Bots place min bet immediately (hold 2×). Banker stays at 0.
       const betMin = Number(game.bet_min);
-      const bankerId = game.banker_user_id === null ? null : Number(game.banker_user_id);
       for (const bot of bots) {
         if (bankerId !== null && bot === bankerId) {
           await tx.execute({ sql: 'UPDATE boogyi_game_seats SET bet = 0 WHERE game_id = ? AND user_id = ? AND bet IS NULL',
@@ -419,6 +420,24 @@ export async function advanceBoogyiGame(tx, gameId, now = Date.now()) {
   return game;
 }
 
+/** Volunteers first; if nobody wants ဒိုင်, auto-pick the richest human (else any seat). */
+async function chooseBoogyiBanker(tx, gameId, state, seats) {
+  const game = await loadGame(tx, gameId);
+  if (game.banker_user_id != null) return Number(game.banker_user_id);
+  const bots = state.bots ?? [];
+  const volunteers = seats.filter((s) => Number(s.want_banker) === 1).map((s) => Number(s.user_id));
+  const humans = state.order.filter((id) => !bots.includes(id));
+  const pool = volunteers.length > 0 ? volunteers : (humans.length > 0 ? humans : state.order);
+  let best = pool[0];
+  let bestChip = -1;
+  for (const id of pool) {
+    const chip = await gamePointBalance(tx, id)
+      + Number(seats.find((s) => Number(s.user_id) === id)?.reserved ?? 0);
+    if (chip > bestChip) { bestChip = chip; best = id; }
+  }
+  return best;
+}
+
 async function pickBankerAndSettle(tx, gameId, state, now) {
   const game = await loadGame(tx, gameId);
   let seats = await all(tx, 'SELECT * FROM boogyi_game_seats WHERE game_id = ?', [gameId]);
@@ -430,26 +449,7 @@ async function pickBankerAndSettle(tx, gameId, state, now) {
     .reduce((sum, s) => sum + Number(s.bet ?? 0) * 2, 0);
 
   if (bankerId === null) {
-    const volunteers = seats.filter((s) => Number(s.want_banker) === 1).map((s) => Number(s.user_id));
-    const pool = volunteers.length > 0 ? volunteers : state.order.filter((id) => !bots.includes(id));
-    const candidates = pool.length > 0 ? pool : state.order;
-    // Prefer the richest seat that can cover 2× every player bet.
-    let best = candidates[0];
-    let bestChip = -1;
-    for (const id of candidates) {
-      const chip = await gamePointBalance(tx, id) + Number(seats.find((s) => Number(s.user_id) === id)?.reserved ?? 0);
-      const need = coverageFor(id, seats);
-      if (chip < need) continue;
-      if (chip > bestChip) { bestChip = chip; best = id; }
-    }
-    if (bestChip < 0) {
-      // Nobody covers fully — pick the richest anyway; settle will clamp by reserved.
-      for (const id of candidates) {
-        const chip = await gamePointBalance(tx, id) + Number(seats.find((s) => Number(s.user_id) === id)?.reserved ?? 0);
-        if (chip > bestChip) { bestChip = chip; best = id; }
-      }
-    }
-    bankerId = best;
+    bankerId = await chooseBoogyiBanker(tx, gameId, state, seats);
   }
 
   await tx.execute({ sql: 'UPDATE boogyi_games SET banker_user_id = ? WHERE id = ?', args: [bankerId, gameId] });

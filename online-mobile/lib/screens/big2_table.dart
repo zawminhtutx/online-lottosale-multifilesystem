@@ -81,8 +81,8 @@ class Big2Table extends StatelessWidget {
 
             // The other seats, round the table.
             for (var i = 0; i < seats.length && i < 6; i += 1) ...[
-              Align(alignment: shanSeatPosition(i), child: _seat(seats[i], turn)),
-              Align(alignment: shanSeatPosition(i, cards: true),
+              Align(alignment: shanSeatPosition(i, seats.length), child: _seat(seats[i], turn)),
+              Align(alignment: shanSeatPosition(i, seats.length, cards: true),
                 child: _backs((seats[i]['cards_left'] as num?)?.toInt() ?? 0, height: backHeight)),
             ],
 

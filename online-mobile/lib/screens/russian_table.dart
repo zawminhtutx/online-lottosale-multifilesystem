@@ -6,6 +6,7 @@ import 'game_table_style.dart';
 import 'player_avatars.dart';
 import 'russian_arrange.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
+import 'table_seat_layout.dart';
 
 // The ရာရှင် felt — the same table as ရှမ်းကိုးမီး's and ဘစ်ဂျူး's, in the same green and gold, so
 // the three games look like three tables of one house: an oval of felt inside a brass rail, the
@@ -129,15 +130,11 @@ class RussianTable extends StatelessWidget {
                 ),
               ),
 
-              // The other players, round the top of the table, each with the back of their hand in
-              // front of them — thirteen cards nobody else sees until the table is called.
+              // The other players around the oval — one opponent faces across; more sit round the rim.
               if (!_revealed)
-                for (var i = 0; i < _others.length && i < 3; i += 1)
+                for (var i = 0; i < _others.length && i < 6; i += 1)
                   Align(
-                    alignment: _others.length == 1
-                        ? Alignment.topCenter
-                        : i == 0 ? Alignment.topLeft
-                        : i == 1 ? Alignment.topRight : Alignment.bottomRight,
+                    alignment: tableOpponentSeat(i, _others.length),
                     child: _seat(
                       _others[i],
                       backs: game != null,
@@ -148,16 +145,15 @@ class RussianTable extends StatelessWidget {
               if (game == null)
                 for (final seat in _waitingSeats)
                   if (seat['user_id'] == userId)
-                    Align(alignment: _others.length < 3 ? Alignment.bottomCenter : Alignment.bottomLeft,
-                      child: _seat(seat, backs: false, height: (railCard * .78).clamp(40.0, 58.0))),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: _seat(seat, backs: false, height: (railCard * .78).clamp(40.0, 58.0)),
+                    ),
 
               if (_revealed) ...[
-                for (var i = 0; i < _others.length && i < 3; i += 1)
+                for (var i = 0; i < _others.length && i < 6; i += 1)
                   Align(
-                    alignment: _others.length == 1
-                        ? Alignment.topCenter
-                        : i == 0 ? Alignment.topLeft
-                        : i == 1 ? Alignment.topRight : Alignment.bottomRight,
+                    alignment: tableOpponentSeat(i, _others.length),
                     child: GestureDetector(
                       onTap: () => onShowSeat?.call(_others[i]),
                       child: _showdownSeat(_others[i], (constraints.maxHeight * .105).clamp(24.0, 34.0)),
@@ -166,7 +162,7 @@ class RussianTable extends StatelessWidget {
                 for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
                   if (seat['user_id'] == userId)
                     Align(
-                      alignment: _others.length < 3 ? Alignment.bottomCenter : Alignment.bottomLeft,
+                      alignment: Alignment.bottomCenter,
                       child: GestureDetector(
                         onTap: () => onShowSeat?.call(seat),
                         child: _showdownSeat(seat, (constraints.maxHeight * .105).clamp(24.0, 34.0)),
@@ -178,7 +174,7 @@ class RussianTable extends StatelessWidget {
               // the center of the felt open instead of filling it with thirteen cards.
               if (game != null && !_revealed && !arrangeOpen)
                 Align(
-                  alignment: _others.length < 3 ? Alignment.bottomCenter : Alignment.bottomLeft,
+                  alignment: Alignment.bottomCenter,
                   child: _dealPreview(
                     (constraints.maxHeight * .14).clamp(34.0, 49.0),
                   ),

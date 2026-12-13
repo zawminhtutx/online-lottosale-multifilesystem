@@ -6,10 +6,13 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../widgets/playing_card.dart';
+import '../widgets/private_room_timer.dart';
+import 'boogyi_arrange_panel.dart';
+import 'boogyi_hand_layout.dart';
 import 'game_rooms_shell.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
-import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel, shanSeatPosition;
+import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel;
 
 class BoogyiTableScreen extends StatefulWidget {
   const BoogyiTableScreen({super.key, required this.roomId});
@@ -23,11 +26,17 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   Map? table;
   String? error;
   bool busy = false;
-  bool _fifthFlipped = false;
+  bool _closed = false;
+  bool _arrangeOpen = false;
+  bool _dealing = false;
   bool _showResult = false;
   Map? _result;
-  List<Map> _draftCards = [];
-  final Set<int> _topIdx = {};
+  Map? _inspectSeat;
+  List<Map> _top = [];
+  List<Map> _bottom = [];
+  final Set<String> _selected = {};
+  int? _seenGameId;
+  String? _seenStatus;
   Timer? _poll;
   Timer? _tick;
 
@@ -58,7 +67,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   int get _me => asInt(context.read<Session>().user?['id']);
-
   Map? get _game => table?['game'] as Map?;
   List get _members => (table?['members'] as List?) ?? const [];
   List get _seats => (_game?['seats'] as List?) ?? const [];
@@ -76,58 +84,126 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       if (!mounted) return;
       final game = data['game'] as Map?;
       final status = game?['status'] as String?;
-      final prevStatus = _game?['status'] as String?;
-      if (status == 'arranging' && prevStatus != 'arranging') {
-        _fifthFlipped = false;
+      final gameId = asInt(game?['id']);
+      if (gameId > 0 && gameId != _seenGameId) {
+        _seenGameId = gameId;
+        _seenStatus = null;
+        _arrangeOpen = false;
+        _dealing = true;
+        Future.delayed(const Duration(milliseconds: 1400), () {
+          if (mounted) setState(() => _dealing = false);
+        });
+        // Initial 4-card layout for banker_ask / betting.
         _syncDraftFromSeat(game);
+      } else if (status == 'banker_ask' || status == 'betting') {
+        if (_top.isEmpty && _bottom.isEmpty) _syncDraftFromSeat(game);
       }
-      if (status == 'showdown' && prevStatus != 'showdown') {
-        _prefetchResult(asInt(game?['id']));
+      if (status == 'arranging' && _seenStatus != 'arranging') {
+        // 5th card just dealt — brief deal flash then open arrange.
+        if (_seenStatus == 'betting') {
+          _dealing = true;
+          Future.delayed(const Duration(milliseconds: 900), () {
+            if (mounted) setState(() => _dealing = false);
+          });
+        }
+        _syncDraftFromSeat(game);
+        Map? mine;
+        for (final s in (game?['seats'] as List?) ?? const []) {
+          if (s is Map && asInt(s['user_id']) == _me) mine = s;
+        }
+        if (mine?['my_submitted'] != true && asInt(mine?['submitted']) != 1) {
+          _arrangeOpen = true;
+        }
+      }
+      if (status != null && status != 'arranging') _arrangeOpen = false;
+      if (status == 'showdown' && _seenStatus != 'showdown') {
+        _prefetchResult(gameId);
         _showResult = true;
       }
       if (game == null) {
-        _fifthFlipped = false;
-        _draftCards = [];
-        _topIdx.clear();
+        _top = [];
+        _bottom = [];
+        _selected.clear();
+        _arrangeOpen = false;
       }
+      _seenStatus = status;
       setState(() { table = data; error = null; });
     } catch (e) {
       if (!mounted) return;
+      if (e is ApiException && e.status == 404) {
+        _leaveClosedRoom();
+        return;
+      }
       if (!quiet) setState(() => error = '$e');
     }
   }
 
+  void _leaveClosedRoom() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    _poll?.cancel();
+    _tick?.cancel();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အခန်းသက်တမ်း ကုန်သွားပါပြီ — စားပွဲ ပိတ်လိုက်ပါပြီ')));
+    GameRoomsShell.lockPortrait();
+    Navigator.of(context).pop();
+  }
+
   void _syncDraftFromSeat(Map? game) {
     if (game == null) return;
-    final seats = (game['seats'] as List?) ?? const [];
     Map? mine;
-    for (final s in seats) {
+    for (final s in (game['seats'] as List?) ?? const []) {
       if (s is Map && asInt(s['user_id']) == _me) mine = s;
     }
     if (mine == null) return;
     final draft = mine['my_draft'] as Map?;
-    final top = ((draft?['top'] as List?) ?? const []).cast<Map>();
-    final bottom = ((draft?['bottom'] as List?) ?? const []).cast<Map>();
+    final top = ((draft?['top'] as List?) ?? const []).whereType<Map>().toList();
+    final bottom = ((draft?['bottom'] as List?) ?? const []).whereType<Map>().toList();
     if (top.length == 2 && bottom.length == 3) {
-      _draftCards = [...top, ...bottom];
-      _topIdx
-        ..clear()
-        ..add(0)
-        ..add(1);
+      _top = top.map((c) => Map<String, dynamic>.from(c)).toList();
+      _bottom = bottom.map((c) => Map<String, dynamic>.from(c)).toList();
+      _selected.clear();
       return;
     }
     final cards = <Map>[];
-    final known = (mine['my_cards'] as List?) ?? const [];
-    for (final c in known) {
-      if (c is Map) cards.add(Map<String, dynamic>.from(c));
+    final seen = <String>{};
+    void addCard(Map c) {
+      final key = BoogyiArrangePanel.keyOf(c);
+      if (seen.add(key)) cards.add(Map<String, dynamic>.from(c));
     }
-    if (mine['my_fifth'] is Map) cards.add(Map<String, dynamic>.from(mine['my_fifth'] as Map));
-    if (cards.length == 5) {
-      _draftCards = cards;
-      _topIdx
-        ..clear()
-        ..add(0)
-        ..add(1);
+    for (final c in (mine['my_cards'] as List?) ?? const []) {
+      if (c is Map) addCard(c);
+    }
+    if (mine['my_fifth'] is Map) addCard(mine['my_fifth'] as Map);
+    if (cards.length >= 5) {
+      _autoLocal(cards.take(5).toList());
+    } else if (cards.length == 4) {
+      // Pre-fifth: top 1 + bottom 3 for table display only.
+      _top = [cards[0]];
+      _bottom = cards.sublist(1);
+    }
+  }
+
+  void _autoLocal(List<Map> cards) {
+    // Prefer ဖြစ် bottom (sum % 10 == 0) with best poke.
+    Map? best;
+    var bestScore = -1;
+    for (var i = 0; i < 5; i++) {
+      for (var j = i + 1; j < 5; j++) {
+        final top = [cards[i], cards[j]];
+        final bottom = [for (var k = 0; k < 5; k++) if (k != i && k != j) cards[k]];
+        final valid = _bottomSum(bottom) % 10 == 0;
+        final p = _poke(top);
+        final score = (valid ? 1000 : 0) + p;
+        if (score > bestScore) {
+          bestScore = score;
+          best = {'top': top, 'bottom': bottom};
+        }
+      }
+    }
+    if (best != null) {
+      _top = (best['top'] as List).cast<Map>();
+      _bottom = (best['bottom'] as List).cast<Map>();
+      _selected.clear();
     }
   }
 
@@ -185,72 +261,136 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     return (left / 1000).ceil().clamp(0, 999);
   }
 
-  List<Map> get _topCards {
-    final out = <Map>[];
-    for (final i in _topIdx.toList()..sort()) {
-      if (i >= 0 && i < _draftCards.length) out.add(_draftCards[i]);
-    }
-    return out;
-  }
-
-  List<Map> get _bottomCards {
-    final out = <Map>[];
-    for (var i = 0; i < _draftCards.length; i++) {
-      if (!_topIdx.contains(i)) out.add(_draftCards[i]);
-    }
-    return out;
-  }
-
   Future<void> _submitArrange({required bool submit}) async {
     final game = _game;
-    if (game == null) return;
-    if (_topCards.length != 2 || _bottomCards.length != 3) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အပေါ် ၂ချပ် ရွေးပါ')));
-      return;
-    }
+    if (game == null || _top.length != 2 || _bottom.length != 3) return;
     await _act(() => Api.instance.post('/boogyi/games/${game['id']}/arrange', {
-      'top': _topCards,
-      'bottom': _bottomCards,
+      'top': _top,
+      'bottom': _bottom,
       'submit': submit,
     }));
+    if (submit && mounted) setState(() => _arrangeOpen = false);
   }
 
-  Future<void> _flipFifth() async {
-    final fifth = _mySeat?['my_fifth'] as Map?;
-    if (fifth == null) return;
-    await showGeneralDialog(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'flip',
-      barrierColor: Colors.black87,
-      pageBuilder: (ctx, a1, a2) => Center(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 600),
-          builder: (context, t, child) {
-            final showFace = t > 0.5;
-            return Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, 0.001)
-                ..rotateY(t * 3.14159),
-              child: showFace
-                  ? Transform(
-                      alignment: Alignment.center,
-                      transform: Matrix4.identity()..rotateY(3.14159),
-                      child: PlayingCardView(card: fifth, height: 220),
-                    )
-                  : PlayingCardView(card: null, height: 220),
-            );
-          },
-        ),
-      ),
-    );
-    if (!mounted) return;
+  void _toggleCard(Map card) {
+    final key = BoogyiArrangePanel.keyOf(card);
+    // Tap another card while one is selected → swap.
+    if (_selected.isNotEmpty && !_selected.contains(key)) {
+      final fromKey = _selected.first;
+      Map? from;
+      for (final c in [..._top, ..._bottom]) {
+        if (BoogyiArrangePanel.keyOf(c) == fromKey) { from = c; break; }
+      }
+      if (from != null) {
+        _swapCards(from, card);
+        return;
+      }
+    }
     setState(() {
-      _fifthFlipped = true;
-      _syncDraftFromSeat(_game);
+      if (_selected.contains(key)) {
+        _selected.remove(key);
+      } else {
+        _selected
+          ..clear()
+          ..add(key);
+      }
     });
+  }
+
+  void _moveSelectedToTop() {
+    if (_selected.isEmpty) return;
+    final key = _selected.first;
+    final idx = _bottom.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == key);
+    if (idx < 0) return; // already on top — keep selection
+    setState(() {
+      if (_top.length < 2) {
+        _top.add(_bottom.removeAt(idx));
+      } else {
+        // Full hand: swap with first top card.
+        final swapped = _top[0];
+        _top[0] = _bottom[idx];
+        _bottom[idx] = swapped;
+      }
+      _selected.clear();
+    });
+  }
+
+  void _moveSelectedToBottom() {
+    if (_selected.isEmpty) return;
+    final key = _selected.first;
+    final idx = _top.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == key);
+    if (idx < 0) return;
+    setState(() {
+      if (_bottom.length < 3) {
+        _bottom.add(_top.removeAt(idx));
+      } else {
+        final swapped = _bottom[0];
+        _bottom[0] = _top[idx];
+        _top[idx] = swapped;
+      }
+      _selected.clear();
+    });
+  }
+
+  void _dropToTop(Map card) {
+    final key = BoogyiArrangePanel.keyOf(card);
+    if (_top.any((c) => BoogyiArrangePanel.keyOf(c) == key)) return;
+    final idx = _bottom.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == key);
+    if (idx < 0) return;
+    setState(() {
+      if (_top.length < 2) {
+        _top.add(_bottom.removeAt(idx));
+      } else {
+        // Drop onto full top lane → swap with last top card.
+        final swapped = _top[_top.length - 1];
+        _top[_top.length - 1] = _bottom[idx];
+        _bottom[idx] = swapped;
+      }
+      _selected.clear();
+    });
+  }
+
+  void _dropToBottom(Map card) {
+    final key = BoogyiArrangePanel.keyOf(card);
+    if (_bottom.any((c) => BoogyiArrangePanel.keyOf(c) == key)) return;
+    final idx = _top.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == key);
+    if (idx < 0) return;
+    setState(() {
+      if (_bottom.length < 3) {
+        _bottom.add(_top.removeAt(idx));
+      } else {
+        final swapped = _bottom[_bottom.length - 1];
+        _bottom[_bottom.length - 1] = _top[idx];
+        _top[idx] = swapped;
+      }
+      _selected.clear();
+    });
+  }
+
+  void _swapCards(Map from, Map to) {
+    setState(() {
+      final fi = _top.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == BoogyiArrangePanel.keyOf(from));
+      final ti = _top.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == BoogyiArrangePanel.keyOf(to));
+      final fbi = _bottom.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == BoogyiArrangePanel.keyOf(from));
+      final tbi = _bottom.indexWhere((c) => BoogyiArrangePanel.keyOf(c) == BoogyiArrangePanel.keyOf(to));
+      if (fi >= 0 && ti >= 0) {
+        final t = _top[fi]; _top[fi] = _top[ti]; _top[ti] = t;
+      } else if (fbi >= 0 && tbi >= 0) {
+        final t = _bottom[fbi]; _bottom[fbi] = _bottom[tbi]; _bottom[tbi] = t;
+      } else if (fi >= 0 && tbi >= 0) {
+        final a = _top[fi]; _top[fi] = _bottom[tbi]; _bottom[tbi] = a;
+      } else if (fbi >= 0 && ti >= 0) {
+        final a = _bottom[fbi]; _bottom[fbi] = _top[ti]; _top[ti] = a;
+      }
+      _selected.clear();
+    });
+  }
+
+  List<Map> _opponentSeats() {
+    if (_seats.isNotEmpty) {
+      return _seats.whereType<Map>().where((s) => asInt(s['user_id']) != _me).toList();
+    }
+    return _members.whereType<Map>().where((m) => asInt(m['id']) != _me).toList();
   }
 
   @override
@@ -259,6 +399,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     final game = _game;
     final status = game?['status'] as String?;
     final seconds = _secondsLeft();
+    final bankerId = asInt(game?['banker_user_id']);
 
     return PopScope(
       canPop: false,
@@ -275,10 +416,42 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                   : Stack(children: [
                       Column(children: [
                         _toolbar(room, status, seconds),
-                        Expanded(child: _tableBody(status)),
-                        _actionBar(status),
+                        Expanded(child: _tableBody(status, bankerId)),
+                        if (!_arrangeOpen) _actionBar(status, bankerId),
                       ]),
+                      if (room?['kind'] == 'private')
+                        Positioned(
+                          top: 44,
+                          right: 10,
+                          child: PrivateRoomTimer(game: 'boogyi', roomId: widget.roomId),
+                        ),
+                      if (_dealing) _dealOverlay(),
+                      if (_arrangeOpen && status == 'arranging')
+                        Positioned.fill(
+                          child: BoogyiArrangePanel(
+                            top: _top,
+                            bottom: _bottom,
+                            selectedKeys: _selected,
+                            onToggle: _toggleCard,
+                            onMoveToTop: _moveSelectedToTop,
+                            onMoveToBottom: _moveSelectedToBottom,
+                            onDropToTop: _dropToTop,
+                            onDropToBottom: _dropToBottom,
+                            onSwap: _swapCards,
+                            onAuto: () {
+                              final all = [..._top, ..._bottom];
+                              if (all.length == 5) setState(() => _autoLocal(all));
+                            },
+                            onDone: () => _submitArrange(submit: true),
+                            seconds: seconds,
+                            poke: _top.length == 2 ? _poke(_top) : null,
+                            doubled: _top.length == 2 && _isDoubled(_top),
+                            validBottom: _bottom.length == 3 ? _bottomSum(_bottom) % 10 == 0 : null,
+                            busy: busy,
+                          ),
+                        ),
                       if (_showResult && _result != null) _resultOverlay(),
+                      if (_inspectSeat != null) _inspectOverlay(_inspectSeat!),
                     ]),
         ),
       ),
@@ -286,19 +459,24 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   Widget _toolbar(Map? room, String? status, int seconds) {
+    final label = switch (status) {
+      'banker_ask' => 'ဒိုင် မေးနေသည်',
+      'betting' => 'လောင်းငွေ',
+      'arranging' => 'ဖဲစီနေသည်',
+      'showdown' => 'ရလဒ်',
+      _ => status ?? 'စောင့်ဆိုင်း',
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Row(children: [
         TextButton.icon(
           onPressed: _leave,
-          icon: const Icon(Icons.arrow_back, color: Colors.white70, size: 18),
-          label: const Text('ထွက်ရန်', style: TextStyle(color: Colors.white70)),
+          icon: const Icon(Icons.logout, color: Colors.white70, size: 18),
+          label: const Text('ထွက်မယ်', style: TextStyle(color: Colors.white70)),
         ),
         const Spacer(),
         Text(
-          '${room?['name'] ?? 'ဘူကြီး'} · လောင်း ${room?['bet_min'] ?? ''}-${room?['bet_max'] ?? ''}'
-          '${status != null ? ' · $status' : ''}'
-          '${seconds > 0 ? ' · ${seconds}s' : ''}',
+          '${room?['name'] ?? 'ဘူကြီး'} · $label${seconds > 0 ? ' · ${seconds}s' : ''}',
           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
         const Spacer(),
@@ -307,25 +485,25 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     );
   }
 
-  Widget _tableBody(String? status) {
+  Widget _tableBody(String? status, int bankerId) {
     return Container(
       decoration: GameTableStyle.background,
       child: LayoutBuilder(builder: (context, box) {
         final others = _opponentSeats();
         return Stack(children: [
           Positioned.fill(
-            left: box.maxWidth * .12,
-            right: box.maxWidth * .12,
-            top: 8,
-            bottom: status == 'arranging' && _fifthFlipped ? 118 : 52,
+            left: box.maxWidth * .10,
+            right: box.maxWidth * .10,
+            top: 6,
+            bottom: 56,
             child: Container(
               decoration: GameTableStyle.felt(box.maxWidth, box.maxHeight),
               child: Center(child: _centerPrompt(status)),
             ),
           ),
-          for (var i = 0; i < others.length && i < 6; i++)
+          for (var i = 0; i < others.length; i++)
             Align(
-              alignment: shanSeatPosition(i),
+              alignment: boogyiSeatPosition(i, others.length),
               child: _seatChip(
                 name: shanPlayerName(
                   _members.cast<Map>(),
@@ -335,37 +513,27 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                 ),
                 seat: others[i],
                 userId: others[i]['user_id'] ?? others[i]['id'],
-                isBanker: asInt(_game?['banker_user_id']) == asInt(others[i]['user_id']),
+                isBanker: bankerId > 0 && bankerId == asInt(others[i]['user_id']),
                 isMe: false,
                 status: status,
                 points: shanPlayerPoints(_members, others[i]['user_id'] ?? others[i]['id']),
               ),
             ),
           Align(
-            alignment: const Alignment(0, 0.92),
+            alignment: const Alignment(0, .96),
             child: _seatChip(
               name: 'သင်',
               seat: _mySeat,
               userId: _me,
-              isBanker: asInt(_game?['banker_user_id']) == _me,
+              isBanker: bankerId > 0 && bankerId == _me,
               isMe: true,
               status: status,
               points: asInt(table?['my_points']),
             ),
           ),
-          if (status == 'arranging' && _fifthFlipped)
-            Positioned(left: 12, right: 12, bottom: 4, child: _arrangePanel()),
         ]);
       }),
     );
-  }
-
-  /// Opponents around the felt (everyone except the viewer), stable seat order.
-  List<Map> _opponentSeats() {
-    if (_seats.isNotEmpty) {
-      return _seats.whereType<Map>().where((s) => asInt(s['user_id']) != _me).toList();
-    }
-    return _members.whereType<Map>().where((m) => asInt(m['id']) != _me).toList();
   }
 
   Widget _centerPrompt(String? status) {
@@ -376,25 +544,21 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       );
     }
     if (status == 'banker_ask') {
-      return const Text('ဒိုင် ကိုင်မလား?', style: TextStyle(color: Colors.white, fontSize: 18));
+      return const Text('ဒိုင် ကိုင်မလား?', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold));
     }
     if (status == 'betting') {
-      return const Text('လောင်းငွေ ရွေးပါ', style: TextStyle(color: Colors.white, fontSize: 18));
+      return const Text('လောင်းငွေ ရွေးပါ', style: TextStyle(color: Colors.white, fontSize: 16));
     }
-    if (status == 'arranging' && !_fifthFlipped) {
-      return Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('၅ ချပ်မြောက် — နှိပ်၍ ဖွင့်ပါ', style: TextStyle(color: Colors.white70)),
-        const SizedBox(height: 8),
-        GestureDetector(
-          onTap: _flipFifth,
-          child: PlayingCardView(card: null, height: 90),
-        ),
-      ]);
+    if (status == 'arranging' && !_arrangeOpen) {
+      return FilledButton(
+        onPressed: () => setState(() => _arrangeOpen = true),
+        child: const Text('ဖဲစီရန်'),
+      );
     }
     if (status == 'showdown') {
       return const Text('ရလဒ်', style: TextStyle(color: Colors.white, fontSize: 18));
     }
-    return Text(status, style: const TextStyle(color: Colors.white70));
+    return const SizedBox.shrink();
   }
 
   Widget _seatChip({
@@ -406,129 +570,102 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     required String? status,
     int? points,
   }) {
-    final cards = <Widget>[];
-    if (status == 'showdown' && seat != null) {
-      final top = (seat['top'] as List?) ?? const [];
-      final bottom = (seat['bottom'] as List?) ?? const [];
-      for (final c in [...top, ...bottom]) {
-        if (c is Map) {
-          cards.add(Padding(
-            padding: const EdgeInsets.only(right: 2),
-            child: PlayingCardView(card: c, height: 36),
-          ));
+    final showAll = status == 'showdown';
+    List top = const [];
+    List bottom = const [];
+    if (showAll && seat != null) {
+      top = (seat['top'] as List?) ?? const [];
+      bottom = (seat['bottom'] as List?) ?? const [];
+    } else if (isMe && seat != null) {
+      if ((status == 'arranging' || status == 'betting' || status == 'banker_ask') && _top.isNotEmpty) {
+        top = _top;
+        bottom = _bottom;
+      } else {
+        final cards = <Map>[];
+        for (final c in (seat['my_cards'] as List?) ?? const []) {
+          if (c is Map) cards.add(c);
         }
-      }
-    } else if (isMe && seat != null && status != null && status != 'showdown') {
-      final known = (seat['my_cards'] as List?) ?? const [];
-      for (final c in known) {
-        if (c is Map) {
-          cards.add(Padding(
-            padding: const EdgeInsets.only(right: 2),
-            child: PlayingCardView(card: c, height: 44),
-          ));
+        if (cards.length >= 5) {
+          top = cards.sublist(0, 2);
+          bottom = cards.sublist(2, 5);
+        } else if (cards.length >= 4) {
+          top = [cards[0]];
+          bottom = cards.sublist(1, 4);
         }
-      }
-      if (seat['my_fifth_hidden'] == true && !_fifthFlipped) {
-        cards.add(Padding(
-          padding: const EdgeInsets.only(right: 2),
-          child: GestureDetector(
-            onTap: status == 'arranging' ? _flipFifth : null,
-            child: PlayingCardView(card: null, height: 44),
-          ),
-        ));
-      } else if (_fifthFlipped && seat['my_fifth'] is Map && status == 'arranging') {
-        // shown in arrange panel
-      }
-    } else if (seat != null) {
-      final count = asInt(seat['card_count']);
-      for (var i = 0; i < count && i < 5; i++) {
-        cards.add(Padding(
-          padding: const EdgeInsets.only(right: 2),
-          child: PlayingCardView(card: null, height: 28),
-        ));
       }
     }
 
-    return Container(
-      constraints: const BoxConstraints(minWidth: 88, maxWidth: 150),
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.black54,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isBanker ? const Color(0xffffd76a) : Colors.white24),
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      if (isBanker)
+        Container(
+          margin: const EdgeInsets.only(bottom: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xffd32f2f),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.white70),
+          ),
+          child: const Text('ဒိုင်', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11)),
+        ),
+      PlayerAvatar(
+        userId: userId ?? seat?['user_id'],
+        username: seat?['username'],
+        isBot: seat?['bot'] == true,
+        radius: 18,
+        backgroundColor: isBanker ? const Color(0xffffd76a) : const Color(0xffd0a75f),
       ),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        PlayerAvatar(
-          userId: userId ?? seat?['user_id'] ?? seat?['id'],
-          username: seat?['username'],
-          isBot: seat?['bot'] == true || seat?['is_bot'] == true,
-          radius: 16,
-          backgroundColor: isBanker ? const Color(0xffffd76a) : const Color(0xffd0a75f),
-        ),
+      const SizedBox(height: 3),
+      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: isMe ? const Color(0xffffd76a) : Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+      if (points != null)
+        Text(shanPointLabel(points), style: const TextStyle(color: Color(0xffffdc91), fontSize: 10)),
+      if (seat?['bet'] != null && asInt(seat!['bet']) > 0)
+        Text('လောင်း ${seat['bet']}', style: const TextStyle(color: Colors.white70, fontSize: 10)),
+      if (top.isNotEmpty || bottom.isNotEmpty) ...[
         const SizedBox(height: 4),
-        Text(
-          '${isBanker ? 'ဒိုင် · ' : ''}$name',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: isMe ? const Color(0xffffd76a) : Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+        BoogyiHandLayout(
+          top: top,
+          bottom: bottom,
+          cardHeight: isMe ? 48 : 36,
+          compact: true,
+          poke: showAll && seat?['poke'] != null ? asInt(seat?['poke']) : null,
+          doubled: showAll && seat?['doubled'] == true,
+          onTap: isMe && status == 'arranging'
+              ? () => setState(() => _arrangeOpen = true)
+              : showAll
+                  ? () => setState(() => _inspectSeat = seat)
+                  : null,
         ),
-        if (points != null)
-          Text(shanPointLabel(points), style: const TextStyle(color: Color(0xffffdc91), fontSize: 10)),
-        if (seat?['bet'] != null)
-          Text('လောင်း ${seat!['bet']}', style: const TextStyle(color: Colors.white70, fontSize: 10)),
-        if (cards.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: cards)),
-        ],
-        if (status == 'showdown' && seat?['delta'] != null)
-          Text('${asInt(seat!['delta']) >= 0 ? '+' : ''}${seat['delta']}',
-              style: TextStyle(color: asInt(seat['delta']) >= 0 ? Colors.lightGreenAccent : Colors.redAccent, fontSize: 12)),
-      ]),
-    );
-  }
-
-  Widget _arrangePanel() {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('အပေါ် ၂ချပ် နှိပ်ရွေး · အောက် ၃ချပ်', style: TextStyle(color: Colors.white70, fontSize: 12)),
-        const SizedBox(height: 6),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          for (var i = 0; i < _draftCards.length; i++)
+      ] else if (seat != null && asInt(seat['card_count']) > 0) ...[
+        const SizedBox(height: 4),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < asInt(seat['card_count']).clamp(0, 5); i++)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: GestureDetector(
-                onTap: () {
-                  setState(() {
-                    if (_topIdx.contains(i)) {
-                      _topIdx.remove(i);
-                    } else if (_topIdx.length < 2) {
-                      _topIdx.add(i);
-                    }
-                  });
-                },
-                child: PlayingCardView(
-                  card: _draftCards[i],
-                  height: 70,
-                  lifted: _topIdx.contains(i),
-                ),
-              ),
+              padding: const EdgeInsets.only(right: 2),
+              child: PlayingCardView(card: null, height: 28),
             ),
         ]),
-        const SizedBox(height: 6),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          FilledButton(
-            onPressed: busy ? null : () => _submitArrange(submit: true),
-            child: const Text('တင်မည်'),
-          ),
-        ]),
-      ]),
-    );
+      ],
+      if (showAll && seat?['delta'] != null)
+        Text('${asInt(seat!['delta']) >= 0 ? '+' : ''}${seat['delta']}',
+            style: TextStyle(
+              color: asInt(seat['delta']) >= 0 ? Colors.lightGreenAccent : Colors.redAccent,
+              fontWeight: FontWeight.bold,
+            )),
+    ]);
   }
 
-  Widget _actionBar(String? status) {
+  Widget _actionBar(String? status, int bankerId) {
     if (status == 'banker_ask') {
+      final answered = _mySeat?['want_banker'] != null;
+      if (answered) {
+        final want = _mySeat?['want_banker'] == true;
+        return Padding(
+          padding: const EdgeInsets.all(10),
+          child: Text(want ? 'ဒိုင် ကိုင်မည်ဟု ရွေးပြီး — အခြားသူများ စောင့်နေသည်' : 'မကိုင်ပါဟု ရွေးပြီး — ဒိုင် ရွေးချယ်မှု စောင့်နေသည်',
+              textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.all(10),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -539,6 +676,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
           const SizedBox(width: 12),
           OutlinedButton(
             onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/games/${_game!['id']}/banker', {'want': false})),
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white70),
             child: const Text('မကိုင်ပါ'),
           ),
         ]),
@@ -547,7 +685,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     if (status == 'betting') {
       final min = asInt(_game?['bet_min']);
       final max = asInt(_game?['bet_max']);
-      // Can only stake what covers a 2× loss from current balance.
       final affordable = asInt(table?['my_points']) ~/ 2;
       final cap = affordable < max ? affordable : max;
       final chips = <int>{
@@ -556,11 +693,17 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         if (cap >= min) cap,
       }.where((v) => v >= min && v <= max && v <= affordable).toList()
         ..sort();
-      final isBanker = asInt(_game?['banker_user_id']) == _me;
-      if (isBanker) {
+      if (bankerId == _me) {
         return const Padding(
           padding: EdgeInsets.all(10),
-          child: Text('ဒိုင် — စောင့်နေသည်', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+          child: Text('ဒိုင် — ကစားသမားများ လောင်းသည်ကို စောင့်ပါ', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+        );
+      }
+      if (_mySeat?['bet'] != null) {
+        return Padding(
+          padding: const EdgeInsets.all(10),
+          child: Text('လောင်းပြီး ${_mySeat!['bet']} — အခြားသူများ စောင့်နေသည်',
+              textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
         );
       }
       if (chips.isEmpty) {
@@ -584,6 +727,32 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     return const SizedBox(height: 8);
   }
 
+  Widget _dealOverlay() {
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 1200),
+          builder: (context, t, _) {
+            return Stack(children: [
+              for (var i = 0; i < 4; i++)
+                Align(
+                  alignment: Alignment.lerp(Alignment.center, Alignment(0, .5 + i * .02), Curves.easeOut.transform(t))!,
+                  child: Opacity(
+                    opacity: (1 - t).clamp(0.2, 1),
+                    child: Transform.rotate(
+                      angle: (1 - t) * .2 * (i.isEven ? 1 : -1),
+                      child: PlayingCardView(card: null, height: 40),
+                    ),
+                  ),
+                ),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _resultOverlay() {
     final seats = (_result?['seats'] as List?) ?? const [];
     final bankerId = asInt(_result?['banker_user_id']);
@@ -592,20 +761,23 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         color: Colors.black54,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 360),
+            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 380),
             child: Material(
               color: const Color(0xff1a2a22),
               borderRadius: BorderRadius.circular(16),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(children: [
-                  const Text('ပွဲရလဒ်', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                  const Text('စာရင်းရှင်း', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                  const Text('ကစားသမားကို နှိပ်၍ ဖဲစစ်နိုင်သည်', style: TextStyle(color: Colors.white54, fontSize: 12)),
                   const SizedBox(height: 8),
                   Expanded(
                     child: ListView(children: [
                       for (final s in seats.cast<Map>())
                         ListTile(
+                          onTap: () => setState(() => _inspectSeat = s),
                           dense: true,
+                          leading: PlayerAvatar(userId: s['user_id'], username: s['username'], radius: 16),
                           title: Text(
                             '${asInt(s['user_id']) == bankerId ? 'ဒိုင် · ' : ''}${s['name'] ?? s['username']}'
                             '${s['doubled'] == true ? ' · နှစ်ဆ' : ''}'
@@ -639,7 +811,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                       child: FilledButton(
                         onPressed: () async {
                           await _act(() => Api.instance.post('/boogyi/games/${_result!['id']}/result/close', {'start_next': true}));
-                          if (mounted) setState(() { _showResult = false; _result = null; _fifthFlipped = false; });
+                          if (mounted) setState(() { _showResult = false; _result = null; });
                         },
                         child: const Text('ပိတ်ပြီး ပွဲသစ်'),
                       ),
@@ -653,4 +825,50 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       ),
     );
   }
+
+  Widget _inspectOverlay(Map seat) {
+    final top = (seat['top'] as List?) ?? const [];
+    final bottom = (seat['bottom'] as List?) ?? const [];
+    return Positioned.fill(
+      child: GestureDetector(
+        onTap: () => setState(() => _inspectSeat = null),
+        child: Container(
+          color: Colors.black87,
+          child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                '${seat['name'] ?? seat['username'] ?? 'ကစားသမား'}'
+                '${seat['doubled'] == true ? ' · x2' : ''}',
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              BoogyiHandLayout(
+                top: top,
+                bottom: bottom,
+                cardHeight: 100,
+                poke: seat['poke'] is num ? (seat['poke'] as num).toInt() : null,
+                doubled: seat['doubled'] == true,
+              ),
+              const SizedBox(height: 16),
+              TextButton(onPressed: () => setState(() => _inspectSeat = null), child: const Text('ပိတ်မည်')),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
+
+int _faceValue(Map card) {
+  final rank = '${card['rank']}';
+  if (rank == 'A') return 1;
+  if (rank == '10' || rank == 'J' || rank == 'Q' || rank == 'K') return 0;
+  return int.tryParse(rank) ?? 0;
+}
+
+int _bottomSum(List<Map> bottom) => bottom.fold(0, (s, c) => s + _faceValue(c));
+
+int _poke(List<Map> top) => (_faceValue(top[0]) + _faceValue(top[1])) % 10;
+
+bool _isDoubled(List<Map> top) =>
+    top[0]['suit'] == top[1]['suit'] || top[0]['rank'] == top[1]['rank'];

@@ -9,6 +9,7 @@ import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
+import 'table_seat_layout.dart';
 
 /// `players` is the server's turn order. The predecessor is the only seat whose discard this
 /// viewer can eat, so it must be drawn on the viewer's left on every device.
@@ -26,16 +27,8 @@ List<Object> rummyOpponentOrder(List players, Object userId) {
   return result;
 }
 
-Alignment rummyOpponentPosition(int index, int count, {bool cards = false}) {
-  final positions = count <= 2
-      ? const [Alignment(-.94, -.05), Alignment(.94, -.05)]
-      : count == 3
-          ? const [Alignment(-.94, -.05), Alignment(.94, -.05), Alignment(0, -.98)]
-          : const [Alignment(-.94, .22), Alignment(.94, .22), Alignment(-.62, -.98), Alignment(.62, -.98)];
-  if (index < 0 || index >= positions.length) return const Alignment(.58, .45);
-  final point = positions[index];
-  return cards ? Alignment(point.x * .62, point.y * .55) : point;
-}
+Alignment rummyOpponentPosition(int index, int count, {bool cards = false}) =>
+    tableOpponentSeat(index, count, cards: cards);
 
 /// Renders the server's private player view. Actions are supplied by the screen;
 /// this widget never deals cards, decides a win, or changes a wallet.

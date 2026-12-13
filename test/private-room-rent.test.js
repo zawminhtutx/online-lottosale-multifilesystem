@@ -34,7 +34,7 @@ test('private room rent charges the payer once and accepts free time', async () 
   } finally { db.close(); }
 });
 
-test('expiry waits for live games across all three games, then closes only private rooms', async () => {
+test('expiry waits for live games across all rented games, then closes only private rooms', async () => {
   const db = createClient({ url: 'file::memory:' });
   try {
     await db.executeMultiple(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -47,19 +47,24 @@ test('expiry waits for live games across all three games, then closes only priva
       CREATE TABLE myanmar_rummy_rooms (id INTEGER PRIMARY KEY, kind TEXT, status TEXT);
       CREATE TABLE myanmar_rummy_members (room_id INTEGER, user_id INTEGER);
       CREATE TABLE myanmar_rummy_rounds (id INTEGER PRIMARY KEY, room_id INTEGER, phase TEXT);
+      CREATE TABLE boogyi_rooms (id INTEGER PRIMARY KEY, kind TEXT, status TEXT);
+      CREATE TABLE boogyi_room_members (room_id INTEGER, user_id INTEGER);
+      CREATE TABLE boogyi_games (id INTEGER PRIMARY KEY, room_id INTEGER, status TEXT, showdown_until_ms INTEGER, settled_at TEXT);
       INSERT INTO russian_rooms VALUES(1,'private','open'); INSERT INTO russian_room_members VALUES(1,1);
       INSERT INTO big2_rooms VALUES(1,'private','open'),(2,'public','open'); INSERT INTO big2_room_members VALUES(1,1);
       INSERT INTO myanmar_rummy_rooms VALUES(1,'private','open'); INSERT INTO myanmar_rummy_members VALUES(1,1);
+      INSERT INTO boogyi_rooms VALUES(1,'private','open'); INSERT INTO boogyi_room_members VALUES(1,1);
       INSERT INTO russian_games VALUES(1,1,'arranging',NULL,NULL); INSERT INTO big2_games VALUES(1,1,'playing');
       INSERT INTO myanmar_rummy_rounds VALUES(1,1,'turn_draw');
+      INSERT INTO boogyi_games VALUES(1,1,'betting',NULL,NULL);
       INSERT INTO settings(key,value) VALUES ('private_room_expiry:russian:1','10'),('private_room_expiry:big2:1','10'),
-        ('private_room_expiry:big2:2','10'),('private_room_expiry:rummy:1','10');`);
+        ('private_room_expiry:big2:2','10'),('private_room_expiry:rummy:1','10'),('private_room_expiry:boogyi:1','10');`);
     const transact = async fn => { const tx = await db.transaction('write'); try { const result = await fn(tx); await tx.commit(); return result; } catch (e) { await tx.rollback(); throw e; } finally { tx.close(); } };
     await closeExpiredPrivateRooms(20, { client: db, transact });
-    for (const table of ['russian_rooms', 'big2_rooms', 'myanmar_rummy_rooms']) assert.equal((await db.execute(`SELECT status FROM ${table} WHERE id=1`)).rows[0].status, 'open');
-    await db.executeMultiple("UPDATE russian_games SET status='showdown',showdown_until_ms=19; UPDATE big2_games SET status='settled'; UPDATE myanmar_rummy_rounds SET phase='settled';");
+    for (const table of ['russian_rooms', 'big2_rooms', 'myanmar_rummy_rooms', 'boogyi_rooms']) assert.equal((await db.execute(`SELECT status FROM ${table} WHERE id=1`)).rows[0].status, 'open');
+    await db.executeMultiple("UPDATE russian_games SET status='showdown',showdown_until_ms=19; UPDATE big2_games SET status='settled'; UPDATE myanmar_rummy_rounds SET phase='settled'; UPDATE boogyi_games SET status='settled';");
     await closeExpiredPrivateRooms(20, { client: db, transact });
-    for (const table of ['russian_rooms', 'big2_rooms', 'myanmar_rummy_rooms']) assert.equal((await db.execute(`SELECT status FROM ${table} WHERE id=1`)).rows[0].status, 'closed');
+    for (const table of ['russian_rooms', 'big2_rooms', 'myanmar_rummy_rooms', 'boogyi_rooms']) assert.equal((await db.execute(`SELECT status FROM ${table} WHERE id=1`)).rows[0].status, 'closed');
     assert.equal((await db.execute('SELECT status FROM big2_rooms WHERE id=2')).rows[0].status, 'open');
   } finally { db.close(); }
 });

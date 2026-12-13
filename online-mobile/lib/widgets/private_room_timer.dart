@@ -63,11 +63,24 @@ class _PrivateRoomTimerState extends State<PrivateRoomTimer> {
   Future<void> _offer(int minutes) async {
     final expectedExpiry = expiry!, expectedPrice = price;
     try {
+      // Prefer a short hour ladder so every seated player can renew quickly.
+      final hourChoices = <int>{
+        for (final n in [1, 2, 3, 6, 12, maxHours])
+          if (n >= 1 && n <= maxHours) n,
+      }.toList()
+        ..sort();
       final hours = await showDialog<int>(context: context, builder: (ctx) => SimpleDialog(
         title: Text('အခန်းအချိန် $minutes မိနစ်ခန့် ကျန်ပါသည်'),
         children: [
-          const Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: Text('ဆက်ယူမည့် player ၏ point မှ အခန်းခ နုတ်ပါမည်။')),
-          for (var n = 1; n <= maxHours; n++) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, n), child: Text('$n နာရီ — ${n * expectedPrice} point')),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text('အခန်းဆက်ယူမှာလား?\nplayer တစ်ဦးဦး ဆက်ယူနိုင်သည်။ ဆက်ယူသူ၏ point မှ အခန်းခ နုတ်ပြီး နာရီ ထပ်ပေါင်းမည်။ မယူရင် နာရီပြည့်တာနဲ့ အခန်း ပိတ်မည်။'),
+          ),
+          for (final n in hourChoices)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, n),
+              child: Text('$n နာရီ — ${n * expectedPrice} point'),
+            ),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx), child: const Text('ယခုမဆက်ယူပါ')),
         ],
       ));

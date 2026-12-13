@@ -1,0 +1,290 @@
+import 'package:flutter/material.dart';
+
+import '../widgets/playing_card.dart';
+
+/// Full-screen ဘူကြီး arrange: အပေါ် ၂ / အောက် ၃ — drag + select/move (russinplayer.jpg).
+class BoogyiArrangePanel extends StatelessWidget {
+  const BoogyiArrangePanel({
+    super.key,
+    required this.top,
+    required this.bottom,
+    required this.selectedKeys,
+    required this.onToggle,
+    required this.onMoveToTop,
+    required this.onMoveToBottom,
+    required this.onDropToTop,
+    required this.onDropToBottom,
+    required this.onSwap,
+    required this.onAuto,
+    required this.onDone,
+    required this.seconds,
+    this.poke,
+    this.doubled = false,
+    this.validBottom,
+    this.busy = false,
+  });
+
+  final List<Map> top;
+  final List<Map> bottom;
+  final Set<String> selectedKeys;
+  final ValueChanged<Map> onToggle;
+  final VoidCallback onMoveToTop;
+  final VoidCallback onMoveToBottom;
+  final ValueChanged<Map> onDropToTop;
+  final ValueChanged<Map> onDropToBottom;
+  final void Function(Map from, Map to) onSwap;
+  final VoidCallback onAuto;
+  final VoidCallback onDone;
+  final int seconds;
+  final int? poke;
+  final bool doubled;
+  final bool? validBottom;
+  final bool busy;
+
+  static String keyOf(Map card) => '${card['id'] ?? card['rank']}:${card['suit']}';
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    // Fit both lanes + header/controls in landscape: keep cards modest like Russian.
+    final cardH = (size.height * .22).clamp(52.0, 78.0);
+    final hasSelection = selectedKeys.isNotEmpty;
+
+    return ColoredBox(
+      color: const Color(0xcc000810),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: Column(children: [
+            Row(children: [
+              const Icon(Icons.style, color: Color(0xffff8290), size: 18),
+              const SizedBox(width: 6),
+              const Text('ဖဲစီရန်', style: TextStyle(color: Color(0xffffa0a9), fontWeight: FontWeight.bold, fontSize: 14)),
+              const Spacer(),
+              _timer(seconds),
+            ]),
+            const SizedBox(height: 2),
+            Text(
+              hasSelection
+                  ? 'ရွေးထားသောဖဲ — အပေါ်/အောက် နှိပ်ပါ သို့မဟုတ် အခြားဖဲပေါ် ပစ်ချပါ'
+                  : 'ဖဲဆွဲရွှေ့ပါ · သို့မဟုတ် နှိပ်၍ ရွေးပြီး အပေါ်/အောက် ရွှေ့ပါ',
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Column(children: [
+                Expanded(
+                  child: _lane(
+                    label: 'အပေါ်',
+                    subLabel: poke != null ? '$poke ပေါက်' : 'ပေါက်',
+                    cards: top,
+                    capacity: 2,
+                    cardHeight: cardH,
+                    onAcceptCard: onDropToTop,
+                    accent: const Color(0xffff6b7a),
+                    trailing: doubled
+                        ? Container(
+                            width: 28,
+                            height: 28,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: const LinearGradient(colors: [Color(0xffffb347), Color(0xffff7a18)]),
+                              border: Border.all(color: Colors.white, width: 1.2),
+                            ),
+                            child: const Text('x2', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
+                          )
+                        : null,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    _moveBtn(Icons.keyboard_arrow_up, 'အပေါ်', onMoveToTop, enabled: hasSelection),
+                    const SizedBox(width: 10),
+                    _moveBtn(Icons.keyboard_arrow_down, 'အောက်', onMoveToBottom, enabled: hasSelection),
+                  ]),
+                ),
+                Expanded(
+                  child: _lane(
+                    label: 'အောက်',
+                    subLabel: validBottom == false
+                        ? 'ပျက်ဖဲ'
+                        : validBottom == true
+                            ? 'ဖြစ်ဖဲ'
+                            : '၃ချပ်',
+                    cards: bottom,
+                    capacity: 3,
+                    cardHeight: cardH,
+                    onAcceptCard: onDropToBottom,
+                    accent: validBottom == false ? const Color(0xffff6b6b) : const Color(0xff55d987),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              OutlinedButton.icon(
+                onPressed: busy ? null : onAuto,
+                icon: const Icon(Icons.auto_fix_high, size: 16),
+                label: const Text('Auto စီ'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white70,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: busy || top.length != 2 || bottom.length != 3 ? null : onDone,
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('ပြီးပြီ'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xffbe394d),
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _moveBtn(IconData icon, String label, VoidCallback onTap, {required bool enabled}) {
+    return FilledButton.tonalIcon(
+      onPressed: enabled && !busy ? onTap : null,
+      icon: Icon(icon, size: 18),
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      style: FilledButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      ),
+    );
+  }
+
+  Widget _timer(int seconds) {
+    final warn = seconds <= 10;
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xff0a1920),
+        border: Border.all(color: warn ? const Color(0xffff6f66) : const Color(0xff55d987), width: 2.2),
+      ),
+      child: Text('$seconds', style: TextStyle(
+        color: warn ? const Color(0xffff8a80) : const Color(0xff9effc9),
+        fontWeight: FontWeight.w900,
+        fontSize: 14,
+      )),
+    );
+  }
+
+  Widget _lane({
+    required String label,
+    required String subLabel,
+    required List<Map> cards,
+    required int capacity,
+    required double cardHeight,
+    required ValueChanged<Map> onAcceptCard,
+    required Color accent,
+    Widget? trailing,
+  }) {
+    return DragTarget<Map>(
+      onWillAcceptWithDetails: (d) => !cards.any((c) => keyOf(c) == keyOf(d.data)),
+      onAcceptWithDetails: (details) => onAcceptCard(details.data),
+      builder: (context, candidate, rejected) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+        decoration: BoxDecoration(
+          color: candidate.isNotEmpty ? const Color(0x667a2638) : const Color(0xe50a101c),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: candidate.isNotEmpty ? accent : accent.withValues(alpha: .75),
+            width: candidate.isNotEmpty ? 2.2 : 1.6,
+          ),
+        ),
+        child: Row(children: [
+          SizedBox(
+            width: 52,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(color: accent, fontWeight: FontWeight.bold, fontSize: 11, height: 1.1)),
+                Text(subLabel, style: TextStyle(color: accent.withValues(alpha: .9), fontSize: 10, height: 1.15, fontWeight: FontWeight.w700)),
+                Text('${cards.length}/$capacity', style: const TextStyle(color: Colors.white38, fontSize: 9, height: 1.1)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < capacity; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: i < cards.length ? _card(cards[i], cardHeight) : _slot(cardHeight),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 6),
+            trailing,
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _slot(double height) => Container(
+    width: height * .66,
+    height: height,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: Colors.white24, width: 1.2),
+      color: Colors.white10,
+    ),
+  );
+
+  Widget _card(Map card, double height) {
+    final key = keyOf(card);
+    final selected = selectedKeys.contains(key);
+    final tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      transform: Matrix4.translationValues(0, selected ? -8 : 0, 0),
+      decoration: selected
+          ? const BoxDecoration(boxShadow: [BoxShadow(color: Color(0xaaffdc91), blurRadius: 10, spreadRadius: 1)])
+          : null,
+      child: PlayingCardView(card: card, height: height, lifted: selected),
+    );
+    return DragTarget<Map>(
+      onWillAcceptWithDetails: (d) => keyOf(d.data) != key,
+      onAcceptWithDetails: (d) => onSwap(d.data, card),
+      builder: (context, _, _) => Draggable<Map>(
+        data: card,
+        maxSimultaneousDrags: 1,
+        feedback: Material(
+          color: Colors.transparent,
+          elevation: 8,
+          child: PlayingCardView(card: card, height: height * 1.12),
+        ),
+        childWhenDragging: Opacity(opacity: .3, child: tile),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onToggle(card),
+          child: tile,
+        ),
+      ),
+    );
+  }
+}

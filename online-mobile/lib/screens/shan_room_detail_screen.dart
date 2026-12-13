@@ -8,6 +8,7 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/game_message.dart';
 import 'game_rooms_shell.dart';
+import 'player_avatars.dart';
 import 'shan_seats.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_table.dart';
@@ -829,7 +830,11 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(color: const Color(0xcc14262a), borderRadius: BorderRadius.circular(12)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              CircleAvatar(radius: 16, backgroundColor: const Color(0xffd0a75f), child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: const TextStyle(color: Color(0xff152b2d)))),
+              PlayerAvatar(
+                userId: session.user?['id'],
+                username: session.user?['username'],
+                radius: 16,
+              ),
               const SizedBox(width: 8),
               Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -1000,7 +1005,12 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         ExpansionTile(title: Text('Room ကစားသူများ (${members.length})'), children: [
           ...members.map((member) => ListTile(
             dense: true,
-            leading: CircleAvatar(child: Icon(member['is_bot'] == true ? Icons.smart_toy : Icons.person)),
+            leading: PlayerAvatar(
+              userId: member['id'] ?? member['user_id'],
+              username: member['username'],
+              isBot: member['is_bot'] == true,
+              radius: 18,
+            ),
             title: Text(member['is_bot'] == true ? 'Bot' : '${member['name_mm'] ?? member['name'] ?? member['username']}'),
             subtitle: Text('@${member['username']}'
               '${member['points'] is num ? '  •  ${shanPointLabel(member['points'] as num)} point' : ''}'

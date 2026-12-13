@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'table_seat_layout.dart';
+
 /// Keep the table and the settlement replay on the same player seats.
 List<Map> shanSeats(List members, List players, Object? userId, Object? bankerId) {
   final seats = <Map>[];
@@ -51,13 +53,11 @@ String shanPointLabel(num value) {
   return out.toString();
 }
 
-Alignment shanSeatPosition(int index, {bool cards = false}) => Alignment(
-  (index.isEven ? -1 : 1) * (cards ? .58 : .94),
-  (-.52 + (index ~/ 2) * .48).clamp(-.52, .65),
-);
+Alignment shanSeatPosition(int index, int count, {bool cards = false}) =>
+    tableOpponentSeat(index, count, cards: cards);
 
 Alignment shanPlayerCardsPosition(Object? id, Object? userId, List<Map> seats) {
   if (id == userId) return const Alignment(0, .56);
   final index = seats.indexWhere((seat) => seat['id'] == id);
-  return index < 0 ? const Alignment(.58, .45) : shanSeatPosition(index, cards: true);
+  return index < 0 ? const Alignment(.58, .45) : shanSeatPosition(index, seats.length, cards: true);
 }

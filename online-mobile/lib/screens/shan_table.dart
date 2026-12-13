@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 import '../widgets/playing_card.dart';
-import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
 import 'shan_seats.dart';
@@ -109,13 +108,15 @@ class ShanTable extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (turn?['banker_is_bot'] == true)
-                                CircleAvatar(
+                              if (turn != null) ...[
+                                PlayerAvatar(
+                                  userId: turn['banker_user_id'],
+                                  isBot: turn['banker_is_bot'] == true,
                                   radius: 19,
-                                  backgroundImage: gameAssetImage('assets/shan/dealer.png'),
+                                  backgroundColor: const Color(0xffffd76a),
                                 ),
-                              if (turn?['banker_is_bot'] == true)
                                 const SizedBox(width: 8),
+                              ],
                               Text(
                                 turn == null
                                     ? 'ရှမ်းကိုးမီး'
@@ -372,7 +373,7 @@ class ShanTable extends StatelessWidget {
                 ),
                 for (var i = 0; i < seats.length; i++) ...[
                   Align(
-                    alignment: shanSeatPosition(i),
+                    alignment: shanSeatPosition(i, seats.length),
                     child: _SeatAvatar(member: seats[i]),
                   ),
                   if (playing && !hideSettlementCards)
@@ -380,7 +381,7 @@ class ShanTable extends StatelessWidget {
                       (p) => p['user_id'] == seats[i]['id'],
                     ))
                       Align(
-                        alignment: shanSeatPosition(i, cards: true),
+                        alignment: shanSeatPosition(i, seats.length, cards: true),
                         child: _CardRow(
                           cards: const [],
                           hiddenCount:

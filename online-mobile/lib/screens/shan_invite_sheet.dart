@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'player_avatars.dart';
+
 // ဖိတ်မည် — who to ask to the table, in one sheet with two ways in:
 //
 //   * type the player's username and send it, which reaches somebody who is not online right now
@@ -123,8 +125,12 @@ class _InviteSheetState extends State<_InviteSheet> {
                 : ListView(shrinkWrap: true, children: [
                     for (final player in shown)
                       ListTile(
-                        leading: const CircleAvatar(child: Icon(Icons.person)),
-                        title: Text(inviteeName(player as Map)),
+                        leading: PlayerAvatar(
+                          userId: (player as Map)['id'],
+                          username: player['username'],
+                          radius: 18,
+                        ),
+                        title: Text(inviteeName(player)),
                         subtitle: Text('@${player['username']}'),
                         trailing: TextButton(
                           child: const Text('ဖိတ်မည်'),
