@@ -66,6 +66,7 @@ before(async () => {
     await db.executeMultiple(readFileSync(new URL(`../db/${f}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
+  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   await db.execute({
     sql: `INSERT INTO users (username, password_hash, role, name) VALUES ('admin', ?, 'admin', 'Admin')`,
     args: [await bcrypt.hash('admin123', 4)],
@@ -474,10 +475,16 @@ test('unit per number: per user, per term (never above the unit break)', async (
   assert.equal((await bet('12', 1)).status, 400);
 });
 
-test('hot numbers: topped up to the user hot % of their whole stake in the term', async () => {
+test('hot numbers: dilution quota; hot is bet_type+number only (45 ≠ 45R)', async () => {
   const admin = await login('admin', 'admin123');
+  // Standalone-safe: earlier suite tests usually create these; seed if missing.
+  try { await seedAccount({ username: 'agent1', password: 'agent123', role: 'agent', name: 'Agent One' }); } catch { /* exists */ }
   const agent = await login('agent1', 'agent123');
-  const user = await login('user1', 'user123');
+  let user = await login('user1', 'user123');
+  if (!user) {
+    await call('POST', '/api/users', agent, { username: 'user1', password: 'user123', role: 'user', name: 'User One' });
+    user = await login('user1', 'user123');
+  }
   const userId = (await call('GET', '/api/auth/me', user)).body.id;
   const adminId = (await call('GET', '/api/auth/me', admin)).body.id;
 
@@ -498,33 +505,34 @@ test('hot numbers: topped up to the user hot % of their whole stake in the term'
   assert.deepEqual(saved.hot, hot45);
   assert.deepEqual(saved.hot_users, []);
 
+  await fund(userId, 100000);
   const slip = (...entries) => call('POST', '/api/tickets', user, {
     term_id: term.id, entries: entries.map(([input, units]) => ({ bet_type_id: 0, input, units })),
   });
   const adj = (r) => r.body.adjustments.map((x) => [x.number, x.requested, x.saved, x.reason]);
-  // Default 10% of the whole stake (earlier slips + this slip): 290 units -> 45 may hold 29; 46 keeps its 90.
+  // Mixed slip (46 non-hot, 45 hot): quota = floor(90 × 10%) = 9; 46 keeps 90.
   const first = await slip(['46', 90], ['45', 200]);
   assert.equal(first.status, 201, JSON.stringify(first.body));
-  assert.deepEqual(adj(first), [['45', 200, 29, 'hot']]);
-  assert.deepEqual(first.body.items.map((i) => [i.number, i.units]).sort(), [['45', 29], ['46', 90]]);
+  assert.deepEqual(adj(first), [['45', 200, 9, 'hot']]);
+  assert.deepEqual(first.body.items.map((i) => [i.number, i.units]).sort(), [['45', 9], ['46', 90]]);
 
-  // This user gets 20%: stake 119 + 200 = 319 -> quota 63; already holds 29 on 45, so 34 more.
+  // Per-user % is saved but does not drive the quota. Hot-only slip → no hot restriction;
+  // break (100) caps at 100 - 9 = 91.
   assert.equal((await setHot({ percent: 10, numbers: hot45, users: [{ user_id: userId, percent: 20 }] })).status, 200);
   assert.deepEqual((await call('GET', `/api/terms/${term.id}`, admin)).body.hot_users.map((u) => [u.user_id, u.percent]), [[userId, 20]]);
   assert.deepEqual((await call('GET', `/api/terms/${term.id}`, user)).body.hot_users.map((u) => u.percent), [20]); // own row only
   assert.deepEqual((await call('GET', `/api/terms/${term.id}`, agent)).body.hot_users, []);
-  assert.deepEqual(adj(await slip(['45', 200])), [['45', 200, 34, 'hot']]);
+  assert.deepEqual(adj(await slip(['45', 200])), [['45', 200, 91, 'break']]);
 
-  // Quota full: 45R x80 -> stake 153 + 160 = 313 -> quota 62, 45 already holds 63, so 45 is left out
-  // and 54 x80 is saved as a plain line.
+  // 45 is hot by key; 54 from 45R is not. 45 already holds 100 → left out; 54 x80 saves.
   const group = await slip(['45R', 80]);
   assert.deepEqual(group.body.groups, []);
   assert.deepEqual(adj(group), [['45', 80, 0, 'hot']]);
   assert.deepEqual(group.body.items.map((i) => [i.number, i.units]).sort(), [['54', 80]]);
-  // The break (100) still caps: 54 has 80, so 54 x50 saves 20.
+  // Break still caps 54; 54 alone is not hot-restricted when only 0:45 is hot.
   assert.deepEqual(adj(await slip(['54', 50])), [['54', 50, 20, 'break']]);
-  // More stake opens room again: 253 + 150 = 403 -> quota 80, 45 holds 63 -> 17 more.
-  assert.deepEqual(adj(await slip(['47', 100], ['45', 50])), [['45', 50, 17, 'hot']]);
+  // Natural group with 47: quota = floor(100 × 10%) = 10; 45 holds 100 → 0 more.
+  assert.deepEqual(adj(await slip(['47', 100], ['45', 50])), [['45', 50, 0, 'hot']]);
 
   // 0% leaves a hot number out; a slip with nothing left is refused.
   await setHot({ percent: 0, numbers: [{ bet_type_id: 0, number: '77' }] });
