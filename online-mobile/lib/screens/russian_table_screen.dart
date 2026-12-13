@@ -99,7 +99,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     _tick?.cancel();
     _debounce?.cancel();
     widget.refreshForTest?.removeListener(_refreshForTest);
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     super.dispose();
   }
 

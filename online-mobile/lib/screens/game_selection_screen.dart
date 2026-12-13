@@ -151,14 +151,36 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
               const SizedBox(height: 12),
               Expanded(
                 child: LayoutBuilder(builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 720;
-                  final cross = wide ? 4 : 2;
-                  final ratio = wide ? 1.05 : 1.15;
+                  // Five equal tiles in one landscape row; wrap only on very narrow width.
+                  final count = _games.length;
+                  final gap = 12.0;
+                  final oneRow = constraints.maxWidth >= 560;
+                  if (oneRow) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < count; i++) ...[
+                          if (i > 0) SizedBox(width: gap),
+                          Expanded(
+                            child: _GameButton(
+                              title: _games[i].title,
+                              image: _games[i].image,
+                              color: _games[i].color,
+                              onTap: () => _open(_games[i].open()),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  }
+                  final cross = 2;
+                  final tileW = (constraints.maxWidth - gap * (cross - 1)) / cross;
+                  final tileH = tileW / 1.05;
                   return GridView.count(
                     crossAxisCount: cross,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: ratio,
+                    mainAxisSpacing: gap,
+                    crossAxisSpacing: gap,
+                    childAspectRatio: tileW / tileH,
                     children: [
                       for (final game in _games)
                         _GameButton(

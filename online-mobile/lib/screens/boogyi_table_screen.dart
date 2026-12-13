@@ -61,7 +61,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     super.dispose();
   }
 
@@ -178,7 +178,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     _poll?.cancel();
     _tick?.cancel();
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အခန်းသက်တမ်း ကုန်သွားပါပြီ — စားပွဲ ပိတ်လိုက်ပါပြီ')));
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     Navigator.of(context).pop();
   }
 
@@ -317,7 +317,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     _closed = true;
     _poll?.cancel();
     _tick?.cancel();
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     if (navigator.canPop()) navigator.pop();
   }
 

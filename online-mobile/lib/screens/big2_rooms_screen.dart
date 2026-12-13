@@ -10,10 +10,6 @@ import 'big2_table_screen.dart';
 import 'game_rooms_shell.dart';
 import 'room_rules_gate.dart';
 
-// ဘစ်ဂျူး (Big 2) tables. One list: the tables this player is sitting at and the tables they could
-// walk into, since a table seats two to four and waiting for invitations would leave most of them
-// never filled. Opening a table is how its owner sits down at it.
-
 class Big2RoomsScreen extends StatefulWidget {
   const Big2RoomsScreen({super.key});
 
@@ -72,7 +68,6 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
     }
   }
 
-  // Opening a table: what it is played for, inside the ceilings the admin set (GET /big2/features).
   Future<void> _create() async {
     final name = TextEditingController();
     final perCard = TextEditingController(text: '${terms['per_card'] ?? 100}');
@@ -116,15 +111,27 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       )),
     );
     if (made != true || !mounted) return;
-    await _act(() => Api.instance.post('/big2/rooms', {
-      if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
-      'seats': seats,
-      'per_card': int.tryParse(perCard.text.trim()) ?? 0,
-      'base_stake': int.tryParse(baseStake.text.trim()) ?? 0,
-      'settle_all': settleAll,
-      'rent_hours': rentHours,
-      'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
-    }));
+    Map? created;
+    await _act(() async {
+      created = await Api.instance.post('/big2/rooms', {
+        if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
+        'seats': seats,
+        'per_card': int.tryParse(perCard.text.trim()) ?? 0,
+        'base_stake': int.tryParse(baseStake.text.trim()) ?? 0,
+        'settle_all': settleAll,
+        'rent_hours': rentHours,
+        'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
+      }) as Map;
+    });
+    if (mounted && created != null) {
+      await GameRoomsShell.showCreatedRoomId(context, roomId: created!['id'], name: name.text.trim());
+    }
+  }
+
+  Future<void> _joinById() async {
+    final id = await GameRoomsShell.promptJoinByRoomId(context);
+    if (id == null || !mounted) return;
+    await _open({'id': id, 'kind': 'private', 'joined': false});
   }
 
   Future<void> _open(Map room) async {
@@ -144,9 +151,9 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       }
     }
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Big2TableScreen(roomId: room['id'] as int)));
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Big2TableScreen(roomId: asInt(room['id']))));
     if (mounted) {
-      GameRoomsShell.lockPortrait();
+      GameRoomsShell.lockLandscape();
       await _load();
     }
   }
@@ -165,58 +172,62 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
           ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : error != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('ဘစ်ဂျူး ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
-              : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
-                  GameRoomActionTile(
-                    image: GameRoomsShell.createIcon,
-                    title: 'စားပွဲ ဖွင့်မည်',
-                    subtitle: 'ကိုယ်ပိုင် Big 2 စားပွဲ ဖန်တီးမည်',
-                    color: const Color(0xffc9a227),
-                    enabled: !busy,
-                    onTap: _create,
-                  ),
-                  const GameRoomSectionTitle('အများသုံး အခန်းများ'),
-                  if (publicRooms.isEmpty)
-                    const GameRoomListCard(title: 'အများသုံး စားပွဲ မရှိသေးပါ', subtitle: 'Admin က ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
-                  for (final room in publicRooms) _roomCard(room, me),
-                  const GameRoomSectionTitle('ဖန်တီးထားသော စားပွဲများ'),
-                  if (privateRooms.isEmpty)
-                    const GameRoomListCard(title: 'စားပွဲ မရှိသေးပါ', subtitle: 'အပေါ်က စားပွဲ ဖွင့်မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
-                  for (final room in privateRooms) _roomCard(room, me),
-                ]),
+              : GameRoomLobbyScroll(
+                  actions: [
+                    GameRoomGridAction(
+                      image: GameRoomsShell.createIcon,
+                      title: 'စားပွဲ ဖွင့်မည်',
+                      subtitle: 'ကိုယ်ပိုင် စားပွဲ + Room ID',
+                      color: const Color(0xffc9a227),
+                      enabled: !busy,
+                      onTap: _create,
+                    ),
+                    GameRoomGridAction(
+                      icon: Icons.pin_outlined,
+                      title: 'Room ID ဝင်မည်',
+                      subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
+                      color: const Color(0xff0f766e),
+                      enabled: !busy,
+                      onTap: _joinById,
+                    ),
+                  ],
+                  sections: [
+                    ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
+                    ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),
+                  ],
+                ),
     );
   }
 
-  Widget _roomCard(Map room, Object? me) {
+  Widget _roomTile(Map room, Object? me) {
     final public = room['kind'] == 'public';
-    return GameRoomListCard(
-      image: public ? GameRoomsShell.publicIcon : GameRoomsShell.createIcon,
-      title: '${room['name'] ?? 'စားပွဲ #${room['id']}'}'
-          '${public ? ' · အများသုံး' : ''}',
+    final canOpen = !(busy || asInt(room['seats_left']) == 0 && room['joined'] != true);
+    return GameRoomGridTile(
+      publicRoom: public,
+      title: GameRoomsShell.roomTitle(room),
       subtitle: [
-        'ကဒ်တစ်ချပ် ${room['per_card']}',
-        if (asInt(room['base_stake']) > 0) 'ပွဲဝင် ${room['base_stake']}',
-        room['settle_all'] == true ? 'ပတ်လှည့်ရှင်း' : 'နိုင်သူသာ ရှင်း',
-        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
-        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
-        if (room['playing'] == true) 'ကစားနေသည်',
-        if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
+        if (public) 'အများသုံး',
+        'ကဒ် ${room['per_card']}',
+        if (asInt(room['base_stake']) > 0) 'ဝင်ကြေး ${room['base_stake']}',
+        '${asInt(room['people_count'])}/${room['seats']} ဦး',
+        if (room['playing'] == true) 'ကစားနေ',
+        if (room['joined'] == true) 'ထိုင်ထား',
       ].join(' · '),
-      trailing: Wrap(spacing: 4, children: [
-        if (room['owner_id'] == me && !public && asInt(room['member_count']) <= 1)
-          IconButton(
-            tooltip: 'စားပွဲ ဖျက်မည်',
-            icon: const Icon(Icons.delete_outline, color: Colors.white70),
-            onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${room['id']}/close', {})),
-          ),
-        if (room['joined'] == true)
-          IconButton(
-            tooltip: 'ထွက်မည်',
-            icon: const Icon(Icons.logout, color: Colors.white70),
-            onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${room['id']}/leave', {})),
-          ),
-        const Icon(Icons.chevron_right, color: Colors.white70),
-      ]),
-      onTap: busy || asInt(room['seats_left']) == 0 && room['joined'] != true ? null : () => _open(room),
+      enabled: canOpen,
+      trailing: room['owner_id'] == me && !public
+          ? IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              tooltip: 'Room ID',
+              icon: const Icon(Icons.copy, color: Colors.white70, size: 16),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: '${room['id']}'));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')));
+              },
+            )
+          : null,
+      onTap: canOpen ? () => _open(room) : null,
     );
   }
 }

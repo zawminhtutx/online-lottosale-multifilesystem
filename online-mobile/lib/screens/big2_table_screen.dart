@@ -76,7 +76,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     super.dispose();
   }
 

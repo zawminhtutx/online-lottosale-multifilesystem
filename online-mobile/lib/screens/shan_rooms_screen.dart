@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
@@ -15,20 +16,15 @@ class ShanRoomsScreen extends StatefulWidget {
 
 class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   List<dynamic> rooms = [], invites = [], players = [];
-  // The rooms the house keeps open: anybody walks in, no invitation (GET /shan/lobby).
   List<dynamic> lobby = [];
+  List<dynamic> privateLobby = [];
   bool loading = true;
   String? error;
   Timer? _timer;
-  // Each of the player's own rooms counts down: the hours were paid for up front and the room shuts
-  // itself when they run out. Held as "when it ends" by the phone's clock, worked out from the
-  // server's time left, so a phone set to the wrong time still counts down the right number of
-  // seconds. A free room (hour price 0) has no clock and is not in here. [_tick] redraws it.
   final Map<int, int> _roomEndsAtMs = {};
   Timer? _tick;
   bool _acting = false;
   bool onlinePublic = false;
-  // What opening a room costs: points an hour and the hours on offer.
   Map<String, dynamic> roomRent = const {};
   bool gameAvailable = false;
   int _revision = 0;
@@ -75,6 +71,7 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         Api.instance.get('/shan/invites'),
         Api.instance.get('/shan/online'),
         Api.instance.get('/shan/lobby').catchError((_) => <dynamic>[]),
+        Api.instance.get('/shan/private-rooms').catchError((_) => <dynamic>[]),
       ]);
       if (!mounted || revision != _revision) return;
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -83,12 +80,17 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         ..addEntries((result[0] as List).map((room) {
           final left = (room['time_left_ms'] as num?)?.toInt();
           return left == null ? null : MapEntry(room['id'] as int, now + left);
+        }).whereType<MapEntry<int, int>>())
+        ..addEntries((result[4] as List).map((room) {
+          final left = (room['time_left_ms'] as num?)?.toInt();
+          return left == null ? null : MapEntry(asInt(room['id']), now + left);
         }).whereType<MapEntry<int, int>>());
       setState(() {
         rooms = result[0] as List;
         invites = result[1] as List;
         players = result[2] as List;
         lobby = result[3] as List;
+        privateLobby = result[4] as List;
         gameAvailable = true;
         onlinePublic = features['online_public_room'] == true;
         roomRent = Map<String, dynamic>.from(features['room_rent'] as Map? ?? const {});
@@ -114,17 +116,13 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
       await _reload();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
     } finally {
       _acting = false;
     }
   }
 
-  // A room is rented by the hour: the points come out of the opener's wallet up front and the room
-  // closes itself when the time is up, including when the selected hours are free.
   Future<void> _createRoom() async {
     final controller = TextEditingController();
     final price = (roomRent['hour_price'] as num?)?.toInt() ?? 0;
@@ -159,10 +157,34 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         ),
       ],
     )));
-    if (created != null && mounted) await _action(() => Api.instance.post('/shan/rooms', created));
+    if (created == null || !mounted) return;
+    Map? room;
+    await _action(() async {
+      room = await Api.instance.post('/shan/rooms', created) as Map;
+    });
+    if (mounted && room != null) {
+      await GameRoomsShell.showCreatedRoomId(context, roomId: room!['id'], name: '${created['name']}');
+    }
   }
 
-  // Walking into one of the house's rooms: no invitation, and a hand already in play is watched out.
+  Future<void> _joinById() async {
+    final id = await GameRoomsShell.promptJoinByRoomId(context);
+    if (id == null || !mounted) return;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await _action(() async {
+      final joined = await Api.instance.post('/shan/rooms/$id/join', {}) as Map;
+      if (!mounted) return;
+      if (joined['wait_for_next_hand'] == true) {
+        messenger.showSnackBar(const SnackBar(
+          duration: Duration(seconds: 4),
+          content: Text('ကစားနေဆဲ လက်တစ်လက် ရှိသည် — ယင်းပြီးဆုံးပြီး နောက်လက်မှ ပါဝင်ကစားနိုင်ပါမည်')));
+      }
+      await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: id, onlinePublic: onlinePublic)));
+      if (mounted) GameRoomsShell.lockLandscape();
+    });
+  }
+
   Future<void> _enterLobbyRoom(Map room) async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -174,12 +196,30 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
           duration: Duration(seconds: 4),
           content: Text('ကစားနေဆဲ လက်တစ်လက် ရှိသည် — ယင်းပြီးဆုံးပြီး နောက်လက်မှ ပါဝင်ကစားနိုင်ပါမည်')));
       }
-      await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: room['id'] as int, onlinePublic: true)));
-      if (mounted) GameRoomsShell.lockPortrait();
+      await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: asInt(room['id']), onlinePublic: true)));
+      if (mounted) GameRoomsShell.lockLandscape();
     });
   }
 
-  // What a room is, in one line: its type, what the banker has to put up, and the seats left.
+  Future<void> _enterPrivateRoom(Map room) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final seated = room['joined'] == true || room['joined'] == 1;
+    await _action(() async {
+      if (!seated) {
+        final joined = await Api.instance.post('/shan/rooms/${room['id']}/join', {}) as Map;
+        if (!mounted) return;
+        if (joined['wait_for_next_hand'] == true) {
+          messenger.showSnackBar(const SnackBar(
+            duration: Duration(seconds: 4),
+            content: Text('ကစားနေဆဲ လက်တစ်လက် ရှိသည် — ယင်းပြီးဆုံးပြီး နောက်လက်မှ ပါဝင်ကစားနိုင်ပါမည်')));
+        }
+      }
+      await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: asInt(room['id']), onlinePublic: onlinePublic)));
+      if (mounted) GameRoomsShell.lockLandscape();
+    });
+  }
+
   String _lobbyLine(Map room) {
     final normal = room['room_type'] == 'normal';
     final seats = (room['seats'] as num?)?.toInt() ?? 6;
@@ -190,15 +230,13 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
 
   Future<void> _closeRoom(Map room) async {
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Room ဖျက်မည်'), content: Text('${room['name'] ?? 'Room #${room['id']}'} ကို ဖျက်မလား။'),
+      title: const Text('Room ဖျက်မည်'), content: Text('${GameRoomsShell.roomTitle(room, fallback: 'Room')} ကို ဖျက်မလား။'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ပယ်ဖျက်')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖျက်မည်'))],
     ));
     if (confirmed == true && mounted) await _action(() => Api.instance.post('/shan/rooms/${room['id']}/close', {}));
   }
 
-  // ဖိတ်မည်: a username typed in, or one of the players online now (screens/shan_invite_sheet.dart).
-  // The online list is the one this screen already reloads every five seconds.
   Future<void> _invite(dynamic room) async {
     final target = await pickShanInvitee(context, online: players);
     if (target == null || !mounted) return;
@@ -217,125 +255,180 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
           duration: Duration(seconds: 4),
           content: Text('ကစားနေဆဲ လက်တစ်လက် ရှိသည် — ယင်းပြီးဆုံးပြီး နောက်လက်မှ ပါဝင်ကစားနိုင်ပါမည်')));
       }
-      await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: room['id'] as int, onlinePublic: !local)));
-      if (mounted) GameRoomsShell.lockPortrait();
+      await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: asInt(room['id']), onlinePublic: !local)));
+      if (mounted) GameRoomsShell.lockLandscape();
     });
   }
 
   @override
-  Widget build(BuildContext context) => GameRoomsShell(
-    title: 'ရှမ်းကိုးမီး Room',
-    actions: [
-      IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), color: Colors.white),
-    ],
-    body: loading
-        ? const Center(child: CircularProgressIndicator(color: Colors.white))
-        : error != null
-        ? Center(
-            child: TextButton(
-              onPressed: _reload,
-              child: Text('$error — ပြန်စမ်းမည်', style: const TextStyle(color: Colors.white)),
-            ),
-          )
-        : !gameAvailable
-        ? const Center(child: Text('Game Room ကို ဖွင့်မထားသေးပါ။ Admin ထံ ဆက်သွယ်ပါ။', style: TextStyle(color: Colors.white70)))
-        : ListView(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-            children: [
-              if (const bool.fromEnvironment('SHAN_LOCAL_GAME')) ...[
-                GameRoomActionTile(
-                  image: GameRoomsShell.publicIcon,
-                  title: 'အများသုံး Room',
-                  subtitle: 'ဝင်ပြီး ကစားမည်',
-                  color: const Color(0xff176b46),
-                  onTap: _joinLocalPublic,
-                ),
-                const SizedBox(height: 10),
-              ],
-              GameRoomActionTile(
-                image: GameRoomsShell.createIcon,
-                title: 'Room ဖွဲ့မည်',
-                subtitle: 'ကိုယ်ပိုင် ကစားခန်း ဖွင့်မည်',
-                color: const Color(0xffc9a227),
-                onTap: _createRoom,
+  Widget build(BuildContext context) {
+    final me = context.watch<Session>().user?['id'];
+    final myIds = rooms.map((r) => asInt((r as Map)['id'])).toSet();
+    final othersPrivate = privateLobby.whereType<Map>().where((r) => !myIds.contains(asInt(r['id']))).toList();
+
+    return GameRoomsShell(
+      title: 'ရှမ်းကိုးမီး Room',
+      actions: [
+        IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), color: Colors.white),
+      ],
+      body: loading
+          ? const Center(child: CircularProgressIndicator(color: Colors.white))
+          : error != null
+          ? Center(
+              child: TextButton(
+                onPressed: _reload,
+                child: Text('$error — ပြန်စမ်းမည်', style: const TextStyle(color: Colors.white)),
               ),
-              if (!const bool.fromEnvironment('SHAN_LOCAL_GAME')) ...[
-                const GameRoomSectionTitle('အများသုံး ကစားခန်းများ — ဖိတ်စာ မလိုဘဲ ဝင်ကစားနိုင်သည်'),
-                if (lobby.isEmpty)
-                  const GameRoomListCard(title: 'ဖွင့်ထားသော ကစားခန်း မရှိသေးပါ', subtitle: 'Admin က အများသုံး ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
-                ...lobby.map((room) {
-                  final full = ((room as Map)['seats_left'] as num?)?.toInt() == 0;
-                  return GameRoomListCard(
+            )
+          : !gameAvailable
+          ? const Center(child: Text('Game Room ကို ဖွင့်မထားသေးပါ။ Admin ထံ ဆက်သွယ်ပါ။', style: TextStyle(color: Colors.white70)))
+          : GameRoomLobbyScroll(
+              actions: [
+                if (const bool.fromEnvironment('SHAN_LOCAL_GAME'))
+                  GameRoomGridAction(
                     image: GameRoomsShell.publicIcon,
-                    title: '${room['name'] ?? 'အများသုံး Room #${room['id']}'}',
-                    subtitle: full ? '${_lobbyLine(room)} · ပြည့်နေပါသည်' : _lobbyLine(room),
-                    trailing: full ? const Text('ပြည့်', style: TextStyle(color: Colors.white70)) : const Icon(Icons.chevron_right, color: Colors.white70),
-                    onTap: full ? null : () => _enterLobbyRoom(room),
-                  );
-                }),
-              ],
-              const GameRoomSectionTitle('ကျွန်ုပ်၏ Room များ'),
-              ...invites.map(
-                (i) => GameRoomListCard(
+                    title: 'အများသုံး Room',
+                    subtitle: 'ဝင်ပြီး ကစားမည်',
+                    color: const Color(0xff176b46),
+                    onTap: _joinLocalPublic,
+                  ),
+                GameRoomGridAction(
                   image: GameRoomsShell.createIcon,
-                  title: '${i['room_name'] ?? 'Room #${i['room_id']}'}',
-                  subtitle: '${i['inviter_username']} က ဖိတ်ထားသည်',
-                  trailing: Wrap(spacing: 4, children: [
-                    TextButton(
-                      onPressed: () => _action(
-                        () => Api.instance.post('/shan/invites/${i['id']}/respond', {'accept': true}),
-                      ),
-                      child: const Text('ဝင်မည်'),
-                    ),
-                    TextButton(
-                      onPressed: () => _action(
-                        () => Api.instance.post('/shan/invites/${i['id']}/respond', {'accept': false}),
-                      ),
-                      child: const Text('ငြင်းမည်'),
-                    ),
-                  ]),
+                  title: 'Room ဖွဲ့မည်',
+                  subtitle: 'ကိုယ်ပိုင် + Room ID',
+                  color: const Color(0xffc9a227),
+                  onTap: _createRoom,
                 ),
-              ),
-              if (rooms.isEmpty && invites.isEmpty)
-                const GameRoomListCard(title: 'Room မရှိသေးပါ', subtitle: 'အပေါ်က Room ဖွဲ့မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
-              ...rooms.map((r) {
-                final mine = r['owner_id'] == context.read<Session>().user?['id'];
-                final seated = r['joined'] == true || r['joined'] == 1;
-                final endsAt = _roomEndsAtMs[r['id'] as int];
-                final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
-                return GameRoomListCard(
-                  image: GameRoomsShell.createIcon,
-                  title: '${r['name'] ?? 'Room #${r['id']}'}',
-                  subtitle:
-                    '${left == null ? 'အချိန် ကန့်သတ်မရှိ' : left <= 0 ? 'ချိန်ပြည့် — ကစားနေသောလက် ပြီးလျှင် ပိတ်မည်' : 'ကျန်ချိန် ${shanClock(left)}'}'
-                    ' · ${mine ? 'သင် ဖွင့်ထားသည် — ဖိတ်ကြားနိုင်သည်' : 'ဖိတ်ကြားခံရ၍ ဝင်ထားသည်'}'
-                    '${seated ? '' : ' · ထဲတွင် မရှိပါ — ဝင်ရန် နှိပ်ပါ'}',
-                  trailing: Wrap(spacing: 4, children: [
-                    if (mine) TextButton(onPressed: () => _invite(r), child: const Text('ဖိတ်မည်')),
-                    if (mine && r['member_count'] == 1)
-                      IconButton(onPressed: () => _closeRoom(r as Map), icon: const Icon(Icons.delete_outline, color: Colors.white70), tooltip: 'Room ဖျက်မည်'),
-                  ]),
-                  onTap: () async {
-                    final navigator = Navigator.of(context);
-                    final messenger = ScaffoldMessenger.of(context);
-                    if (!seated) {
-                      try {
-                        await Api.instance.post('/shan/rooms/${r['id']}/join', {});
-                      } catch (error) {
-                        messenger.showSnackBar(SnackBar(content: Text('$error')));
-                        if (mounted) _reload();
-                        return;
-                      }
-                    }
-                    await navigator.push(MaterialPageRoute(builder: (_) => ShanRoomDetailScreen(roomId: r['id'] as int, onlinePublic: onlinePublic)));
-                    if (mounted) {
-                      GameRoomsShell.lockPortrait();
-                      _reload();
-                    }
-                  },
-                );
-              }),
-            ],
-          ),
-  );
+                GameRoomGridAction(
+                  icon: Icons.pin_outlined,
+                  title: 'Room ID ဝင်မည်',
+                  subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
+                  color: const Color(0xff176b46),
+                  onTap: _joinById,
+                ),
+              ],
+              sections: [
+                if (!const bool.fromEnvironment('SHAN_LOCAL_GAME'))
+                  (
+                    'အများသုံး ကစားခန်းများ',
+                    [
+                      for (final room in lobby)
+                        () {
+                          final full = ((room as Map)['seats_left'] as num?)?.toInt() == 0;
+                          return GameRoomGridTile(
+                            publicRoom: true,
+                            title: GameRoomsShell.roomTitle(room, fallback: 'အများသုံး Room'),
+                            subtitle: full ? '${_lobbyLine(room)} · ပြည့်' : _lobbyLine(room),
+                            enabled: !full,
+                            onTap: full ? null : () => _enterLobbyRoom(room),
+                          );
+                        }(),
+                    ],
+                  ),
+                if (invites.isNotEmpty)
+                  (
+                    'ဖိတ်စာများ',
+                    [
+                      for (final i in invites)
+                        GameRoomGridTile(
+                          title: GameRoomsShell.roomTitle({'name': i['room_name']}, fallback: 'Room'),
+                          subtitle: '${i['inviter_username']} က ဖိတ်ထားသည်',
+                          trailing: Wrap(spacing: 2, children: [
+                            TextButton(
+                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: Colors.white),
+                              onPressed: () => _action(
+                                () => Api.instance.post('/shan/invites/${i['id']}/respond', {'accept': true}),
+                              ),
+                              child: const Text('ဝင်', style: TextStyle(fontSize: 11)),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: Colors.white70),
+                              onPressed: () => _action(
+                                () => Api.instance.post('/shan/invites/${i['id']}/respond', {'accept': false}),
+                              ),
+                              child: const Text('ငြင်း', style: TextStyle(fontSize: 11)),
+                            ),
+                          ]),
+                        ),
+                    ],
+                  ),
+                (
+                  'ကျွန်ုပ်၏ Room များ',
+                  [
+                    for (final r in rooms)
+                      () {
+                        final room = r as Map;
+                        final mine = room['owner_id'] == me;
+                        final seated = room['joined'] == true || room['joined'] == 1;
+                        final endsAt = _roomEndsAtMs[asInt(room['id'])];
+                        final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
+                        return GameRoomGridTile(
+                          title: GameRoomsShell.roomTitle(room, fallback: 'Room'),
+                          subtitle: [
+                            left == null ? 'အချိန်ကန့်သတ်မရှိ' : left <= 0 ? 'ချိန်ပြည့်' : 'ကျန် ${shanClock(left)}',
+                            mine ? 'သင်ဖွင့်' : 'ဖိတ်ခံ',
+                            if (!seated) 'ထဲမရှိ',
+                          ].join(' · '),
+                          trailing: mine
+                              ? IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(),
+                                  tooltip: 'Room ID',
+                                  icon: const Icon(Icons.copy, color: Colors.white70, size: 16),
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: '${room['id']}'));
+                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')));
+                                  },
+                                )
+                              : null,
+                          onTap: () async {
+                            if (mine) {
+                              final choice = await showModalBottomSheet<String>(
+                                context: context,
+                                backgroundColor: const Color(0xff143326),
+                                builder: (ctx) => SafeArea(
+                                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                    ListTile(title: const Text('Room ဝင်မည်', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'enter')),
+                                    ListTile(title: const Text('ဖိတ်မည်', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'invite')),
+                                    if (asInt(room['member_count']) <= 1)
+                                      ListTile(title: const Text('Room ဖျက်မည်', style: TextStyle(color: Colors.redAccent)), onTap: () => Navigator.pop(ctx, 'close')),
+                                  ]),
+                                ),
+                              );
+                              if (choice == 'invite') { await _invite(room); return; }
+                              if (choice == 'close') { await _closeRoom(room); return; }
+                              if (choice != 'enter') return;
+                            }
+                            await _enterPrivateRoom(room);
+                          },
+                        );
+                      }(),
+                  ],
+                ),
+                (
+                  'ကစားသမား စားပွဲများ',
+                  [
+                    for (final room in othersPrivate)
+                      () {
+                        final full = asInt(room['seats_left']) == 0 && room['joined'] != true;
+                        final endsAt = _roomEndsAtMs[asInt(room['id'])];
+                        final left = endsAt == null ? null : endsAt - DateTime.now().millisecondsSinceEpoch;
+                        return GameRoomGridTile(
+                          title: GameRoomsShell.roomTitle(room, fallback: 'စားပွဲ'),
+                          subtitle: [
+                            '${asInt(room['member_count'])}/6 ဦး',
+                            if (left != null) left <= 0 ? 'ချိန်ပြည့်' : 'ကျန် ${shanClock(left)}',
+                            if (full) 'ပြည့်',
+                          ].join(' · '),
+                          enabled: !full,
+                          onTap: full ? null : () => _enterPrivateRoom(room),
+                        );
+                      }(),
+                  ],
+                ),
+              ],
+            ),
+    );
+  }
 }

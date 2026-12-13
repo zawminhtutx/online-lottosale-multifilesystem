@@ -86,6 +86,23 @@ router.get('/rooms', async (req, res) => {
   res.json(rooms);
 });
 
+// Open private rooms visible to every player by name (UI hides numeric id). Join with Room ID or tap.
+router.get('/private-rooms', async (req, res) => {
+  const rooms = await all(db, `SELECT r.id, r.owner_id, r.status, r.created_at, r.expires_at, r.kind, r.room_type, r.banker_bankroll,
+    (SELECT value FROM settings WHERE key = 'shan_room_name:' || r.id) AS name,
+    (SELECT COUNT(*) FROM shan_room_members WHERE room_id = r.id) AS member_count,
+    EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id = r.id AND m.user_id = ?) AS joined
+    FROM shan_rooms r WHERE r.status = 'open' AND NOT ${PUBLIC_ROOM_SQL} ORDER BY r.id DESC`, [req.user.id]);
+  const now = Date.now();
+  for (const room of rooms) {
+    room.server_now_ms = now;
+    room.time_left_ms = roomTimeLeftMs(room.expires_at, now);
+    room.seats = 6;
+    room.seats_left = Math.max(0, 6 - Number(room.member_count || 0));
+  }
+  res.json(rooms);
+});
+
 router.get('/rooms/:roomId', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   // kind / room_type / banker_bankroll: a public room needs no invitation, and a normal one fixes
@@ -140,17 +157,12 @@ router.post('/rooms/:roomId/close', async (req, res) => {
   res.json({ ok: true });
 });
 
-// Walking (back) into a room of one's own: the player who opened it, or somebody who was asked and
-// said yes. A room stands for the hours it was paid for even while nobody is sitting in it, so this
-// is how its owner and their guests take a seat again — already seated, it changes nothing.
+// Join a private room by id: owner, accepted invite, existing member, or anyone who knows the room id.
 router.post('/rooms/:roomId/join', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   const result = await withTransaction(async (tx) => {
     const room = await one(tx, `SELECT r.id FROM shan_rooms r WHERE r.id = ? AND r.status = 'open'
-      AND NOT ${PUBLIC_ROOM_SQL}
-      AND (r.owner_id = ? OR EXISTS (SELECT 1 FROM shan_invites i WHERE i.room_id = r.id AND i.invitee_id = ? AND i.status = 'accepted')
-        OR EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id = r.id AND m.user_id = ?))`,
-      [roomId, req.user.id, req.user.id, req.user.id]);
+      AND NOT ${PUBLIC_ROOM_SQL}`, [roomId]);
     if (!room) throw notFound('Room not found');
     // A hand being played is watched out, as it is for anybody joining mid-game.
     const current = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id

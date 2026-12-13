@@ -172,16 +172,28 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       )),
     );
     if (made != true || !mounted) return;
-    await _act(() => Api.instance.post('/russian/rooms', {
-      if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
-      'seats': seats,
-      'arrange_seconds': 60,
-      'rent_hours': rentHours,
-      'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
-      for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': figure(rate[tier]!),
-      for (final kind in ['top_trips', 'quads', 'straight_flush'])
-        '${kind}_times': figure(times[kind]!) < 1 ? 1 : figure(times[kind]!),
-    }));
+    Map? created;
+    await _act(() async {
+      created = await Api.instance.post('/russian/rooms', {
+        if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
+        'seats': seats,
+        'arrange_seconds': 60,
+        'rent_hours': rentHours,
+        'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
+        for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': figure(rate[tier]!),
+        for (final kind in ['top_trips', 'quads', 'straight_flush'])
+          '${kind}_times': figure(times[kind]!) < 1 ? 1 : figure(times[kind]!),
+      }) as Map;
+    });
+    if (mounted && created != null) {
+      await GameRoomsShell.showCreatedRoomId(context, roomId: created!['id'], name: name.text.trim());
+    }
+  }
+
+  Future<void> _joinById() async {
+    final id = await GameRoomsShell.promptJoinByRoomId(context);
+    if (id == null || !mounted) return;
+    await _open({'id': id, 'kind': 'private', 'joined': false});
   }
 
   Future<void> _open(Map room) async {
@@ -195,9 +207,9 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       }
     }
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RussianTableScreen(roomId: room['id'] as int)));
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RussianTableScreen(roomId: asInt(room['id']))));
     if (mounted) {
-      GameRoomsShell.lockPortrait();
+      GameRoomsShell.lockLandscape();
       await _load();
     }
   }
@@ -217,58 +229,62 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
           : error != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24),
                   child: Text('ရာရှင် ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
-              : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
-                  GameRoomActionTile(
-                    image: GameRoomsShell.createIcon,
-                    title: 'စားပွဲ ဖွင့်မည်',
-                    subtitle: 'ကိုယ်ပိုင် ရာရှင် စားပွဲ ဖန်တီးမည်',
-                    color: const Color(0xffc9a227),
-                    enabled: !busy,
-                    onTap: _create,
-                  ),
-                  const GameRoomSectionTitle('အများသုံး အခန်းများ'),
-                  if (publicRooms.isEmpty)
-                    const GameRoomListCard(title: 'အများသုံး စားပွဲ မရှိသေးပါ', subtitle: 'Admin က ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
-                  for (final room in publicRooms) _roomCard(room, me),
-                  const GameRoomSectionTitle('ဖန်တီးထားသော စားပွဲများ'),
-                  if (privateRooms.isEmpty)
-                    const GameRoomListCard(title: 'စားပွဲ မရှိသေးပါ', subtitle: 'အပေါ်က စားပွဲ ဖွင့်မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
-                  for (final room in privateRooms) _roomCard(room, me),
-                ]),
+              : GameRoomLobbyScroll(
+                  actions: [
+                    GameRoomGridAction(
+                      image: GameRoomsShell.createIcon,
+                      title: 'စားပွဲ ဖွင့်မည်',
+                      subtitle: 'ကိုယ်ပိုင် စားပွဲ + Room ID',
+                      color: const Color(0xffc9a227),
+                      enabled: !busy,
+                      onTap: _create,
+                    ),
+                    GameRoomGridAction(
+                      icon: Icons.pin_outlined,
+                      title: 'Room ID ဝင်မည်',
+                      subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
+                      color: const Color(0xffad5b16),
+                      enabled: !busy,
+                      onTap: _joinById,
+                    ),
+                  ],
+                  sections: [
+                    ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
+                    ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),
+                  ],
+                ),
     );
   }
 
-  Widget _roomCard(Map room, Object? me) {
+  Widget _roomTile(Map room, Object? me) {
     final public = room['kind'] == 'public';
-    return GameRoomListCard(
-      image: public ? GameRoomsShell.publicIcon : GameRoomsShell.createIcon,
-      title: '${room['name'] ?? 'စားပွဲ #${room['id']}'}'
-          '${public ? ' · အများသုံး' : ''}',
+    final canOpen = !(busy || asInt(room['seats_left']) == 0 && room['joined'] != true);
+    return GameRoomGridTile(
+      publicRoom: public,
+      title: GameRoomsShell.roomTitle(room),
       subtitle: [
-        'ပတ်လည်ရှင်း',
+        if (public) 'အများသုံး',
         'နှုန်း ${asInt(room['top_rate'])}/${asInt(room['middle_rate'])}/${asInt(room['bottom_rate'])}',
-        if (asInt(room['hold']) > 0) 'ဝင်ရန် ${asInt(room['hold'])} point',
-        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
-        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
-        if (room['playing'] == true) 'ကစားနေသည်',
-        if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
+        if (asInt(room['hold']) > 0) 'ဝင်ရန် ${asInt(room['hold'])}',
+        '${asInt(room['people_count'])}/${room['seats']} ဦး',
+        if (room['playing'] == true) 'ကစားနေ',
+        if (room['joined'] == true) 'ထိုင်ထား',
       ].join(' · '),
-      trailing: Wrap(spacing: 4, children: [
-        if (room['owner_id'] == me && !public)
-          IconButton(
-            tooltip: 'စားပွဲ ဖျက်မည်',
-            icon: const Icon(Icons.delete_outline, color: Colors.white70),
-            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${room['id']}/close', {})),
-          ),
-        if (room['joined'] == true)
-          IconButton(
-            tooltip: 'ထွက်မည်',
-            icon: const Icon(Icons.logout, color: Colors.white70),
-            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${room['id']}/leave', {})),
-          ),
-        const Icon(Icons.chevron_right, color: Colors.white70),
-      ]),
-      onTap: busy || asInt(room['seats_left']) == 0 && room['joined'] != true ? null : () => _open(room),
+      enabled: canOpen,
+      trailing: room['owner_id'] == me && !public
+          ? IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              tooltip: 'Room ID',
+              icon: const Icon(Icons.copy, color: Colors.white70, size: 16),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: '${room['id']}'));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')));
+              },
+            )
+          : null,
+      onTap: canOpen ? () => _open(room) : null,
     );
   }
 }

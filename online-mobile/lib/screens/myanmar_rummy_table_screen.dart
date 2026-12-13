@@ -63,7 +63,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     unawaited(_live?.cancel() ?? Future<void>.value());
     _presence.dispose();
     unawaited(cardVoice.stop());
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     super.dispose();
   }
 

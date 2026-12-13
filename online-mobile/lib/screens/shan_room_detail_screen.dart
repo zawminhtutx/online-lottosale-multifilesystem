@@ -113,7 +113,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     _timer?.cancel();
     _countdownTimer?.cancel();
     _catchTimer?.cancel();
-    GameRoomsShell.lockPortrait();
+    GameRoomsShell.lockLandscape();
     super.dispose();
   }
 

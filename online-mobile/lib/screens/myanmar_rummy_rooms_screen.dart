@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
 import '../services/api.dart';
 import '../services/presence.dart';
+import '../services/session.dart';
 import 'game_rooms_shell.dart';
 import 'myanmar_rummy_table_screen.dart';
 
@@ -54,13 +58,19 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     }
   }
 
+  Future<void> _joinById() async {
+    final id = await GameRoomsShell.promptJoinByRoomId(context);
+    if (id == null || !mounted) return;
+    await _open({'id': id, 'joined': false, 'kind': 'private'});
+  }
+
   Future<void> _open(Map room) async {
     if (busy) return;
     setState(() => busy = true);
     try {
       if (room['joined'] != true) await Api.instance.post('/myanmar-rummy/rooms/${room['id']}/join');
-      if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => MyanmarRummyTableScreen(roomId: (room['id'] as num).toInt())));
-      if (mounted) GameRoomsShell.lockPortrait();
+      if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => MyanmarRummyTableScreen(roomId: asInt(room['id']))));
+      if (mounted) GameRoomsShell.lockLandscape();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) { setState(() => busy = false); await _load(); } }
   }
@@ -113,12 +123,14 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     if (result == null || !mounted) return;
     try {
       final room = await Api.instance.post('/myanmar-rummy/rooms', result) as Map;
+      if (mounted) await GameRoomsShell.showCreatedRoomId(context, roomId: room['id'], name: '${result['name']}');
       await _open({...room, 'joined': true});
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
 
   @override
   Widget build(BuildContext context) {
+    final me = context.watch<Session>().user?['id'];
     final publicRooms = rooms.whereType<Map>().where((r) => r['kind'] == 'public').toList();
     final privateRooms = rooms.whereType<Map>().where((r) => r['kind'] != 'public').toList();
     return GameRoomsShell(
@@ -128,40 +140,60 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
           ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : error != null
               ? Center(child: Text(error!, style: const TextStyle(color: Colors.white70)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-                  children: [
+              : GameRoomLobbyScroll(
+                  actions: [
                     if (policy != null)
-                      GameRoomActionTile(
+                      GameRoomGridAction(
                         image: GameRoomsShell.createIcon,
                         title: 'စားပွဲဖွင့်မည်',
-                        subtitle: 'ကိုယ်ပိုင် ပိုကာ စားပွဲ ဖန်တီးမည်',
+                        subtitle: 'ကိုယ်ပိုင် စားပွဲ + Room ID',
                         color: const Color(0xffc9a227),
                         enabled: !busy,
                         onTap: _create,
                       ),
-                    const GameRoomSectionTitle('အများသုံး အခန်းများ'),
-                    if (publicRooms.isEmpty)
-                      const GameRoomListCard(title: 'အများသုံး စားပွဲ မရှိသေးပါ', subtitle: 'Admin က ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
-                    for (final room in publicRooms) _roomCard(room),
-                    const GameRoomSectionTitle('ဖန်တီးထားသော စားပွဲများ'),
-                    if (privateRooms.isEmpty)
-                      const GameRoomListCard(title: 'စားပွဲ မရှိသေးပါ', subtitle: 'အပေါ်က စားပွဲဖွင့်မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
-                    for (final room in privateRooms) _roomCard(room),
+                    GameRoomGridAction(
+                      icon: Icons.pin_outlined,
+                      title: 'Room ID ဝင်မည်',
+                      subtitle: 'ဖိတ်စာ မလိုဘဲ ID ဖြင့်',
+                      color: const Color(0xff7842a1),
+                      enabled: !busy,
+                      onTap: _joinById,
+                    ),
+                  ],
+                  sections: [
+                    ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
+                    ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),
                   ],
                 ),
     );
   }
 
-  Widget _roomCard(Map room) {
+  Widget _roomTile(Map room, Object? me) {
     final settings = room['settings'] as Map? ?? const {};
     final public = room['kind'] == 'public';
-    return GameRoomListCard(
-      image: public ? GameRoomsShell.publicIcon : GameRoomsShell.createIcon,
-      title: '${room['name']}',
-      subtitle: '${room['player_count']}/${room['seats']} ဦး • ဂိမ်းကြေး ${settings['gameFee']} • လုံးဖဲ ${settings['loneRate']}',
-      trailing: const Icon(Icons.chevron_right, color: Colors.white70),
-      onTap: () => _open(room),
+    return GameRoomGridTile(
+      publicRoom: public,
+      title: GameRoomsShell.roomTitle(room),
+      subtitle: [
+        if (public) 'အများသုံး',
+        '${room['player_count']}/${room['seats']} ဦး',
+        'ကြေး ${settings['gameFee']}',
+        'လုံး ${settings['loneRate']}',
+      ].join(' · '),
+      trailing: room['owner_id'] == me && !public
+          ? IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              tooltip: 'Room ID',
+              icon: const Icon(Icons.copy, color: Colors.white70, size: 16),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: '${room['id']}'));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')));
+              },
+            )
+          : null,
+      onTap: busy ? null : () => _open(room),
     );
   }
 }
