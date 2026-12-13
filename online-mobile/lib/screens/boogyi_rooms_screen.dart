@@ -94,7 +94,12 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
   }
 
   Future<void> _editCreateRules() async {
-    final next = await showBoogyiRulesSheet(context, room: _createRules, terms: terms, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    final next = await showBoogyiRulesSheet(
+      context,
+      room: _createRules,
+      terms: terms,
+      title: 'အခန်းဖွင့် စည်းမျဉ်း / အဆ',
+    );
     if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
   }
 
@@ -193,11 +198,10 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: busy || _createRules.isEmpty ? null : _editCreateRules,
-                        child: Text(
-                          'လောင်း ${asInt(_createRules['bet_min'])}–${asInt(_createRules['bet_max'])}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      Flexible(
+                        child: gameRulesCreateButton(
+                          onPressed: busy || _createRules.isEmpty ? null : _editCreateRules,
+                          summary: 'လောင်း ${asInt(_createRules['bet_min'])}–${asInt(_createRules['bet_max'])}',
                         ),
                       ),
                     ]),

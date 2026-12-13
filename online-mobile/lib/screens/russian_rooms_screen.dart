@@ -88,7 +88,12 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   }
 
   Future<void> _editCreateRules() async {
-    final next = await showRussianRulesSheet(context, room: _createRules, terms: terms, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    final next = await showRussianRulesSheet(
+      context,
+      room: _createRules,
+      terms: terms,
+      title: 'အခန်းဖွင့် စည်းမျဉ်း / အဆ',
+    );
     if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
   }
 
@@ -180,13 +185,13 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: busy ? null : _editCreateRules,
-                        child: Text(
-                          'နှုန်း ${asInt(_createRules['top_rate'] ?? terms['top_rate'])}/'
-                          '${asInt(_createRules['middle_rate'] ?? terms['middle_rate'])}/'
-                          '${asInt(_createRules['bottom_rate'] ?? terms['bottom_rate'])}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      Flexible(
+                        child: gameRulesCreateButton(
+                          onPressed: busy ? null : _editCreateRules,
+                          summary:
+                              '${asInt(_createRules['top_rate'] ?? terms['top_rate'])}/'
+                              '${asInt(_createRules['middle_rate'] ?? terms['middle_rate'])}/'
+                              '${asInt(_createRules['bottom_rate'] ?? terms['bottom_rate'])}',
                         ),
                       ),
                     ]),

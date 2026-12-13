@@ -90,7 +90,12 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   }
 
   Future<void> _editCreateRules() async {
-    final next = await showBig2RulesSheet(context, room: _createRules, terms: terms, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    final next = await showBig2RulesSheet(
+      context,
+      room: _createRules,
+      terms: terms,
+      title: 'အခန်းဖွင့် စည်းမျဉ်း / အဆ',
+    );
     if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
   }
 
@@ -183,12 +188,12 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: busy ? null : _editCreateRules,
-                        child: Text(
-                          'ကဒ် ${asInt(_createRules['per_card'] ?? terms['per_card'])}'
-                          ' · ဝင် ${asInt(_createRules['base_stake'] ?? terms['base_stake'])}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      Flexible(
+                        child: gameRulesCreateButton(
+                          onPressed: busy ? null : _editCreateRules,
+                          summary:
+                              'ကဒ် ${asInt(_createRules['per_card'] ?? terms['per_card'])}'
+                              ' · ဝင် ${asInt(_createRules['base_stake'] ?? terms['base_stake'])}',
                         ),
                       ),
                     ]),

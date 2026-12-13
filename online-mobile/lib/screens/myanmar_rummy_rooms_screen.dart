@@ -106,7 +106,12 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
 
   Future<void> _editCreateRules() async {
     if (policy == null) return;
-    final next = await showRummyRulesSheet(context, settings: _createSettings, policy: policy!, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    final next = await showRummyRulesSheet(
+      context,
+      settings: _createSettings,
+      policy: policy!,
+      title: 'အခန်းဖွင့် စည်းမျဉ်း / အဆ',
+    );
     if (next != null && mounted) {
       setState(() => _createSettings = {
         ..._createSettings,
@@ -179,11 +184,10 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: busy || policy == null || _createSettings.isEmpty ? null : _editCreateRules,
-                        child: Text(
-                          'ကြေး ${asInt(_createSettings['gameFee'])} · လုံး ${asInt(_createSettings['loneRate'])}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      Flexible(
+                        child: gameRulesCreateButton(
+                          onPressed: busy || policy == null || _createSettings.isEmpty ? null : _editCreateRules,
+                          summary: 'ကြေး ${asInt(_createSettings['gameFee'])} · လုံး ${asInt(_createSettings['loneRate'])}',
                         ),
                       ),
                     ]),
