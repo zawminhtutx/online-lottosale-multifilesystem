@@ -10,6 +10,7 @@ import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
 import '../widgets/shan/shan_action_button.dart';
 import 'game_rooms_shell.dart';
+import 'game_table_style.dart';
 import 'myanmar_rummy_deal_animation.dart';
 import 'myanmar_rummy_table.dart';
 import 'myanmar_rummy_win_hand.dart';
@@ -429,7 +430,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final seconds = deadline == null || serverNow == null ? null : ((deadline - serverNow) / 1000).ceil().clamp(0, 300);
     return PopScope(canPop: false, onPopInvokedWithResult: (didPop, _) async {
       if (!didPop && await _leave() && context.mounted) Navigator.pop(context);
-    }, child: Scaffold(body: Stack(children: [
+    }, child: Scaffold(backgroundColor: GameTableStyle.rummy.nightBg, body: Stack(children: [
       if (table == null) Center(child: error == null ? const CircularProgressIndicator() : Text(error!))
       else MyanmarRummyTable(
         game: {...?game, 'myHand': dealing ? const <Map>[] : hand},

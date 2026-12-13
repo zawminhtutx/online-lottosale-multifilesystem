@@ -11,15 +11,17 @@ export function minimumBet(initialBankroll, percent = 10) {
   return Number((BigInt(initialBankroll) * BigInt(percent) + 99n) / 100n);
 }
 
-// Highest public-table odds: ၃လုံးတူ pays 5× (shan-cards.js). Reserve and bankroll checks use that.
+// Default highest public-table odds (၃လုံးတူ). Admin may raise/lower via shan rates;
+// callers should pass the configured max when known.
 export const MAX_HAND_MULTIPLIER = 5;
 
-// Whether a bankroll is big enough to open a turn with: the minimum bet, five times over, which is
-// the most one hand can take off the banker. This is asked of a banker sitting down, never of one
-// already playing — see bankerTurnIsOver.
-export function canCoverMinimumBet(initialBankroll, bankroll, percent = 10) {
+// Whether a bankroll is big enough to open a turn with: the minimum bet, max-အဆ times over, which
+// is the most one hand can take off the banker. This is asked of a banker sitting down, never of
+// one already playing — see bankerTurnIsOver.
+export function canCoverMinimumBet(initialBankroll, bankroll, percent = 10, maxMultiplier = MAX_HAND_MULTIPLIER) {
   if (!Number.isSafeInteger(bankroll) || bankroll < 0) throw new RangeError('Invalid bankroll');
-  return BigInt(bankroll) >= BigInt(minimumBet(initialBankroll, percent)) * BigInt(MAX_HAND_MULTIPLIER);
+  if (!Number.isSafeInteger(maxMultiplier) || maxMultiplier < 1) throw new RangeError('Invalid max multiplier');
+  return BigInt(bankroll) >= BigInt(minimumBet(initialBankroll, percent)) * BigInt(maxMultiplier);
 }
 
 // A banker plays on until the money is gone: the turn ends when the bankroll reaches nought, bot and
@@ -33,17 +35,18 @@ export function bankerTurnIsOver(bankroll) {
 }
 
 // Reserve the whole maximum loss before accepting the bet, not just the stake.
-export function requiredBetReserve(stake, balance, initialBankroll, percent = 10) {
+export function requiredBetReserve(stake, balance, initialBankroll, percent = 10, maxMultiplier = MAX_HAND_MULTIPLIER) {
   if (![stake, balance].every(Number.isSafeInteger) || stake <= 0 || balance < 0) throw new RangeError('Invalid bet amounts');
+  if (!Number.isSafeInteger(maxMultiplier) || maxMultiplier < 1) throw new RangeError('Invalid max multiplier');
   if (stake < minimumBet(initialBankroll, percent)) throw new RangeError('Bet is below the minimum');
-  const reserve = stake * MAX_HAND_MULTIPLIER;
+  const reserve = stake * maxMultiplier;
   if (!Number.isSafeInteger(reserve)) throw new RangeError('Bet amount too large');
   if (balance < reserve) throw new RangeError('Insufficient balance for maximum loss');
   return reserve;
 }
 
-export function settlePlayerWin(bankroll, stake, multiplier, reserved, feePercent = 5) {
-  if (![bankroll, stake, multiplier, reserved].every(Number.isSafeInteger) || bankroll < 0 || stake <= 0 || multiplier < 1 || multiplier > MAX_HAND_MULTIPLIER || reserved < stake) {
+export function settlePlayerWin(bankroll, stake, multiplier, reserved, feePercent = 5, maxMultiplier = MAX_HAND_MULTIPLIER) {
+  if (![bankroll, stake, multiplier, reserved].every(Number.isSafeInteger) || bankroll < 0 || stake <= 0 || multiplier < 1 || multiplier > maxMultiplier || reserved < stake) {
     throw new RangeError('Invalid settlement amounts');
   }
   const requested = stake * multiplier;
@@ -54,8 +57,8 @@ export function settlePlayerWin(bankroll, stake, multiplier, reserved, feePercen
   return { bankroll: bankroll - profit, profit, commission, playerReturn: reserved + profit - commission };
 }
 
-export function settlePlayerLoss(bankroll, stake, multiplier, reserved) {
-  if (![bankroll, stake, multiplier, reserved].every(Number.isSafeInteger) || bankroll < 0 || stake <= 0 || multiplier < 1 || multiplier > MAX_HAND_MULTIPLIER || reserved < 0) {
+export function settlePlayerLoss(bankroll, stake, multiplier, reserved, maxMultiplier = MAX_HAND_MULTIPLIER) {
+  if (![bankroll, stake, multiplier, reserved].every(Number.isSafeInteger) || bankroll < 0 || stake <= 0 || multiplier < 1 || multiplier > maxMultiplier || reserved < 0) {
     throw new RangeError('Invalid settlement amounts');
   }
   const requested = stake * multiplier;

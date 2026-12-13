@@ -15,6 +15,7 @@ import 'big2_result_overlay.dart';
 import 'big2_table.dart';
 import 'card_shuffle_animation.dart';
 import 'game_rooms_shell.dart';
+import 'game_table_style.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // ဘစ်ဂျူး (Big 2) at the table. There is no banker here: two to four players put the worst the game
@@ -250,7 +251,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
   Widget build(BuildContext context) {
     if (table == null) {
       return Scaffold(
-        backgroundColor: ShanPalette.nightBg,
+        backgroundColor: GameTableStyle.big2.nightBg,
         body: Center(child: error == null
             ? const CircularProgressIndicator()
             : Text('ရယူ၍မရပါ: $error', style: const TextStyle(color: Colors.white70))),
@@ -275,7 +276,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
       canPop: false,
       onPopInvokedWithResult: (didPop, _) { if (!didPop && !busy) _leave(); },
       child: Scaffold(
-      backgroundColor: ShanPalette.nightBg,
+      backgroundColor: GameTableStyle.big2.nightBg,
       endDrawer: _drawer(room, members, me),
       // The table above, the buttons below it: nothing is laid over the player's own cards, which
       // is where they have to be able to see and tap every one of thirteen.

@@ -36,10 +36,28 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
     if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
   }
 
+  GameTableKind get _kind {
+    switch (widget.game) {
+      case 'ရာရှင်':
+        return GameTableKind.russian;
+      case 'ဘူကြီး':
+        return GameTableKind.boogyi;
+      case 'ဘစ်ဂျူး':
+      case 'Big 2':
+        return GameTableKind.big2;
+      case 'ပိုကာ':
+        return GameTableKind.rummy;
+      default:
+        return GameTableKind.shan;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final russian = widget.game == 'ရာရှင်';
     final boogyi = widget.game == 'ဘူကြီး';
+    final kind = _kind;
+    final theme = GameTableStyle.theme(kind);
     final accent = boogyi
         ? const Color(0xffff6b7a)
         : russian
@@ -47,9 +65,9 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
             : const Color(0xffffdc91);
 
     return Scaffold(
-      backgroundColor: const Color(0xff050c09),
+      backgroundColor: theme.nightBg,
       body: Container(
-        decoration: GameTableStyle.background,
+        decoration: GameTableStyle.backgroundFor(kind),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
@@ -74,7 +92,7 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
                 child: LayoutBuilder(builder: (context, box) {
                   return Container(
                     width: double.infinity,
-                    decoration: GameTableStyle.felt(box.maxWidth, box.maxHeight),
+                    decoration: GameTableStyle.felt(kind, box.maxWidth, box.maxHeight),
                     clipBehavior: Clip.antiAlias,
                     child: Stack(children: [
                       Positioned.fill(

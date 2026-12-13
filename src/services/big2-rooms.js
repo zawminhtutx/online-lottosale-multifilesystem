@@ -4,6 +4,9 @@ import { MAX_PLAYERS, MIN_PLAYERS } from './big2-cards.js';
 import { assertRoomStakes, big2Settings } from './big2-settings.js';
 import { big2BotIds, fillBig2BotSeats } from './big2-bot.js';
 import { standInForBig2Seat } from './big2-game.js';
+import {
+  BIG2_PRESENCE_TTL_MS, clearBig2Presence, hasBig2Presence, renewBig2Presence,
+} from './big2-presence.js';
 
 // Big 2 tables. Two kinds, as the other game's rooms have:
 //
@@ -111,6 +114,7 @@ export async function joinBig2Room(tx, roomId, userId) {
   const room = await one(tx, `SELECT id, seats FROM big2_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
   if (await one(tx, 'SELECT user_id FROM big2_room_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) {
+    await renewBig2Presence(tx, roomId, userId);
     return big2Room(tx, roomId);
   }
   // A game under way is played out by the players who were dealt in; the new seat plays from the
@@ -122,6 +126,7 @@ export async function joinBig2Room(tx, roomId, userId) {
     .filter((row) => !bots.includes(Number(row.user_id)));
   if (people.length >= Number(room.seats)) throw badRequest(`စားပွဲ ပြည့်နေပါသည် — အများဆုံး ${room.seats} ဦး`);
   await tx.execute({ sql: 'INSERT INTO big2_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  await renewBig2Presence(tx, roomId, userId);
   await fillBig2BotSeats(tx, roomId);
   return big2Room(tx, roomId);
 }
@@ -138,8 +143,37 @@ export async function leaveBig2Room(tx, roomId, userId) {
     WHERE g.room_id = ? AND g.status = 'playing' AND s.user_id = ?`, [roomId, userId]);
   if (playing) await standInForBig2Seat(tx, Number(playing.id), userId);
   await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  await clearBig2Presence(tx, roomId, userId);
   await fillBig2BotSeats(tx, roomId);
   return { ok: true, stood_in: Boolean(playing) };
+}
+
+// Public tables: drop app-killed waiting humans. Mid-hand seats stay so stand-in can finish.
+export async function pruneOfflineBig2PublicMembers(tx, now = Date.now()) {
+  if (!await one(tx, "SELECT name FROM sqlite_master WHERE type='table' AND name='big2_room_presence'")) return 0;
+  const bots = new Set(await big2BotIds(tx));
+  const rooms = await all(tx, "SELECT id FROM big2_rooms WHERE kind = 'public' AND status = 'open'");
+  let removed = 0;
+  for (const room of rooms) {
+    const active = await one(tx, `SELECT id FROM big2_games WHERE room_id = ? AND status = 'playing'`, [room.id]);
+    const members = await all(tx, 'SELECT user_id FROM big2_room_members WHERE room_id = ?', [room.id]);
+    for (const row of members) {
+      const userId = Number(row.user_id);
+      if (bots.has(userId)) continue;
+      if (await hasBig2Presence(tx, room.id, userId, now, BIG2_PRESENCE_TTL_MS)) continue;
+      if (active) {
+        const inHand = await one(tx, 'SELECT user_id FROM big2_game_seats WHERE game_id = ? AND user_id = ?',
+          [active.id, userId]);
+        if (inHand) continue;
+      }
+      await tx.execute({ sql: 'DELETE FROM big2_room_members WHERE room_id = ? AND user_id = ?',
+        args: [room.id, userId] });
+      await clearBig2Presence(tx, room.id, userId);
+      removed += 1;
+    }
+    await fillBig2BotSeats(tx, room.id);
+  }
+  return removed;
 }
 
 export async function closeBig2Room(tx, roomId, { userId = null, admin = false } = {}) {

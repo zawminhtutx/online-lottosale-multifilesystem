@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { all, db, one, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
 import { currentShanFees, defaultShanFees } from '../services/shan-fees.js';
+import { defaultShanRates, maxShanMultiplier, normalizeShanRates, SHAN_RATE_BOUNDS } from '../services/shan-rates.js';
 import { moveShanHouseFunds } from '../services/shan-house-wallet.js';
 import { canCoverMinimumBet } from '../services/shan-settlement.js';
 import { badRequest } from '../errors.js';
@@ -13,6 +14,8 @@ import { cashoutFeePercent } from '../services/game-points.js';
 
 export const router = Router();
 const key = 'shan_bot_settings';
+const rateField = (keyName) => z.number().int()
+  .min(SHAN_RATE_BOUNDS[keyName][0]).max(SHAN_RATE_BOUNDS[keyName][1]).optional();
 const schema = z.object({
   bankroll: z.number().int().min(50).max(1000000000),
   mode: z.enum(['auto', 'manual', 'target']),
@@ -23,9 +26,15 @@ const schema = z.object({
   player_win_fee_percent: z.number().int().min(0).max(100).optional(),
   banker_profit_fee_percent: z.number().int().min(0).max(100).optional(),
   minimum_bet_percent: z.number().int().min(1).max(33).optional(),
+  pair_times: rateField('pair_times'),
+  three_suit_times: rateField('three_suit_times'),
+  trips_times: rateField('trips_times'),
 }).strict().refine((value) => value.mode !== 'target' || value.player_win_target !== undefined, { message: 'Target is required in target mode' });
 // Initial values are placeholders for local testing; the admin can change them.
-const defaults = { bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, minimum_bet_percent: 10, ...defaultShanFees };
+const defaults = {
+  bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, minimum_bet_percent: 10,
+  ...defaultShanFees, ...defaultShanRates,
+};
 
 router.get('/fees', requireRole('user', 'agent', 'master', 'admin'), async (_req, res) => res.json(await currentShanFees(db)));
 
@@ -152,10 +161,20 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
   const currentFees = await currentShanFees(db);
   const previous = await one(db, 'SELECT value FROM settings WHERE key = ?', [key]);
   const legacy = previous ? JSON.parse(previous.value) : {};
-  const settings = { ...parsed, player_win_fee_percent: parsed.player_win_fee_percent ?? currentFees.player_win_fee_percent,
+  const priorRates = normalizeShanRates(legacy);
+  const settings = {
+    ...parsed,
+    player_win_fee_percent: parsed.player_win_fee_percent ?? currentFees.player_win_fee_percent,
     banker_profit_fee_percent: parsed.banker_profit_fee_percent ?? currentFees.banker_profit_fee_percent,
-    minimum_bet_percent: parsed.minimum_bet_percent ?? (previous ? JSON.parse(previous.value).minimum_bet_percent : null) ?? 10 };
-  if (!canCoverMinimumBet(settings.bankroll, settings.bankroll, settings.minimum_bet_percent)) throw badRequest('Bankroll is too small for the configured minimum and maximum multiplier');
+    minimum_bet_percent: parsed.minimum_bet_percent ?? legacy.minimum_bet_percent ?? 10,
+    pair_times: parsed.pair_times ?? priorRates.pair_times,
+    three_suit_times: parsed.three_suit_times ?? priorRates.three_suit_times,
+    trips_times: parsed.trips_times ?? priorRates.trips_times,
+  };
+  const maxMult = maxShanMultiplier(settings);
+  if (!canCoverMinimumBet(settings.bankroll, settings.bankroll, settings.minimum_bet_percent, maxMult)) {
+    throw badRequest('Bankroll is too small for the configured minimum and maximum multiplier');
+  }
   await db.execute({
     sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,

@@ -41,7 +41,7 @@ describe('boogyi settle vs banker matrix', () => {
     assert.ok(compareHands(boogyi, nine) > 0);
     assert.ok(compareHands(buLay, nine) > 0);
     assert.ok(compareHands(boogyi, buLay) > 0);
-    assert.equal(settleVsBanker(boogyi, nine, 100).amount, 100);
+    assert.equal(settleVsBanker(boogyi, nine, 100).amount, 500); // ဘူကြီး pays boogyi_times (default 5×)
   });
 
   it('both ပျက် still compare poke', () => {

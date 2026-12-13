@@ -4,6 +4,7 @@ import { restartRummyAfterWrongShow } from './restart-round.js';
 import { readRummySettings } from './settings.js';
 import { readRummyRound, writeRummyRound } from './store.js';
 import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
+import { pruneOfflineRummyPublicMembers } from './rooms.js';
 import { settleRummyAbandonment } from './settle-round.js';
 import { advanceRummyBots } from './bot-runner.js';
 import { settleMissedRummyWin } from './actions.js';
@@ -72,7 +73,14 @@ export function startRummyRecovery() {
   const timer = setInterval(async () => {
     if (running) return;
     running = true;
-    try { await recoverRummyDisconnects(); await recoverRummyRestarts(); await recoverRummyMissedWins(); await recoverRummyBotTurns(); }
+    try {
+      await recoverRummyDisconnects();
+      try { await withTransaction((tx) => pruneOfflineRummyPublicMembers(tx)); }
+      catch (error) { console.error('Rummy public seat prune failed:', error); }
+      await recoverRummyRestarts();
+      await recoverRummyMissedWins();
+      await recoverRummyBotTurns();
+    }
     catch (error) { console.error('Rummy recovery failed:', error); }
     finally { running = false; }
   }, 1000);

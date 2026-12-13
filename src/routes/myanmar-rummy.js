@@ -14,7 +14,7 @@ import { restartRummyAfterWrongShow } from '../games/myanmar-rummy/restart-round
 import { readRummySettings, saveRummySettings } from '../games/myanmar-rummy/settings.js';
 import { startRummyRoundWithHolds } from '../games/myanmar-rummy/start-round.js';
 import { readRummyRound } from '../games/myanmar-rummy/store.js';
-import { renewRummyPresence, requireRummyPresenceCurrent } from '../games/myanmar-rummy/presence.js';
+import { renewRummyPresence, renewRummyRoomPresence, requireRummyPresenceCurrent } from '../games/myanmar-rummy/presence.js';
 
 // Same idea as Big 2: after a human move (or on a poll that finds a bot to move), consecutive bot
 // seats play immediately so the table never sits idle waiting for the recovery timer.
@@ -113,6 +113,7 @@ players.post('/rooms/:roomId/presence', async (req, res) => {
   const roomId = id.parse(req.params.roomId);
   await withTransaction(async (tx) => {
     if (!await one(tx, 'SELECT 1 FROM myanmar_rummy_members WHERE room_id=? AND user_id=?', [roomId, req.user.id])) throw forbidden();
+    await renewRummyRoomPresence(tx, roomId, req.user.id);
     const row = await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id=?
       AND phase IN ('turn_draw','turn_discard') ORDER BY id DESC LIMIT 1`, [roomId]);
     if (row) await renewRummyPresence(tx, Number(row.id), req.user.id);
@@ -124,6 +125,7 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const room = await one(db, "SELECT id,name,kind,seats,owner_id,settings_json FROM myanmar_rummy_rooms WHERE id=? AND status='open'", [roomId]);
   if (!room) throw notFound();
   if (!await one(db, 'SELECT 1 FROM myanmar_rummy_members WHERE room_id=? AND user_id=?', [roomId, req.user.id])) throw forbidden();
+  await renewRummyRoomPresence(db, roomId, req.user.id).catch(() => null);
   const members = await all(db, `SELECT u.id,u.name,u.name_mm,u.username,
     EXISTS(SELECT 1 FROM settings WHERE key GLOB 'rummy_bot_[0-9]*' AND CAST(value AS INTEGER)=u.id) AS bot FROM myanmar_rummy_members m
     JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at,m.user_id`, [roomId]);

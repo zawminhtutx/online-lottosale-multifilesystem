@@ -50,6 +50,10 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
     final bankerAskSeconds = TextEditingController(text: '${asInt(settings['banker_ask_seconds'])}');
     final bettingSeconds = TextEditingController(text: '${asInt(settings['betting_seconds'])}');
     final showdownSeconds = TextEditingController(text: '${asInt(settings['showdown_seconds'])}');
+    final suitOrPair = TextEditingController(text: '${asInt(settings['suit_or_pair_times'] ?? 2)}');
+    final suitedFive = TextEditingController(text: '${asInt(settings['suited_five_times'] ?? 5)}');
+    final buLay = TextEditingController(text: '${asInt(settings['bu_lay_times'] ?? 3)}');
+    final boogyiTimes = TextEditingController(text: '${asInt(settings['boogyi_times'] ?? 5)}');
     var enabled = settings['enabled'] == true;
     final save = await showDialog<bool>(
       context: context,
@@ -78,6 +82,19 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
             decoration: const InputDecoration(labelText: 'လောင်းချိန် (စက္ကန့်)')),
           TextField(controller: showdownSeconds, keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'ရလဒ်ပြချိန် (စက္ကန့်)')),
+          const SizedBox(height: 8),
+          const Align(alignment: Alignment.centerLeft, child: Text('လျော်ငွေ အဆ',
+            style: TextStyle(fontWeight: FontWeight.w700))),
+          const Text('ပြောင်းလဲမှုသည် ပွဲအသစ်မှ စ၍ သက်ရောက်မည်။',
+            style: TextStyle(color: Colors.black54, fontSize: 12.5)),
+          TextField(controller: suitOrPair, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'အပွင့်တူ အပေါ်၂ / ကပ် အဆ', helperText: 'ပုံမှန် ၂ ဆ')),
+          TextField(controller: suitedFive, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'အပွင့်တူ အပေါ်၂+အောက်၃ အဆ', helperText: 'ပုံမှန် ၅ ဆ')),
+          TextField(controller: buLay, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'ဘူးလေး အဆ', helperText: 'ပုံမှန် ၃ ဆ')),
+          TextField(controller: boogyiTimes, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'ဘူကြီး အဆ', helperText: 'ပုံမှန် ၅ ဆ')),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
@@ -95,6 +112,10 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
       'banker_ask_seconds': int.tryParse(bankerAskSeconds.text.trim()) ?? 15,
       'betting_seconds': int.tryParse(bettingSeconds.text.trim()) ?? 20,
       'showdown_seconds': int.tryParse(showdownSeconds.text.trim()) ?? 8,
+      'suit_or_pair_times': int.tryParse(suitOrPair.text.trim()) ?? 2,
+      'suited_five_times': int.tryParse(suitedFive.text.trim()) ?? 5,
+      'bu_lay_times': int.tryParse(buLay.text.trim()) ?? 3,
+      'boogyi_times': int.tryParse(boogyiTimes.text.trim()) ?? 5,
     }), 'ဘူကြီး settings သိမ်းပြီးပါပြီ');
   }
 

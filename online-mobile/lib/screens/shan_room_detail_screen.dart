@@ -15,6 +15,7 @@ import 'shan_table.dart';
 import '../widgets/shan/shan_action_button.dart';
 import '../widgets/shan/shan_chip_stack.dart';
 import '../widgets/shan/shan_palette.dart';
+import 'game_table_style.dart';
 import 'shan_catch_animation.dart';
 import 'card_shuffle_animation.dart';
 import 'qr_scan_screen.dart';
@@ -804,7 +805,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: ShanPalette.nightBg,
+    backgroundColor: GameTableStyle.shan.nightBg,
     body: FutureBuilder<dynamic>(future: _room, builder: (context, roomSnapshot) {
       if (!roomSnapshot.hasData) return const Center(child: CircularProgressIndicator());
       return FutureBuilder<dynamic>(future: _game, builder: (context, gameSnapshot) {
@@ -1121,7 +1122,7 @@ class _AmountDialogState extends State<_AmountDialog> {
             gradient: const LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xff1a3d2a), ShanPalette.nightMid, ShanPalette.nightBg],
+              colors: [ShanPalette.nightMid, ShanPalette.nightBg, Color(0xff030605)],
             ),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: ShanPalette.rail, width: 2.4),

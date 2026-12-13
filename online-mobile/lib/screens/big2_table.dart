@@ -50,7 +50,7 @@ class Big2Table extends StatelessWidget {
     final seats = players.where((player) => player['user_id'] != userId).toList();
 
     return Container(
-      decoration: GameTableStyle.background,
+      decoration: GameTableStyle.backgroundFor(GameTableKind.big2),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 46, 12, 8),
         child: LayoutBuilder(builder: (context, constraints) {
@@ -59,7 +59,7 @@ class Big2Table extends StatelessWidget {
           return Stack(children: [
             // The felt itself, with what is on the table in the middle of it.
             Positioned.fill(left: constraints.maxWidth * .13, right: constraints.maxWidth * .13, child: Container(
-              decoration: GameTableStyle.felt(constraints.maxWidth, constraints.maxHeight),
+              decoration: GameTableStyle.felt(GameTableKind.big2, constraints.maxWidth, constraints.maxHeight),
               child: Padding(
                 padding: EdgeInsets.only(bottom: cardHeight * .9),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [

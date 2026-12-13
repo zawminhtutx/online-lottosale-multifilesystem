@@ -10,6 +10,7 @@ import {
   big2Lobby, big2Room, big2RoomTerms, closeBig2Room, createBig2Room, joinBig2Room, leaveBig2Room, openBig2Rooms,
   updateBig2Room,
 } from '../services/big2-rooms.js';
+import { renewBig2Presence } from '../services/big2-presence.js';
 import {
   advanceBig2Bots, advanceBig2IfIdle, big2GameResult, passBig2, playBig2Cards, publicGame, resumeBig2Seat,
   startBig2Game,
@@ -135,6 +136,8 @@ players.get('/rooms/:roomId/table', async (req, res) => {
     WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, req.user.id]);
   const room = await big2Room(db, roomId);
   if (!room || room.status !== 'open') throw notFound('Room not found');
+  // Foreground table polling renews presence so a temporary WS drop cannot ghost-kick.
+  if (seated) await renewBig2Presence(db, roomId, req.user.id).catch(() => null);
   if (room.playing) {
     // The table moves itself on when it is read: a seat that has let its window run out is stood
     // in for, and every bot — the house's own and the ones standing in — takes its turn. Reading

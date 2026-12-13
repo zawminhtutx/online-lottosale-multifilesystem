@@ -7,6 +7,7 @@ import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from
 import { bankerTurnIsOver } from './shan-settlement.js';
 import { advancePlayerTurn, requirePlayerTurn } from './shan-player-turn.js';
 import { playerTurnSeconds } from './shan-bet-policy.js';
+import { shanTurnRates } from './shan-rates.js';
 
 // Private state must never be returned to clients; each client may only receive
 // their own cards. Call both functions inside a write transaction.
@@ -69,7 +70,7 @@ export async function retirePlayerSeat(tx, { handId, userId }) {
 // Only trusted server code may call this; the request layer must authorize the
 // current banker before entering the transaction.
 export async function catchPlayer(tx, { handId, userId }) {
-  const hand = await one(tx, `SELECT private_state FROM shan_hands WHERE id = ? AND status = 'playing'`, [handId]);
+  const hand = await one(tx, `SELECT private_state, turn_id FROM shan_hands WHERE id = ? AND status = 'playing'`, [handId]);
   if (!hand) throw notFound('Active hand not found');
   const bet = await one(tx, `SELECT id, stake FROM shan_bets WHERE hand_id = ? AND user_id = ? AND status = 'held'`, [handId, userId]);
   const state = JSON.parse(hand.private_state);
@@ -80,7 +81,8 @@ export async function catchPlayer(tx, { handId, userId }) {
   const comparison = compareHands(player.cards, state.banker);
   if (comparison === 0) throw badRequest('Hands cannot be ranked');
   const outcome = comparison > 0 ? 'win' : 'loss';
-  const multiplier = handMultiplier(comparison > 0 ? player.cards : state.banker);
+  const rates = await shanTurnRates(tx, hand.turn_id);
+  const multiplier = handMultiplier(comparison > 0 ? player.cards : state.banker, rates);
   if (state.players.length > 1) {
     state.pendingCatches ??= [];
     state.pendingCatches.push({ userId, betId: bet.id, bankerCards: state.banker.map((card) => ({ ...card })),
@@ -137,9 +139,10 @@ export async function finishHand(tx, handId) {
   const losers = results.filter((result) => result.comparison < 0);
   const winners = results.filter((result) => result.comparison > 0).sort((a, b) => compareHands(b.playerCards, a.playerCards));
   const settlements = [];
+  const rates = await shanTurnRates(tx, hand.turn_id);
   for (const result of [...losers, ...winners]) {
     const outcome = result.comparison > 0 ? 'win' : 'loss';
-    const multiplier = handMultiplier(outcome === 'win' ? result.playerCards : result.bankerCards);
+    const multiplier = handMultiplier(outcome === 'win' ? result.playerCards : result.bankerCards, rates);
     const settlement = await settleHeldBet(tx, { betId: result.bet.id, outcome, multiplier, bankerCards: result.bankerCards, playerCards: result.playerCards });
     settlements.push({ userId: result.bet.user_id, outcome, multiplier, ...settlement });
     if (state.players.length >= 1) {

@@ -38,6 +38,10 @@ router.put('/boogyi/settings', requireRole('admin'), async (req, res) => {
     banker_ask_seconds: z.number().int().optional(),
     betting_seconds: z.number().int().optional(),
     showdown_seconds: z.number().int().optional(),
+    suit_or_pair_times: z.number().int().optional(),
+    suited_five_times: z.number().int().optional(),
+    bu_lay_times: z.number().int().optional(),
+    boogyi_times: z.number().int().optional(),
   }).strict().parse(req.body);
   res.json(await withTransaction((tx) => saveBoogyiSettings(tx, patch)));
 });

@@ -197,7 +197,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       return raw is List ? raw.whereType<Map>().toList() : const [];
     }
     return Container(
-      decoration: GameTableStyle.background,
+      decoration: GameTableStyle.backgroundFor(GameTableKind.rummy),
       child: Padding(padding: const EdgeInsets.fromLTRB(12, 46, 12, 8), child: LayoutBuilder(
         builder: (context, constraints) {
           final cardHeight = math.min(constraints.maxHeight * .30,
@@ -210,7 +210,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
           return Stack(children: [
             Positioned.fill(left: constraints.maxWidth * .12, right: constraints.maxWidth * .12,
               top: 5, bottom: cardHeight * .62,
-              child: Container(decoration: GameTableStyle.felt(constraints.maxWidth * .68, constraints.maxHeight * .64),
+              child: Container(decoration: GameTableStyle.felt(GameTableKind.rummy, constraints.maxWidth * .68, constraints.maxHeight * .64),
                 child: Padding(padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
                   Wrap(alignment: WrapAlignment.center, spacing: 6, children: [

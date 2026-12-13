@@ -2,7 +2,10 @@ import { z } from 'zod';
 import { all, one } from '../../db.js';
 import { badRequest, forbidden, notFound } from '../../errors.js';
 import { validateLoneCardRate, validateLoneCardSelection } from './lone-cards.js';
-import { RUMMY_DISCONNECT_GRACE_MS } from './presence.js';
+import {
+  RUMMY_DISCONNECT_GRACE_MS, RUMMY_ROOM_PRESENCE_TTL_MS,
+  clearRummyRoomPresence, hasRummyRoomPresence, renewRummyRoomPresence,
+} from './presence.js';
 import { fillRummyBotSeats, rummyBotIds } from './bot-accounts.js';
 
 // Authenticated routes in src/routes/myanmar-rummy.js call these inside a write transaction.
@@ -65,7 +68,10 @@ export async function createRummyRoom(tx, { actor, room, adminPolicy }) {
 export async function joinRummyRoom(tx, { roomId, userId }) {
   const room = await one(tx, "SELECT id, seats, status, kind FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
   if (!room) throw notFound('Room not found');
-  if (await one(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) return { joined: true, replay: true };
+  if (await one(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) {
+    await renewRummyRoomPresence(tx, roomId, userId);
+    return { joined: true, replay: true };
+  }
   if (await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id = ?
     AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')`, [roomId])) throw badRequest('ပွဲကစားနေစဉ် ဝင်၍မရပါ');
   if (await one(tx, `SELECT m.room_id FROM myanmar_rummy_members m JOIN myanmar_rummy_rooms r ON r.id = m.room_id
@@ -79,6 +85,7 @@ export async function joinRummyRoom(tx, { roomId, userId }) {
     await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id=? AND user_id=?', args: [roomId, bot] });
   }
   await tx.execute({ sql: 'INSERT INTO myanmar_rummy_members(room_id,user_id) VALUES (?,?)', args: [roomId, userId] });
+  await renewRummyRoomPresence(tx, roomId, userId);
   await fillRummyBotSeats(tx, roomId);
   return { joined: true, replay: false };
 }
@@ -102,11 +109,43 @@ export async function leaveRummyRoom(tx, { roomId, userId }) {
   if (room.kind === 'private' && Number(room.owner_id) === userId) {
     await tx.execute({ sql: "UPDATE myanmar_rummy_rooms SET status = 'closed' WHERE id = ?", args: [roomId] });
     await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id = ?', args: [roomId] });
+    await tx.execute({ sql: 'DELETE FROM myanmar_rummy_room_presence WHERE room_id = ?', args: [roomId] });
     return { left: true, closed: true };
   }
   await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  await clearRummyRoomPresence(tx, roomId, userId);
   await fillRummyBotSeats(tx, roomId);
   return { left: true, closed: false };
+}
+
+// Public waiting seats must not keep app-killed clients. Mid-hand players stay until the round
+// settles; the next prune tick then drops them if they never returned.
+export async function pruneOfflineRummyPublicMembers(tx, now = Date.now()) {
+  if (!await one(tx, "SELECT name FROM sqlite_master WHERE type='table' AND name='myanmar_rummy_room_presence'")) return 0;
+  const rooms = await all(tx, "SELECT id FROM myanmar_rummy_rooms WHERE kind = 'public' AND status = 'open'");
+  let removed = 0;
+  for (const room of rooms) {
+    const bots = new Set(await rummyBotIds(tx, room.id));
+    const active = await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id = ?
+      AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')`, [room.id]);
+    const members = await all(tx, 'SELECT user_id FROM myanmar_rummy_members WHERE room_id = ?', [room.id]);
+    for (const row of members) {
+      const userId = Number(row.user_id);
+      if (bots.has(userId)) continue;
+      if (await hasRummyRoomPresence(tx, room.id, userId, now, RUMMY_ROOM_PRESENCE_TTL_MS)) continue;
+      if (active) {
+        const round = await one(tx, 'SELECT state_json FROM myanmar_rummy_rounds WHERE id = ?', [active.id]);
+        const players = round ? (JSON.parse(round.state_json).players ?? []) : [];
+        if (players.includes(userId)) continue;
+      }
+      await tx.execute({ sql: 'DELETE FROM myanmar_rummy_members WHERE room_id = ? AND user_id = ?',
+        args: [room.id, userId] });
+      await clearRummyRoomPresence(tx, room.id, userId);
+      removed += 1;
+    }
+    await fillRummyBotSeats(tx, room.id);
+  }
+  return removed;
 }
 
 async function allRoomMembers(tx, roomId) {

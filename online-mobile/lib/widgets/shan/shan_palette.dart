@@ -22,14 +22,15 @@ abstract final class ShanPalette {
   static const chipBlack = Color(0xff2a2a2a);
   static const bannerWin = Color(0xee1a4d2e);
   static const bannerLose = Color(0xee5b1a1a);
-  static const nightBg = Color(0xff0a1a12);
-  static const nightMid = Color(0xff12261c);
+  // Match felt.jpg outer void — near-black green so the table does not sit on a brighter plate.
+  static const nightBg = Color(0xff050907);
+  static const nightMid = Color(0xff0a140f);
 
   static const background = BoxDecoration(
     gradient: RadialGradient(
-      center: Alignment(0, -.35),
-      radius: 1.2,
-      colors: [Color(0xff1a3d2a), Color(0xff0c1a14), Color(0xff050c09)],
+      center: Alignment(0, -.2),
+      radius: 1.15,
+      colors: [Color(0xff0d1a12), Color(0xff070e0a), Color(0xff030605)],
     ),
   );
 }

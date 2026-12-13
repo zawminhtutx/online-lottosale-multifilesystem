@@ -3,6 +3,7 @@ import { badRequest, notFound } from '../errors.js';
 import { applyGamePoints, gamePointBalance } from './game-points.js';
 import { requiredBetReserve } from './shan-settlement.js';
 import { turnMinimumBetPercent } from './shan-bet-policy.js';
+import { maxShanMultiplier, shanTurnRates } from './shan-rates.js';
 
 // Must be called inside a write transaction. Not exposed as an API until the
 // round settlement and recovery paths are complete.
@@ -33,7 +34,11 @@ export async function holdBet(tx, { handId, userId, stake, requestId }) {
   const user = await one(tx, `SELECT balance FROM users WHERE id = ? AND role IN ('user', 'agent', 'master') AND status = 'active'`, [userId]);
   if (!user) throw notFound('User not found');
   let reserved;
-  try { reserved = requiredBetReserve(stake, await gamePointBalance(tx, userId), hand.initial_bankroll, await turnMinimumBetPercent(tx, hand.turn_id)); }
+  try {
+    const maxMult = maxShanMultiplier(await shanTurnRates(tx, hand.turn_id));
+    reserved = requiredBetReserve(stake, await gamePointBalance(tx, userId), hand.initial_bankroll,
+      await turnMinimumBetPercent(tx, hand.turn_id), maxMult);
+  }
   catch (error) { if (error instanceof RangeError) throw badRequest(error.message); throw error; }
   await applyGamePoints(tx, userId, -reserved, 'bet', { note: `Shan hand ${handId}: reserve` });
   const bet = await one(tx, `INSERT INTO shan_bets(hand_id, user_id, request_id, stake, reserved, status)

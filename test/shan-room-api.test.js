@@ -198,7 +198,11 @@ test('only admin can modify bot configuration', async () => {
   assert.equal((await request('PUT', '/api/shan/settings', admin, { ...settings, bankroll: 49 })).status, 400);
   assert.equal((await request('PUT', '/api/shan/settings', admin, settings)).status, 200);
   // Who banks is no longer one switch here: it is each public room's own setting (migration 041).
-  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...settings, minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5 });
+  const feesAndRates = {
+    minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5,
+    pair_times: 2, three_suit_times: 3, trips_times: 5,
+  };
+  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...settings, ...feesAndRates });
   await db.execute("UPDATE settings SET value = json_set(value, '$.banker_mode', 'rotation') WHERE key = 'shan_bot_settings'");
   assert.equal((await request('GET', '/api/shan/settings', admin)).status, 200);
   assert.equal((await request('PUT', '/api/shan/settings', admin, { ...settings, banker_mode: 'rotation' })).status, 400);
@@ -212,7 +216,7 @@ test('only admin can modify bot configuration', async () => {
   const targetSettings = { ...settings, mode: 'target', player_win_target: 60 };
   assert.equal((await request('PUT', '/api/shan/settings', first, targetSettings)).status, 403);
   assert.equal((await request('PUT', '/api/shan/settings', admin, targetSettings)).status, 200);
-  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...targetSettings, minimum_bet_percent: 10, player_win_fee_percent: 5, banker_profit_fee_percent: 5 });
+  assert.deepEqual((await request('GET', '/api/shan/settings', admin)).body, { ...targetSettings, ...feesAndRates });
   assert.equal((await request('PUT', '/api/shan/settings', admin, settings)).status, 200);
 });
 

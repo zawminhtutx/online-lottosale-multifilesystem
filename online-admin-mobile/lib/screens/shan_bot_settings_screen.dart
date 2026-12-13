@@ -12,6 +12,9 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   final playerFee = TextEditingController();
   final bankerFee = TextEditingController();
   final minimumBetPercent = TextEditingController();
+  final pairTimes = TextEditingController();
+  final threeSuitTimes = TextEditingController();
+  final tripsTimes = TextEditingController();
   List<Map<String, dynamic>> masters = [];
   int standAt = 5;
   int playerWinTarget = 50;
@@ -24,7 +27,11 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { bankroll.dispose(); playerFee.dispose(); bankerFee.dispose(); minimumBetPercent.dispose(); super.dispose(); }
+  void dispose() {
+    bankroll.dispose(); playerFee.dispose(); bankerFee.dispose(); minimumBetPercent.dispose();
+    pairTimes.dispose(); threeSuitTimes.dispose(); tripsTimes.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     try {
@@ -39,6 +46,9 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
         playerFee.text = '${value['player_win_fee_percent'] ?? 5}';
         bankerFee.text = '${value['banker_profit_fee_percent'] ?? 5}';
         minimumBetPercent.text = '${value['minimum_bet_percent'] ?? 10}';
+        pairTimes.text = '${value['pair_times'] ?? 2}';
+        threeSuitTimes.text = '${value['three_suit_times'] ?? 3}';
+        tripsTimes.text = '${value['trips_times'] ?? 5}';
         standAt = value['stand_at'] as int;
         mode = value['mode'] as String;
         playerWinTarget = value['player_win_target'] as int? ?? 50;
@@ -78,8 +88,19 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
       return;
     }
     final minimumRate = int.tryParse(minimumBetPercent.text.trim());
-    if (minimumRate == null || minimumRate < 1 || minimumRate > 33 || ((amount * minimumRate + 99) ~/ 100) * 3 > amount) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အနည်းဆုံးလောင်းကြေးကို ၁% မှ ၃၃% အတွင်း ရွေးပြီး အများဆုံးအလျော် ၃ ဆ ကာမိအောင် မတည်ငွေသတ်မှတ်ပါ')));
+    final pair = int.tryParse(pairTimes.text.trim());
+    final threeSuit = int.tryParse(threeSuitTimes.text.trim());
+    final trips = int.tryParse(tripsTimes.text.trim());
+    final maxMult = [pair ?? 2, threeSuit ?? 3, trips ?? 5].reduce((a, b) => a > b ? a : b);
+    if (minimumRate == null || minimumRate < 1 || minimumRate > 33
+        || ((amount * minimumRate + 99) ~/ 100) * maxMult > amount) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('အနည်းဆုံးလောင်းကြေးကို ၁% မှ ၃၃% အတွင်း ရွေးပြီး အများဆုံးအလျော် $maxMult ဆ ကာမိအောင် မတည်ငွေသတ်မှတ်ပါ')));
+      return;
+    }
+    if (pair == null || threeSuit == null || trips == null
+        || pair < 1 || pair > 20 || threeSuit < 1 || threeSuit > 20 || trips < 1 || trips > 20) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('လျော်ငွေအဆကို ၁ မှ ၂၀ အထိ ကိန်းပြည့်ဖြင့် ထည့်ပါ')));
       return;
     }
     final playerRate = int.tryParse(playerFee.text.trim());
@@ -90,7 +111,20 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
     }
     setState(() => saving = true);
     try {
-      await Api.instance.put('/shan/settings', {'bankroll': amount, 'mode': mode, 'minimum_bet_percent': minimumRate, 'stand_at': standAt, 'catch_enabled': catchEnabled, 'player_win_fee_percent': playerRate, 'banker_profit_fee_percent': bankerRate, if (mode == 'target') 'player_win_target': playerWinTarget, if (mode == 'manual') 'draw_points': drawPoints.toList()..sort()});
+      await Api.instance.put('/shan/settings', {
+        'bankroll': amount,
+        'mode': mode,
+        'minimum_bet_percent': minimumRate,
+        'stand_at': standAt,
+        'catch_enabled': catchEnabled,
+        'player_win_fee_percent': playerRate,
+        'banker_profit_fee_percent': bankerRate,
+        'pair_times': pair,
+        'three_suit_times': threeSuit,
+        'trips_times': trips,
+        if (mode == 'target') 'player_win_target': playerWinTarget,
+        if (mode == 'manual') 'draw_points': drawPoints.toList()..sort(),
+      });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('သိမ်းဆည်းပြီးပါပြီ')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -121,9 +155,17 @@ class _ShanBotSettingsScreenState extends State<ShanBotSettingsScreen> {
             subtitle: Text(asInt(master['point_card_access']) == 1 ? 'ကဒ် ထုတ်ရောင်းနိုင်သည်' : 'ကဒ် ထုတ်ရောင်းခွင့် မရှိ'),
           ),
         const SizedBox(height: 16),
-        const Text('အကောက်နှုန်းများသည် ဒိုင်အလှည့်အသစ် စသည့်အခါ သက်ရောက်မည်။'),
+        const Text('အကောက်နှုန်းနှင့် လျော်ငွေအဆများသည် ဒိုင်အလှည့်အသစ် စသည့်အခါ သက်ရောက်မည်။'),
         TextField(controller: playerFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Player အနိုင်ငွေ အကောက် (%)', suffixText: '%')),
         TextField(controller: bankerFee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'ဒိုင်အလှည့်ပြီး အမြတ်အကောက် (%)', suffixText: '%')),
+        const SizedBox(height: 16),
+        Text('လျော်ငွေ အဆ', style: Theme.of(context).textTheme.titleMedium),
+        TextField(controller: pairTimes, keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'အရောင်တူ ၂ / ကပ် အဆ', helperText: 'ပုံမှန် ၂ ဆ')),
+        TextField(controller: threeSuitTimes, keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'အရောင်တူ သုံးချပ် အဆ', helperText: 'ပုံမှန် ၃ ဆ')),
+        TextField(controller: tripsTimes, keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '၃လုံးတူ အဆ', helperText: 'ပုံမှန် ၅ ဆ')),
         const SizedBox(height: 16),
         // ဒိုင်စနစ် is each room's own setting now, picked when the admin opens a public room
         // (Game Room → ကစားခန်းများ), so it is no longer one switch for the whole system.

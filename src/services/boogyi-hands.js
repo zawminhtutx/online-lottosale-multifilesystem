@@ -1,4 +1,5 @@
 import { isCard } from './boogyi-cards.js';
+import { BOOGYI_DEFAULTS, boogyiPayoutRates } from './boogyi-settings.js';
 
 // ဘူကြီး hand reading: ဖြစ်/ပျက်, ပေါက်, ဘူကြီး, ဘူးလေး, suit double/quintuple, compare.
 
@@ -66,23 +67,23 @@ export function isBottomFlush(bottom) {
   return bottom[0].suit === bottom[1].suit && bottom[1].suit === bottom[2].suit;
 }
 
-// Public-table အဆ: အပွင့်တူ အပေါ်၂ / ကပ် → ×2; အပွင့်တူ အောက်၃+အပေါ်၂ → ×5;
-// ဘူးလေး (ဖြစ် + sum ≤ 11) → ×3; ဘူကြီး (ဖြစ် + poke 0) → ×5. Suit/pair and special odds do not
-// stack — the higher figure wins.
-export function handMultiplier(top, bottom) {
+// Public-table အဆ from admin settings (defaults: suit/pair ×2, suited-five ×5, ဘူးလေး ×3,
+// ဘူကြီး ×5). Suit/pair and special odds do not stack — the higher figure wins.
+export function handMultiplier(top, bottom, rates = BOOGYI_DEFAULTS) {
+  const odds = boogyiPayoutRates(rates);
   let mult = 1;
   const topSuit = isTopSuited(top);
   const bottomFlush = isBottomFlush(bottom);
-  if (topSuit && bottomFlush) mult = 5;
-  else if (topSuit || isTopPair(top)) mult = 2;
-  if (isValidBottom(bottom) && poke(top) === 0) return Math.max(mult, 5);
-  if (isValidBottom(bottom) && handSum(top, bottom) <= 11) return Math.max(mult, 3);
+  if (topSuit && bottomFlush) mult = odds.suited_five_times;
+  else if (topSuit || isTopPair(top)) mult = odds.suit_or_pair_times;
+  if (isValidBottom(bottom) && poke(top) === 0) return Math.max(mult, odds.boogyi_times);
+  if (isValidBottom(bottom) && handSum(top, bottom) <= 11) return Math.max(mult, odds.bu_lay_times);
   return mult;
 }
 
 /** @deprecated prefer handMultiplier — true when mult ≥ 2 */
-export function isDoubled(top, bottom = null) {
-  if (bottom) return handMultiplier(top, bottom) >= 2;
+export function isDoubled(top, bottom = null, rates = BOOGYI_DEFAULTS) {
+  if (bottom) return handMultiplier(top, bottom, rates) >= 2;
   return isTopSuited(top) || isTopPair(top);
 }
 
@@ -96,10 +97,10 @@ export function isBuLayHand(top, bottom) {
   return handSum(top, bottom) <= 11;
 }
 
-export function readHand(top, bottom) {
+export function readHand(top, bottom, rates = BOOGYI_DEFAULTS) {
   const valid = isValidBottom(bottom);
   const p = poke(top);
-  const mult = handMultiplier(top, bottom);
+  const mult = handMultiplier(top, bottom, rates);
   const boogyi = valid && p === 0;
   const buLay = isBuLayHand(top, bottom);
   return {
@@ -164,7 +165,7 @@ export function compareHands(a, b) {
 }
 
 // Prefer ဖြစ်, then ဘူကြီး, then ဘူးလေး, then highest poke, then high card / suit.
-export function autoArrange(cards) {
+export function autoArrange(cards, rates = BOOGYI_DEFAULTS) {
   if (!Array.isArray(cards) || cards.length !== 5 || !cards.every(isCard)) {
     throw new RangeError('Need five cards');
   }
@@ -174,7 +175,7 @@ export function autoArrange(cards) {
     for (let j = i + 1; j < 5; j += 1) {
       const top = [cards[i], cards[j]];
       const bottom = cards.filter((_, idx) => idx !== i && idx !== j);
-      const read = readHand(top, bottom);
+      const read = readHand(top, bottom, rates);
       const ordered = [...top].sort((a, b) => {
         const rd = rankHighIndex(b.rank) - rankHighIndex(a.rank);
         return rd !== 0 ? rd : suitHighIndex(b.suit) - suitHighIndex(a.suit);
@@ -221,11 +222,11 @@ export function loadMult(stored) {
 }
 
 // Settlement between player and banker. Amount uses the winner's hand multiplier.
-export function settleVsBanker(playerHand, bankerHand, bet) {
+export function settleVsBanker(playerHand, bankerHand, bet, rates = BOOGYI_DEFAULTS) {
   const cmp = compareHands(playerHand, bankerHand);
   if (cmp === 0) return { winner: 'push', mult: 1, amount: 0 };
   const winnerHand = cmp > 0 ? playerHand : bankerHand;
-  const mult = handMultiplier(winnerHand.top, winnerHand.bottom);
+  const mult = handMultiplier(winnerHand.top, winnerHand.bottom, rates);
   const amount = cmp > 0 ? bet * mult : -(bet * mult);
   return { winner: cmp > 0 ? 'player' : 'banker', mult, amount };
 }

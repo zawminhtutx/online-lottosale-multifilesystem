@@ -13,6 +13,7 @@ import '../widgets/shan/shan_action_button.dart';
 import '../widgets/shan/shan_palette.dart';
 import 'card_shuffle_animation.dart';
 import 'game_rooms_shell.dart';
+import 'game_table_style.dart';
 import 'russian_deal_animation.dart';
 import 'russian_arrange.dart';
 import 'russian_table.dart';
@@ -711,7 +712,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   Widget build(BuildContext context) {
     if (table == null) {
       return Scaffold(
-        backgroundColor: ShanPalette.nightBg,
+        backgroundColor: GameTableStyle.russian.nightBg,
         body: Center(
           child: error == null
               ? const CircularProgressIndicator()
@@ -736,7 +737,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
         if (!didPop && !busy) _leave();
       },
       child: Scaffold(
-        backgroundColor: ShanPalette.nightBg,
+        backgroundColor: GameTableStyle.russian.nightBg,
         endDrawer: _drawer(room, me),
         body: Column(
           children: [

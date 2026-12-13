@@ -5,6 +5,9 @@ import { assertRussianStakes, russianRates, russianSettings, russianTimes } from
 import { fillRussianBotSeats, russianBotIds } from './russian-bot.js';
 import { russianMaximumLoss } from './russian-scoring.js';
 import { resetRussianGameForEmptyRoom } from './russian-game.js';
+import {
+  RUSSIAN_PRESENCE_TTL_MS, clearRussianPresence, hasRussianPresence, renewRussianPresence,
+} from './russian-presence.js';
 
 // ရာရှင် tables. Two kinds, as both other games' rooms have:
 //
@@ -160,6 +163,7 @@ export async function joinRussianRoom(tx, roomId, userId) {
   const room = await one(tx, `SELECT id, seats FROM russian_rooms WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
   if (await one(tx, 'SELECT user_id FROM russian_room_members WHERE room_id = ? AND user_id = ?', [roomId, userId])) {
+    await renewRussianPresence(tx, roomId, userId);
     await fillRussianBotSeats(tx, roomId);
     return russianRoom(tx, roomId);
   }
@@ -170,6 +174,7 @@ export async function joinRussianRoom(tx, roomId, userId) {
     .filter((row) => !bots.includes(Number(row.user_id)));
   if (people.length >= Number(room.seats)) throw badRequest(`စားပွဲ ပြည့်နေပါသည် — အများဆုံး ${room.seats} ဦး`);
   await tx.execute({ sql: 'INSERT INTO russian_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  await renewRussianPresence(tx, roomId, userId);
   await fillRussianBotSeats(tx, roomId);
   return russianRoom(tx, roomId);
 }
@@ -182,12 +187,50 @@ export async function leaveRussianRoom(tx, roomId, userId) {
   // Once no real player remains, cancel an arranging hand and return its holds; the room can then
   // be joined again with bot seats recalculated for the new players.
   await tx.execute({ sql: 'DELETE FROM russian_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, userId] });
+  await clearRussianPresence(tx, roomId, userId);
   const bots = await russianBotIds(tx);
   const people = await one(tx, `SELECT COUNT(*) AS n FROM russian_room_members
     WHERE room_id = ? AND user_id NOT IN (${bots.map(() => '?').join(',')})`, [roomId, ...bots]);
   if (Number(people.n) === 0) await resetRussianGameForEmptyRoom(tx, roomId);
   await fillRussianBotSeats(tx, roomId);
   return { ok: true };
+}
+
+// Public tables: drop humans who closed the app without leaving. Mid-hand seats stay until settle.
+export async function pruneOfflineRussianPublicMembers(tx, now = Date.now()) {
+  if (!await one(tx, "SELECT name FROM sqlite_master WHERE type='table' AND name='russian_room_presence'")) return 0;
+  const bots = new Set(await russianBotIds(tx));
+  const rooms = await all(tx, "SELECT id FROM russian_rooms WHERE kind = 'public' AND status = 'open'");
+  let removed = 0;
+  for (const room of rooms) {
+    let roomRemoved = 0;
+    const active = await one(tx, `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [room.id]);
+    const members = await all(tx, 'SELECT user_id FROM russian_room_members WHERE room_id = ?', [room.id]);
+    for (const row of members) {
+      const userId = Number(row.user_id);
+      if (bots.has(userId)) continue;
+      if (await hasRussianPresence(tx, room.id, userId, now, RUSSIAN_PRESENCE_TTL_MS)) continue;
+      if (active) {
+        const inHand = await one(tx, 'SELECT user_id FROM russian_game_seats WHERE game_id = ? AND user_id = ?',
+          [active.id, userId]);
+        if (inHand) continue;
+      }
+      await tx.execute({ sql: 'DELETE FROM russian_room_members WHERE room_id = ? AND user_id = ?',
+        args: [room.id, userId] });
+      await clearRussianPresence(tx, room.id, userId);
+      roomRemoved += 1;
+    }
+    if (roomRemoved) {
+      const remaining = bots.size
+        ? await one(tx, `SELECT COUNT(*) AS n FROM russian_room_members
+            WHERE room_id = ? AND user_id NOT IN (${[...bots].map(() => '?').join(',')})`, [room.id, ...bots])
+        : await one(tx, 'SELECT COUNT(*) AS n FROM russian_room_members WHERE room_id = ?', [room.id]);
+      if (Number(remaining.n) === 0) await resetRussianGameForEmptyRoom(tx, room.id);
+      removed += roomRemoved;
+    }
+    await fillRussianBotSeats(tx, room.id);
+  }
+  return removed;
 }
 
 export async function closeRussianRoom(tx, roomId, { userId = null, admin = false } = {}) {

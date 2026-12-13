@@ -16,6 +16,7 @@ import { bettingSeconds, nextHandSeconds, playerTurnSeconds, turnMinimumBetPerce
 import { kickIdleLoneBettor } from './shan-idle-bettors.js';
 import { closeExpiredShanRooms } from './shan-room-time.js';
 import { minimumBet } from './shan-settlement.js';
+import { maxShanMultiplier, shanTurnRates } from './shan-rates.js';
 
 export const localClockStartedAt = Date.now();
 function sqliteTime(value) {
@@ -139,7 +140,8 @@ export async function reconcileLocalBotClock(now = Date.now(), startedAt = local
       AND NOT EXISTS (SELECT 1 FROM shan_bets b WHERE b.hand_id = h.id AND b.request_id = 'local_bot_hand_' || h.id || '_request')
       AND (? IS NULL OR EXISTS (SELECT 1 FROM settings s WHERE s.key = ? AND s.value = CAST(t.room_id AS TEXT)))`, [roomSettingKey, roomSettingKey]);
   for (const hand of humanHands) {
-    if (available !== null && available < minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(db, hand.turn_id)) * 5) continue;
+    const maxMult = maxShanMultiplier(await shanTurnRates(db, hand.turn_id));
+    if (available !== null && available < minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(db, hand.turn_id)) * maxMult) continue;
     await withTransaction((tx) => addLocalPublicBotBet(tx, hand.id, roomSettingKey));
   }
   // A human banker is not left holding the table up. Two backstops, both at the window the admin

@@ -11,6 +11,7 @@ import {
   closeRussianRoom, createRussianRoom, joinRussianRoom, leaveRussianRoom, openRussianRooms, russianLobby,
   russianRoom, updateRussianRoom,
 } from '../services/russian-rooms.js';
+import { renewRussianPresence } from '../services/russian-presence.js';
 import {
   advanceRussianGame, arrangeRussianSeat, closeRussianResult, publicRussianGame, russianGameResult, russianGameRow,
   russianGameSeats, startRussianGame, suggestRussianArrangement,
@@ -168,6 +169,8 @@ players.get('/rooms/:roomId/table', async (req, res) => {
     WHERE m.room_id = ? AND m.user_id = ? AND r.status = 'open'`, [roomId, req.user.id]);
   let room = await russianRoom(db, roomId);
   if (!room || room.status !== 'open') throw notFound('Room not found');
+  // Foreground table polling renews presence so a temporary WS drop cannot ghost-kick.
+  if (seated) await renewRussianPresence(db, roomId, req.user.id).catch(() => null);
   if (room.playing) {
     await withTransaction((tx) => advanceRussianGame(tx, room.game_id)).catch(() => null);
     room = await russianRoom(db, roomId);

@@ -482,7 +482,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         if (!didPop) _leave();
       },
       child: Scaffold(
-        backgroundColor: ShanPalette.nightBg,
+        backgroundColor: GameTableStyle.boogyi.nightBg,
         body: SafeArea(
           child: error != null && table == null
               ? Center(child: Text('$error', style: const TextStyle(color: Colors.white70)))
@@ -564,7 +564,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
 
   Widget _tableBody(String? status, int bankerId) {
     return Container(
-      decoration: GameTableStyle.background,
+      decoration: GameTableStyle.backgroundFor(GameTableKind.boogyi),
       child: LayoutBuilder(builder: (context, box) {
         final others = _opponentSeats();
         return Stack(children: [
@@ -574,7 +574,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
             top: 6,
             bottom: 56,
             child: Container(
-              decoration: GameTableStyle.felt(box.maxWidth, box.maxHeight),
+              decoration: GameTableStyle.felt(GameTableKind.boogyi, box.maxWidth, box.maxHeight),
               child: Center(child: _centerPrompt(status)),
             ),
           ),

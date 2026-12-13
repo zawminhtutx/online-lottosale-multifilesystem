@@ -87,6 +87,6 @@ export async function returnBoogyiBot(tx, { gameId, userId }) {
   return balance;
 }
 
-export function arrangeBoogyiHand(cards) {
-  return autoArrange(cards);
+export function arrangeBoogyiHand(cards, rates) {
+  return autoArrange(cards, rates);
 }

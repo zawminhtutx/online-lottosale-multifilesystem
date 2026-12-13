@@ -10,6 +10,11 @@ export const BOOGYI_DEFAULTS = Object.freeze({
   banker_ask_seconds: 15,
   betting_seconds: 20,
   showdown_seconds: 8,
+  // လျော်ငွေ အဆ — admin-editable; snapshotted onto each game when it starts.
+  suit_or_pair_times: 2,   // အပွင့်တူ အပေါ်၂ / ကပ်
+  suited_five_times: 5,    // အပွင့်တူ အပေါ်၂ + အောက်၃
+  bu_lay_times: 3,         // ဘူးလေး
+  boogyi_times: 5,         // ဘူကြီး
 });
 
 const KEY = 'boogyi_settings';
@@ -22,7 +27,25 @@ const bounds = {
   banker_ask_seconds: [5, 60],
   betting_seconds: [5, 60],
   showdown_seconds: [3, 30],
+  suit_or_pair_times: [1, 20],
+  suited_five_times: [1, 20],
+  bu_lay_times: [1, 20],
+  boogyi_times: [1, 20],
 };
+
+export function boogyiPayoutRates(settings = BOOGYI_DEFAULTS) {
+  return {
+    suit_or_pair_times: settings.suit_or_pair_times,
+    suited_five_times: settings.suited_five_times,
+    bu_lay_times: settings.bu_lay_times,
+    boogyi_times: settings.boogyi_times,
+  };
+}
+
+export function maxBoogyiMultiplier(rates = BOOGYI_DEFAULTS) {
+  const r = boogyiPayoutRates(rates);
+  return Math.max(r.suit_or_pair_times, r.suited_five_times, r.bu_lay_times, r.boogyi_times);
+}
 
 export async function boogyiSettings(tx) {
   const row = await one(tx, 'SELECT value FROM settings WHERE key = ?', [KEY]);

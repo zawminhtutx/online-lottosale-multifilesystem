@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { blackjackValue } from './shan-blackjack.js';
+import { defaultShanRates, normalizeShanRates } from './shan-rates.js';
 
 const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 const suits = ['clubs', 'diamonds', 'hearts', 'spades'];
@@ -19,24 +20,26 @@ export function points(cards) {
     ['10', 'J', 'Q', 'K'].includes(card.rank) ? 0 : Number(card.rank)), 0) % 10;
 }
 
-// What the winning hand pays (public table odds):
-//   • two of one suit, or a standing pair → 2×
-//   • two of one rank inside a three-card hand (၈+၈+၅) → 2×
-//   • three of one suit → 3×
-//   • three of one rank (၃လုံးတူ) → 5×
+// What the winning hand pays (public table odds). Rates come from admin settings
+// (services/shan-rates.js); defaults match the classic house table:
+//   • two of one suit, or a standing pair → pair_times (2×)
+//   • two of one rank inside a three-card hand (၈+၈+၅) → pair_times
+//   • three of one suit → three_suit_times (3×)
+//   • three of one rank (၃လုံးတူ) → trips_times (5×)
 // A pair of one suit is impossible — each physical card exists once — so suit and rank readings
-// never stack. The most any hand pays is 5×, which is what every bet reserves up front.
-export function handMultiplier(cards) {
+// never stack. Every bet reserves the highest configured အဆ up front.
+export function handMultiplier(cards, rates = defaultShanRates) {
+  const odds = normalizeShanRates(rates);
   if (cards.length < 2) return 1;
   const oneRank = cards.every((card) => card.rank === cards[0].rank);
-  if (oneRank && cards.length === 3) return 5;
-  if (oneRank && cards.length === 2) return 2;
+  if (oneRank && cards.length === 3) return odds.trips_times;
+  if (oneRank && cards.length === 2) return odds.pair_times;
   const oneSuit = cards.every((card) => card.suit === cards[0].suit);
-  if (oneSuit) return cards.length; // 2× or 3×
+  if (oneSuit) return cards.length === 3 ? odds.three_suit_times : odds.pair_times;
   if (cards.length === 3) {
     const byRank = new Map();
     for (const card of cards) byRank.set(card.rank, (byRank.get(card.rank) ?? 0) + 1);
-    if ([...byRank.values()].some((count) => count >= 2)) return 2;
+    if ([...byRank.values()].some((count) => count >= 2)) return odds.pair_times;
   }
   return 1;
 }

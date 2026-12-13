@@ -92,7 +92,7 @@ class ShanTable extends StatelessWidget {
     };
 
     return Container(
-      decoration: GameTableStyle.shanBackground,
+      decoration: GameTableStyle.backgroundFor(GameTableKind.shan),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 52, 12, 12),
         child: LayoutBuilder(

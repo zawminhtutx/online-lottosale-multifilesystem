@@ -2,6 +2,7 @@ import { all, one } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { canCoverMinimumBet } from './shan-settlement.js';
 import { currentMinimumBetPercent } from './shan-bet-policy.js';
+import { currentShanRates, maxShanMultiplier } from './shan-rates.js';
 import { ROOM_SEATS, requireRoomSeat, roomBankerBankroll } from './shan-room.js';
 import { finishDisconnectedBanker, finishHumanBanker, finishTestBotBanker } from './shan-banker.js';
 import { startOnlinePublicBotIfNeeded } from './shan-online-public.js';
@@ -24,8 +25,9 @@ const nameKey = (roomId) => `shan_room_name:${roomId}`;
 
 async function assertBankrollUsable(tx, bankroll) {
   if (!Number.isSafeInteger(bankroll) || bankroll < 50 || bankroll > 1000000000) throw badRequest('ဒိုင်တည်ငွေ မမှန်ပါ');
-  if (!canCoverMinimumBet(bankroll, bankroll, await currentMinimumBetPercent(tx))) {
-    throw badRequest('ဒိုင်တည်ငွေ သေးလွန်းသည် — အနည်းဆုံးလောင်းကြေး၏ ၃ ဆ ကျော် ဖြစ်ရမည်');
+  const maxMult = maxShanMultiplier(await currentShanRates(tx));
+  if (!canCoverMinimumBet(bankroll, bankroll, await currentMinimumBetPercent(tx), maxMult)) {
+    throw badRequest(`ဒိုင်တည်ငွေ သေးလွန်းသည် — အနည်းဆုံးလောင်းကြေး၏ ${maxMult} ဆ ကျော် ဖြစ်ရမည်`);
   }
 }
 

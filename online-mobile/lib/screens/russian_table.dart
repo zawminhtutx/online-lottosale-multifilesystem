@@ -100,7 +100,7 @@ class RussianTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    decoration: GameTableStyle.background,
+    decoration: GameTableStyle.backgroundFor(GameTableKind.russian),
     child: Padding(
       padding: EdgeInsets.fromLTRB(10, arrangeOpen ? 4 : 38, 10, arrangeOpen ? 0 : 6),
       child: LayoutBuilder(
@@ -118,7 +118,7 @@ class RussianTable extends StatelessWidget {
                 right: constraints.maxWidth * .1,
                 bottom: game != null && !_revealed ? 0 : railCard * .45,
                 child: Container(
-                  decoration: GameTableStyle.felt(constraints.maxWidth, constraints.maxHeight),
+                  decoration: GameTableStyle.felt(GameTableKind.russian, constraints.maxWidth, constraints.maxHeight),
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(14, 6, 14, railCard * .7),
                     child: game == null
