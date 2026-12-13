@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api.dart';
+import 'game_rooms_shell.dart';
 import 'myanmar_rummy_table_screen.dart';
 
 class MyanmarRummyRoomsScreen extends StatefulWidget {
@@ -33,6 +34,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     try {
       if (room['joined'] != true) await Api.instance.post('/myanmar-rummy/rooms/${room['id']}/join');
       if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => MyanmarRummyTableScreen(roomId: (room['id'] as num).toInt())));
+      if (mounted) GameRoomsShell.lockPortrait();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
     finally { if (mounted) { setState(() => busy = false); await _load(); } }
   }
@@ -91,15 +93,50 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('ပိုကာ စားပွဲများ'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
-    floatingActionButton: policy == null ? null : FloatingActionButton.extended(onPressed: busy ? null : _create,
-      icon: const Icon(Icons.add), label: const Text('စားပွဲဖွင့်မည်')),
-    body: loading ? const Center(child: CircularProgressIndicator()) : error != null ? Center(child: Text(error!)) :
-      rooms.isEmpty ? const Center(child: Text('စားပွဲ မရှိသေးပါ')) : ListView.builder(itemCount: rooms.length,
-        itemBuilder: (context, index) { final room = rooms[index] as Map; final settings = room['settings'] as Map;
-          return Card(child: ListTile(title: Text('${room['name']}'),
-            subtitle: Text('${room['player_count']}/${room['seats']} ဦး • ဂိမ်းကြေး ${settings['gameFee']} • လုံးဖဲ ${settings['loneRate']}'),
-            trailing: const Icon(Icons.chevron_right), onTap: () => _open(room))); }),
-  );
+  Widget build(BuildContext context) {
+    final publicRooms = rooms.whereType<Map>().where((r) => r['kind'] == 'public').toList();
+    final privateRooms = rooms.whereType<Map>().where((r) => r['kind'] != 'public').toList();
+    return GameRoomsShell(
+      title: 'ပိုကာ စားပွဲများ',
+      actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh), color: Colors.white)],
+      body: loading
+          ? const Center(child: CircularProgressIndicator(color: Colors.white))
+          : error != null
+              ? Center(child: Text(error!, style: const TextStyle(color: Colors.white70)))
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                  children: [
+                    if (policy != null)
+                      GameRoomActionTile(
+                        image: GameRoomsShell.createIcon,
+                        title: 'စားပွဲဖွင့်မည်',
+                        subtitle: 'ကိုယ်ပိုင် ပိုကာ စားပွဲ ဖန်တီးမည်',
+                        color: const Color(0xffc9a227),
+                        enabled: !busy,
+                        onTap: _create,
+                      ),
+                    const GameRoomSectionTitle('အများသုံး အခန်းများ'),
+                    if (publicRooms.isEmpty)
+                      const GameRoomListCard(title: 'အများသုံး စားပွဲ မရှိသေးပါ', subtitle: 'Admin က ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
+                    for (final room in publicRooms) _roomCard(room),
+                    const GameRoomSectionTitle('ဖန်တီးထားသော စားပွဲများ'),
+                    if (privateRooms.isEmpty)
+                      const GameRoomListCard(title: 'စားပွဲ မရှိသေးပါ', subtitle: 'အပေါ်က စားပွဲဖွင့်မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
+                    for (final room in privateRooms) _roomCard(room),
+                  ],
+                ),
+    );
+  }
+
+  Widget _roomCard(Map room) {
+    final settings = room['settings'] as Map? ?? const {};
+    final public = room['kind'] == 'public';
+    return GameRoomListCard(
+      image: public ? GameRoomsShell.publicIcon : GameRoomsShell.createIcon,
+      title: '${room['name']}',
+      subtitle: '${room['player_count']}/${room['seats']} ဦး • ဂိမ်းကြေး ${settings['gameFee']} • လုံးဖဲ ${settings['loneRate']}',
+      trailing: const Icon(Icons.chevron_right, color: Colors.white70),
+      onTap: () => _open(room),
+    );
+  }
 }

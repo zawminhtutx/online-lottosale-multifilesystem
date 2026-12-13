@@ -190,6 +190,7 @@ const createSchema = z.object({
   ledger_mail: z.boolean().optional(),
   prize_set_id: z.number().int().min(0).optional(),
   unlimited: z.boolean().optional(), // any account below the admin: bet / hand out money on credit
+  dealer: z.boolean().optional(),
 });
 
 // Which role an account's upline may have at all: a master belongs to the admin, an agent to a
@@ -212,6 +213,7 @@ const uplineHint = (role) => `${role === 'agent' ? 'Agent' : 'User'} ကို �
 // hangs under its creator, which the admin cannot do for an agent or a user (see PARENT_ROLES).
 router.post('/', requireRole(...UPLINE_ROLES), async (req, res) => {
   const body = createSchema.parse(req.body);
+  if (body.dealer && body.role !== 'user') throw badRequest('Dealer is for user accounts');
   if (req.user.role === 'admin' && body.role !== 'master') {
     throw forbidden('The admin only opens master accounts');
   }
@@ -248,13 +250,14 @@ router.post('/', requireRole(...UPLINE_ROLES), async (req, res) => {
 
   const user = await one(
     db,
-    `INSERT INTO users (username, password_hash, role, parent_id, name, name_mm, phone, phone2, address, email, master_name, logo, ledger_mail, prize_set_id, unlimited)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${PUBLIC_USER_COLUMNS}`,
+    `INSERT INTO users (username, password_hash, role, parent_id, name, name_mm, phone, phone2, address, email, master_name, logo, ledger_mail, prize_set_id, unlimited, dealer)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${PUBLIC_USER_COLUMNS}`,
     [
       body.username, await bcrypt.hash(body.password, 10), body.role, parentId, body.name,
       body.name_mm ?? null, body.phone ?? null, body.phone2 ?? null, body.address ?? null,
       body.email || null, masterName, logo, ledgerMail, prizeSetId,
       body.unlimited && body.role !== 'admin' ? 1 : 0,
+      body.dealer ? 1 : 0,
     ]
   );
   res.status(201).json(user);
@@ -282,6 +285,7 @@ const updateSchema = z.object({
   status: z.enum(['active', 'suspended', 'closed']).optional(),
   prize_set_id: z.number().int().min(0).optional(),
   unlimited: z.boolean().optional(),
+  dealer: z.boolean().optional(),
   ledger_access: z.boolean().optional(), // admin only, masters: Live Ledger of every tree, not just their own
   sale_over: z.boolean().optional(), // upline: this account may save bets over the unit break
   hot_edit: z.boolean().optional(), // admin only: a master may add / edit term hot numbers
@@ -297,6 +301,10 @@ const updateSchema = z.object({
 router.patch('/:id', requireRole(...UPLINE_ROLES), async (req, res) => {
   const target = await loadAccessibleUser(db, req.user, id.parse(req.params.id));
   const body = updateSchema.parse(req.body);
+  if (body.dealer !== undefined) {
+    if (target.role !== 'user' || target.id === req.user.id || !isAbove(req.user.role, target.role)) throw forbidden('Dealer setting is for users below you');
+    body.dealer = body.dealer ? 1 : 0;
+  }
   if (target.id === req.user.id && (body.status || body.prize_set_id !== undefined)) {
     throw forbidden('You cannot change your own status or prize set');
   }
@@ -382,7 +390,7 @@ router.patch('/:id', requireRole(...UPLINE_ROLES), async (req, res) => {
 
   const sets = [];
   const args = [];
-  for (const key of ['name', 'name_mm', 'phone', 'phone2', 'address', 'email', 'master_name', 'logo', 'ledger_recipients', 'ledger_mail', 'status', 'prize_set_id', 'unlimited', 'ledger_access', 'sale_over', 'hot_edit', 'point_card_access', ...payKeys]) {
+  for (const key of ['name', 'name_mm', 'phone', 'phone2', 'address', 'email', 'master_name', 'logo', 'ledger_recipients', 'ledger_mail', 'status', 'prize_set_id', 'unlimited', 'dealer', 'ledger_access', 'sale_over', 'hot_edit', 'point_card_access', ...payKeys]) {
     if (body[key] !== undefined) { sets.push(`${key} = ?`); args.push(body[key]); }
   }
   if (body.password) { sets.push('password_hash = ?'); args.push(await bcrypt.hash(body.password, 10)); }

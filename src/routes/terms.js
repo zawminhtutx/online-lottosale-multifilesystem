@@ -515,7 +515,7 @@ const purchaseView = async (term) => {
 
   const purchases = await all(
     db,
-    `SELECT p.*, u.username AS created_by_username FROM term_purchases p LEFT JOIN users u ON u.id = p.created_by
+    `SELECT p.*, u.username AS created_by_username, d.username AS dealer_username FROM term_purchases p LEFT JOIN users u ON u.id = p.created_by LEFT JOIN users d ON d.id = p.dealer_id
      WHERE p.term_id = ? ORDER BY p.id DESC`,
     [term.id]
   );
@@ -571,7 +571,12 @@ router.post('/:id/purchases', requireRole('admin', 'master'), async (req, res) =
     })).min(1).max(1000),
     multiplier: z.record(z.string(), z.number().int().min(0)).optional(),
     note: z.string().trim().max(255).optional(),
+    dealer_id: id.optional(),
   }).parse(req.body);
+  if (body.dealer_id) {
+    const dealer = await one(db, 'SELECT id, role, dealer, status FROM users WHERE id = ?', [body.dealer_id]);
+    if (!dealer || dealer.role !== 'user' || !dealer.dealer || dealer.status !== 'active' || !await canAccess(db, req.user, dealer)) throw badRequest('Dealer is not available in your accounts');
+  }
   await assertTypesFitTerm(term, body.items.map((i) => i.bet_type_id));
   const digits = new Map((await all(db, 'SELECT id, digits FROM bet_types')).map((b) => [b.id, b.digits]));
   for (const i of body.items) {
@@ -580,8 +585,8 @@ router.post('/:id/purchases', requireRole('admin', 'master'), async (req, res) =
   const { multipliers } = await purchaseView(term);
   const odds = (typeId) => body.multiplier?.[typeId] ?? multipliers[typeId] ?? 0;
   await db.batch(body.items.map((i) => ({
-    sql: `INSERT INTO term_purchases (term_id, bet_type_id, number, units, multiplier, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [term.id, i.bet_type_id, i.number, i.units, odds(i.bet_type_id), body.note || null, req.user.id],
+    sql: `INSERT INTO term_purchases (term_id, bet_type_id, number, units, multiplier, note, created_by, dealer_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [term.id, i.bet_type_id, i.number, i.units, odds(i.bet_type_id), body.note || null, req.user.id, body.dealer_id ?? null],
   })), 'write');
   res.status(201).json(await purchaseView(term));
 });

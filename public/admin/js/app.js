@@ -19,6 +19,7 @@ import shanSettings from './pages/shan-settings.js';
 import gameRoom from './pages/game-room.js';
 import gameRooms from './pages/game-rooms.js';
 import big2, { big2Settings } from './pages/big2.js';
+import boogyi, { boogyiSettingsPage } from './pages/boogyi.js';
 import russian, { russianSettings } from './pages/russian.js';
 import rummyRooms, { rummySettings } from './pages/myanmar-rummy.js';
 import gamePointVouchers from './pages/game-point-vouchers.js';
@@ -73,8 +74,10 @@ startApp({
     [/^\/game-rooms$/, onlyFor(['admin'], gameRooms)],
     // ဘစ်ဂျူး (Big 2): the house's second game — its settings and its own tables.
     [/^\/big2$/, onlyFor(['admin'], big2)],
+    [/^\/boogyi$/, onlyFor(['admin'], boogyi)],
     [/^\/russian$/, onlyFor(['admin'], russian)],
     [/^\/big2-settings$/, onlyFor(['admin'], big2Settings)],
+    [/^\/boogyi-settings$/, onlyFor(['admin'], boogyiSettingsPage)],
     [/^\/russian-settings$/, onlyFor(['admin'], russianSettings)],
     [/^\/myanmar-rummy$/, onlyFor(['admin'], rummyRooms)],
     [/^\/myanmar-rummy-settings$/, onlyFor(['admin'], rummySettings)],
@@ -102,11 +105,13 @@ startApp({
       children: [
         { href: '#/game-rooms', label: 'ရှမ်းကိုးမီး ကစားခန်းများ', active: (p) => p === '/game-rooms' },
         { href: '#/big2', label: 'ဘစ်ဂျူး (Big 2)', active: (p) => p === '/big2' },
+        { href: '#/boogyi', label: 'ဘူကြီး', active: (p) => p === '/boogyi' },
         { href: '#/russian', label: 'ရာရှင် (၁၃ ချပ်)', active: (p) => p === '/russian' },
         { href: '#/myanmar-rummy', label: 'ပိုကာ (၁၃ ချပ်ပိတ်)', active: (p) => p === '/myanmar-rummy' },
       ] },
     { href: '#/shan-settings', icon: '🂡', label: 'ရှမ်းကိုးမီး Settings', active: (p) => p === '/shan-settings', visible: adminNav },
     { href: '#/big2-settings', icon: '⚙', label: 'ဘစ်ဂျူး Settings', active: (p) => p === '/big2-settings', visible: adminNav },
+    { href: '#/boogyi-settings', icon: '⚙', label: 'ဘူကြီး Settings', active: (p) => p === '/boogyi-settings', visible: adminNav },
     { href: '#/russian-settings', icon: '⚙', label: 'ရာရှင် Settings', active: (p) => p === '/russian-settings', visible: adminNav },
     { href: '#/myanmar-rummy-settings', icon: '⚙', label: 'ပိုကာ Settings', active: (p) => p === '/myanmar-rummy-settings', visible: adminNav },
     { href: '#/game-point-vouchers', icon: '▦', label: 'Game point cards', active: (p) => p === '/game-point-vouchers', visible: sellsPointCards },

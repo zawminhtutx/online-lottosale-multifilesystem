@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
@@ -6,10 +7,12 @@ import '../services/presence.dart';
 import 'game_wallet_screen.dart';
 import 'profile_screen.dart';
 import 'online_players_screen.dart';
-import 'big2_rooms_screen.dart';
+import 'boogyi_rooms_screen.dart';
 import 'russian_rooms_screen.dart';
 import 'shan_rooms_screen.dart';
 import 'myanmar_rummy_rooms_screen.dart';
+import 'game_assets.dart';
+import 'player_avatars.dart';
 
 class GameSelectionScreen extends StatefulWidget {
   const GameSelectionScreen({super.key, this.showProfile = true, this.onExit});
@@ -20,16 +23,35 @@ class GameSelectionScreen extends StatefulWidget {
   State<GameSelectionScreen> createState() => _GameSelectionScreenState();
 }
 
+class _GameTile {
+  const _GameTile({required this.title, required this.image, required this.color, required this.open});
+  final String title;
+  final String image;
+  final Color color;
+  final Widget Function() open;
+}
+
 class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsBindingObserver {
   num? _points;
   bool _walletError = false;
   int _walletRequest = 0;
   final _presence = Presence(scope: 'game-room');
 
+  static final _games = <_GameTile>[
+    _GameTile(title: 'ရှမ်းကိုးမီး', image: 'assets/games/shan.jpg', color: const Color(0xff176b46), open: () => const ShanRoomsScreen()),
+    _GameTile(title: 'ဘူကြီး', image: 'assets/games/boogyi.jpg', color: const Color(0xff315bbb), open: () => const BoogyiRoomsScreen()),
+    _GameTile(title: 'ရာရှင်', image: 'assets/games/russian.jpg', color: const Color(0xffad5b16), open: () => const RussianRoomsScreen()),
+    _GameTile(title: 'ပိုကာ', image: 'assets/games/rummy.jpg', color: const Color(0xff7842a1), open: () => const MyanmarRummyRoomsScreen()),
+  ];
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     _presence.start();
     _refreshWallet();
   }
@@ -38,6 +60,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presence.dispose();
+    SystemChrome.setPreferredOrientations([]);
     super.dispose();
   }
 
@@ -59,71 +82,243 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
 
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    if (mounted) await _refreshWallet();
+    if (mounted) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      await _refreshWallet();
+    }
+  }
+
+  void _exit() {
+    if (widget.onExit != null) {
+      // Admin embeds this screen: parent restores portrait after confirming leave.
+      widget.onExit!();
+    } else {
+      SystemChrome.setPreferredOrientations([]);
+      Navigator.of(context).maybePop();
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: widget.onExit == null ? null : BackButton(onPressed: widget.onExit), title: const Text('Game Room'), actions: [
-      TextButton.icon(
-        onPressed: () => _open(const GameWalletScreen()),
-        icon: const Icon(Icons.account_balance_wallet_outlined),
-        label: Text(_walletError ? 'Point —' : _points == null ? 'Point …' : '${context.watch<Session>().money(_points)} point'),
+  Widget build(BuildContext context) {
+    final session = context.watch<Session>();
+    final pointsLabel = _walletError ? 'Point —' : _points == null ? 'Point …' : '${session.money(_points)} point';
+
+    return Scaffold(
+      backgroundColor: const Color(0xff0b1f17),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            children: [
+              _TopBar(
+                name: session.name,
+                username: '${session.user?['username'] ?? ''}',
+                pointsLabel: pointsLabel,
+                showProfile: widget.showProfile,
+                avatarAsset: PlayerAvatars.forUser(session.user?['id'], username: session.user?['username']),
+                onBack: _exit,
+                onWallet: () => _open(const GameWalletScreen()),
+                onPlayers: () => _open(OnlinePlayersScreen(presence: _presence)),
+                onProfile: () => _open(const ProfileScreen()),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 720;
+                  final cross = wide ? 4 : 2;
+                  final ratio = wide ? 1.05 : 1.15;
+                  return GridView.count(
+                    crossAxisCount: cross,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: ratio,
+                    children: [
+                      for (final game in _games)
+                        _GameButton(
+                          title: game.title,
+                          image: game.image,
+                          color: game.color,
+                          onTap: () => _open(game.open()),
+                        ),
+                    ],
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
       ),
-      if (widget.showProfile) TextButton.icon(
-        onPressed: () => _open(const ProfileScreen()),
-        icon: const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 19)),
-        label: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 72),
-          child: Text(context.watch<Session>().name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-      ),
-      const SizedBox(width: 4),
-    ]),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.name,
+    required this.username,
+    required this.pointsLabel,
+    required this.showProfile,
+    required this.avatarAsset,
+    required this.onBack,
+    required this.onWallet,
+    required this.onPlayers,
+    required this.onProfile,
+  });
+
+  final String name;
+  final String username;
+  final String pointsLabel;
+  final bool showProfile;
+  final String avatarAsset;
+  final VoidCallback onBack;
+  final VoidCallback onWallet;
+  final VoidCallback onPlayers;
+  final VoidCallback onProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
       children: [
-        Card(child: ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.account_balance_wallet)),
-          title: const Text('Game point wallet'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(const GameWalletScreen()),
-        )),
-        Card(child: ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.people)),
-          title: const Text('Online ကစားသမားများ'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(OnlinePlayersScreen(presence: _presence)),
-        )),
-        const SizedBox(height: 16),
-        Text('Game ရွေးချယ်ပါ', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
-        Card(color: const Color(0xffe1f4e8), child: ListTile(
-          leading: const CircleAvatar(backgroundColor: Color(0xff176b46), child: Icon(Icons.style, color: Colors.white)),
-          title: const Text('ရှမ်းကိုးမီး'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(const ShanRoomsScreen()),
-        )),
-        // The house's second game. It is switched on by the admin, and the screen says so itself
-        // when it is off, rather than the button being hidden and the player left wondering.
-        Card(color: const Color(0xffe4edff), child: ListTile(
-          leading: const CircleAvatar(backgroundColor: Color(0xff315bbb), child: Icon(Icons.filter_2, color: Colors.white)),
-          title: const Text('Big 2'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(const Big2RoomsScreen()),
-        )),
-        // The house's third game. There are no turns in it at all: one deal, everybody arranges
-        // thirteen cards at once, then every hand is turned face up (docs/russian-plan.md).
-        Card(color: const Color(0xffffefd9), child: ListTile(
-          leading: const CircleAvatar(backgroundColor: Color(0xffad5b16), child: Icon(Icons.filter_3, color: Colors.white)),
-          title: const Text('ရာရှင်'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(const RussianRoomsScreen()),
-        )),
-        Card(color: const Color(0xfff1e5fa), child: ListTile(
-          leading: const CircleAvatar(backgroundColor: Color(0xff7842a1), child: Icon(Icons.style, color: Colors.white)),
-          title: const Text('ပိုကာ'), trailing: const Icon(Icons.chevron_right),
-          onTap: () => _open(const MyanmarRummyRoomsScreen()),
-        )),
+        IconButton(
+          onPressed: onBack,
+          style: IconButton.styleFrom(foregroundColor: Colors.white),
+          icon: const Icon(Icons.arrow_back),
+        ),
+        const SizedBox(width: 4),
+        const Text('Game Room', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
+        const Spacer(),
+        _ChipButton(icon: Icons.people_outline, label: 'Online', onTap: onPlayers),
+        const SizedBox(width: 8),
+        _ChipButton(icon: Icons.account_balance_wallet_outlined, label: pointsLabel, onTap: onWallet),
+        if (showProfile) ...[
+          const SizedBox(width: 10),
+          InkWell(
+            onTap: onProfile,
+            borderRadius: BorderRadius.circular(24),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: const Color(0xff1f3d31),
+                  backgroundImage: gameAssetImage(avatarAsset),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                      if (username.isNotEmpty)
+                        Text('@$username', maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white.withValues(alpha: .7), fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
-    ),
-  );
+    );
+  }
+}
+
+class _ChipButton extends StatelessWidget {
+  const _ChipButton({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: Colors.white),
+              const SizedBox(width: 6),
+              Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GameButton extends StatelessWidget {
+  const _GameButton({
+    required this.title,
+    required this.image,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String title;
+  final String image;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(18);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: color.withValues(alpha: .55), width: 1.4),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                color.withValues(alpha: .28),
+                const Color(0xff10271d),
+              ],
+            ),
+            boxShadow: [
+              BoxShadow(color: color.withValues(alpha: .22), blurRadius: 14, offset: const Offset(0, 6)),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+            child: Column(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: gameAsset(image, fit: BoxFit.cover, width: double.infinity),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

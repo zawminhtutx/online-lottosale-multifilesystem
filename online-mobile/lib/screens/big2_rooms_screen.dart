@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import 'big2_table_screen.dart';
+import 'game_rooms_shell.dart';
 import 'room_rules_gate.dart';
 
 // ဘစ်ဂျူး (Big 2) tables. One list: the tables this player is sitting at and the tables they could
@@ -144,75 +145,78 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
     }
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Big2TableScreen(roomId: room['id'] as int)));
-    if (mounted) await _load();
+    if (mounted) {
+      GameRoomsShell.lockPortrait();
+      await _load();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final me = context.watch<Session>().user?['id'];
-    return Scaffold(
-      appBar: AppBar(title: const Text('ဘစ်ဂျူး (Big 2)'), actions: [
-        IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh)),
-      ]),
-      floatingActionButton: error != null ? null : FloatingActionButton.extended(
-        onPressed: busy ? null : _create,
-        icon: const Icon(Icons.add),
-        label: const Text('စားပွဲ ဖွင့်မည်'),
-      ),
+    final publicRooms = rooms.cast<Map>().where((r) => r['kind'] == 'public').toList();
+    final privateRooms = rooms.cast<Map>().where((r) => r['kind'] != 'public').toList();
+    return GameRoomsShell(
+      title: 'ဘစ်ဂျူး (Big 2)',
+      actions: [
+        IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh), color: Colors.white),
+      ],
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('ဘစ်ဂျူး ဖွင့်မရပါ: $error', textAlign: TextAlign.center)))
-              : ListView(padding: const EdgeInsets.all(12), children: [
-                  Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('ကစားနည်း အတိုချုပ်', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 4),
-                      const Text('ဖဲ ၁၃ ချပ်စီ။ ၃ ဒေါင့် ကိုင်သူ အရင်စ (မပါပါက အငယ်ဆုံးဖဲ ကိုင်သူ)။ '
-                          'ချပ်အရေအတွက် တူညီစွာဖြင့်သာ ဖိရမည် — ၁ ချပ်၊ ၂ ချပ် (အတူ)၊ ၃ ချပ် (အတူ)၊ ၅ ချပ် (straight < flush < full house < four < straight flush)။ '
-                          'ဖဲ အရင်ကုန်သူ နိုင်သည်။ ကျန်သူများ ကဒ်တစ်ချပ်စီအတွက် ပေးရမည် — ၈ ချပ်အထက် ၂ ဆ၊ ၁၀ ချပ်အထက် ၃ ဆ၊ ၁၃ ချပ် ၄ ဆ။'),
-                    ],
-                  ))),
-                  const SizedBox(height: 8),
-                  if (rooms.isEmpty) const ListTile(title: Text('စားပွဲ မရှိသေးပါ — အသစ် ဖွင့်နိုင်ပါသည်')),
-                  for (final room in rooms.cast<Map>())
-                    Card(child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: room['kind'] == 'public' ? const Color(0xFF7C3AED) : const Color(0xFF0E7490),
-                        child: Text('${asInt(room['people_count'])}', style: const TextStyle(color: Colors.white)),
-                      ),
-                      title: Text('${room['name'] ?? 'စားပွဲ #${room['id']}'}'
-                          '${room['kind'] == 'public' ? ' · အများသုံး' : ''}'),
-                      subtitle: Text([
-                        'ကဒ်တစ်ချပ် ${room['per_card']}',
-                        if (asInt(room['base_stake']) > 0) 'ပွဲဝင် ${room['base_stake']}',
-                        room['settle_all'] == true ? 'ပတ်လှည့်ရှင်း' : 'နိုင်သူသာ ရှင်း',
-                        // Seats are counted in people; the house's bots hold the rest and give one
-                        // up as each player arrives (docs/big2-rules.md).
-                        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
-                        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
-                        if (room['playing'] == true) 'ကစားနေသည်',
-                        if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
-                      ].join(' · ')),
-                      trailing: Wrap(spacing: 4, children: [
-                        if (room['owner_id'] == me && room['kind'] != 'public' && asInt(room['member_count']) <= 1)
-                          IconButton(
-                            tooltip: 'စားပွဲ ဖျက်မည်',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${room['id']}/close', {})),
-                          ),
-                        if (room['joined'] == true)
-                          IconButton(
-                            tooltip: 'ထွက်မည်',
-                            icon: const Icon(Icons.logout),
-                            onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${room['id']}/leave', {})),
-                          ),
-                        const Icon(Icons.chevron_right),
-                      ]),
-                      onTap: busy || asInt(room['seats_left']) == 0 && room['joined'] != true ? null : () => _open(room),
-                    )),
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('ဘစ်ဂျူး ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
+              : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
+                  GameRoomActionTile(
+                    image: GameRoomsShell.createIcon,
+                    title: 'စားပွဲ ဖွင့်မည်',
+                    subtitle: 'ကိုယ်ပိုင် Big 2 စားပွဲ ဖန်တီးမည်',
+                    color: const Color(0xffc9a227),
+                    enabled: !busy,
+                    onTap: _create,
+                  ),
+                  const GameRoomSectionTitle('အများသုံး အခန်းများ'),
+                  if (publicRooms.isEmpty)
+                    const GameRoomListCard(title: 'အများသုံး စားပွဲ မရှိသေးပါ', subtitle: 'Admin က ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
+                  for (final room in publicRooms) _roomCard(room, me),
+                  const GameRoomSectionTitle('ဖန်တီးထားသော စားပွဲများ'),
+                  if (privateRooms.isEmpty)
+                    const GameRoomListCard(title: 'စားပွဲ မရှိသေးပါ', subtitle: 'အပေါ်က စားပွဲ ဖွင့်မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
+                  for (final room in privateRooms) _roomCard(room, me),
                 ]),
+    );
+  }
+
+  Widget _roomCard(Map room, Object? me) {
+    final public = room['kind'] == 'public';
+    return GameRoomListCard(
+      image: public ? GameRoomsShell.publicIcon : GameRoomsShell.createIcon,
+      title: '${room['name'] ?? 'စားပွဲ #${room['id']}'}'
+          '${public ? ' · အများသုံး' : ''}',
+      subtitle: [
+        'ကဒ်တစ်ချပ် ${room['per_card']}',
+        if (asInt(room['base_stake']) > 0) 'ပွဲဝင် ${room['base_stake']}',
+        room['settle_all'] == true ? 'ပတ်လှည့်ရှင်း' : 'နိုင်သူသာ ရှင်း',
+        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
+        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
+        if (room['playing'] == true) 'ကစားနေသည်',
+        if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
+      ].join(' · '),
+      trailing: Wrap(spacing: 4, children: [
+        if (room['owner_id'] == me && !public && asInt(room['member_count']) <= 1)
+          IconButton(
+            tooltip: 'စားပွဲ ဖျက်မည်',
+            icon: const Icon(Icons.delete_outline, color: Colors.white70),
+            onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${room['id']}/close', {})),
+          ),
+        if (room['joined'] == true)
+          IconButton(
+            tooltip: 'ထွက်မည်',
+            icon: const Icon(Icons.logout, color: Colors.white70),
+            onPressed: busy ? null : () => _act(() => Api.instance.post('/big2/rooms/${room['id']}/leave', {})),
+          ),
+        const Icon(Icons.chevron_right, color: Colors.white70),
+      ]),
+      onTap: busy || asInt(room['seats_left']) == 0 && room['joined'] != true ? null : () => _open(room),
     );
   }
 }

@@ -8,7 +8,9 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
+import 'myanmar_rummy_deal_animation.dart';
 import 'myanmar_rummy_table.dart';
+import 'myanmar_rummy_win_hand.dart';
 import 'shan_seats.dart' show shanPlayerName;
 
 class MyanmarRummyTableScreen extends StatefulWidget {
@@ -30,6 +32,11 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   final cardVoice = RummyCardVoice();
   bool voiceEnabled = true, voiceUnavailableReported = false;
   bool roomClosed = false;
+  /// Winning melds painted on the felt for ~8s before the settlement sheet opens.
+  Map? revealingWin;
+  String? revealingWinner;
+  Timer? revealTimer;
+  bool dealing = false;
 
   @override
   void initState() {
@@ -41,7 +48,14 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); timer?.cancel(); unawaited(cardVoice.stop()); SystemChrome.setPreferredOrientations([]); super.dispose(); }
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    timer?.cancel();
+    revealTimer?.cancel();
+    unawaited(cardVoice.stop());
+    SystemChrome.setPreferredOrientations([]);
+    super.dispose();
+  }
 
   Future<void> _speakCard(Map? card) async {
     if (!voiceEnabled || card == null) return;
@@ -77,7 +91,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       final round = (game?['id'] as num?)?.toInt();
       if (table != null && game != null) {
         if (current == null || game['id'] != current['id']) {
-          unawaited(SoundService.instance.dealCards());
+          dealing = true;
         } else if (game['revision'] != current['revision']) {
           if ((game['stockCount'] as num? ?? 0) < (current['stockCount'] as num? ?? 0) ||
               (current['hasPlayerDiscard'] == true && game['hasPlayerDiscard'] != true)) {
@@ -113,7 +127,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && ModalRoute.of(context)?.isCurrent == true && announcedResult != resultId) {
             announcedResult = resultId;
-            _showResult();
+            _announceResult(result!);
           }
         });
       }
@@ -305,36 +319,77 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); return false; }
   }
 
+  String _username(Object? id, Map result) {
+    final members = table?['members'] as List? ?? const [];
+    final resultPlayers = (result['players'] as List? ?? const []).whereType<Map>();
+    for (final player in resultPlayers) {
+      if (player['id'] == id && '${player['username'] ?? ''}'.isNotEmpty) return '${player['username']}';
+    }
+    for (final member in members.whereType<Map>()) {
+      if ((member['id'] ?? member['user_id']) == id && '${member['username'] ?? ''}'.isNotEmpty) return '${member['username']}';
+    }
+    return shanPlayerName(members, id);
+  }
+
+  void _announceResult(Map result) {
+    final hand = result['winningHand'];
+    if (result['kind'] == 'normal_win' && hand is Map && MyanmarRummyWinHand.groupsOf(hand).isNotEmpty) {
+      unawaited(SoundService.instance.success());
+      revealTimer?.cancel();
+      setState(() {
+        revealingWin = hand;
+        revealingWinner = _username(result['winnerId'], result);
+      });
+      revealTimer = Timer(const Duration(seconds: 8), () {
+        if (!mounted) return;
+        setState(() { revealingWin = null; revealingWinner = null; });
+        _showResult();
+      });
+      return;
+    }
+    _showResult();
+  }
+
   void _showResult() {
     final result = table?['lastResult'] as Map?;
     if (result == null) return;
-    final members = table?['members'] as List? ?? const [];
-    final resultPlayers = (result['players'] as List? ?? const []).whereType<Map>();
-    String username(Object? id) {
-      for (final player in resultPlayers) {
-        if (player['id'] == id && '${player['username'] ?? ''}'.isNotEmpty) return '${player['username']}';
-      }
-      for (final member in members.whereType<Map>()) {
-        if ((member['id'] ?? member['user_id']) == id && '${member['username'] ?? ''}'.isNotEmpty) return '${member['username']}';
-      }
-      return shanPlayerName(members, id);
-    }
     final balances = (result['balances'] as List? ?? const []).whereType<Map>();
     final units = (result['loneUnits'] as List? ?? const []).whereType<Map>();
     final fee = (result['feePerPlayer'] as num?)?.toInt() ?? 0;
+    final winningHand = result['winningHand'] is Map ? result['winningHand'] as Map : null;
+    final winnerId = result['winnerId'];
     showDialog<void>(context: context, builder: (context) => AlertDialog(
       title: Text(result['kind'] == 'wrong_show' ? 'မှားပိတ် • စာရင်းရှင်း' : result['kind'] == 'abandonment' ? 'ကစားသူထွက်သွားသည် • စာရင်းရှင်း' : result['kind'] == 'no_winner' ? 'WIN WIN • စာရင်းရှင်း' : 'ပွဲပြီး စာရင်းရှင်း'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (result['kind'] == 'normal_win') Text('နိုင်သူ: ${username(result['winnerId'])}',
-          style: const TextStyle(fontWeight: FontWeight.bold)),
+        if (result['kind'] == 'normal_win')
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('နိုင်သူ: ${_username(winnerId, result)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: winningHand == null ? null : const Text('နှိပ်၍ Game win ဖဲ ကြည့်မည်'),
+            trailing: winningHand == null ? null : const Icon(Icons.style),
+            onTap: winningHand == null ? null : () => showRummyWinningHandDialog(
+              context,
+              winningHand: winningHand,
+              winnerName: _username(winnerId, result),
+            ),
+          ),
         Text(result['kind'] == 'no_winner' ? 'ဖဲအုပ်ကုန်သဖြင့် အကောက် ၅% သာ ကောက်ပါသည်။ လုံးဖဲ မရှင်းပါ။' : 'ပွဲကြေးနှင့် လုံးဖဲ ရှင်းပြီးနောက်၊ အကောက်ပါနုတ်ထားသော ရလဒ်'),
         for (final row in balances) Builder(builder: (context) {
           final id = row['userId'];
           final count = units.where((item) => item['userId'] == id).map((item) => item['units']).firstOrNull;
           final net = ((row['delta'] as num?)?.toInt() ?? 0) - fee;
-          return ListTile(dense: true, title: Text(username(id)),
+          final isWinner = result['kind'] == 'normal_win' && id == winnerId && winningHand != null;
+          return ListTile(
+            dense: true,
+            title: Text(_username(id, result)),
             subtitle: Text(result['kind'] == 'no_winner' ? 'အကောက် $fee' : 'လုံးဖဲ ${count ?? 0} လုံး • အကောက် $fee'),
-            trailing: Text('${net > 0 ? '+' : ''}$net point'));
+            trailing: Text('${net > 0 ? '+' : ''}$net point'),
+            onTap: !isWinner ? null : () => showRummyWinningHandDialog(
+              context,
+              winningHand: winningHand,
+              winnerName: _username(id, result),
+            ),
+          );
         }),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ပိတ်မည်'))],
@@ -359,12 +414,36 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       if (!didPop && await _leave() && context.mounted) Navigator.pop(context);
     }, child: Scaffold(body: Stack(children: [
       if (table == null) Center(child: error == null ? const CircularProgressIndicator() : Text(error!))
-      else MyanmarRummyTable(game: {...?game, 'myHand': hand}, members: table?['members'] as List? ?? const [],
-        userId: myId ?? 0, selectedId: selected, seconds: seconds, groupStarts: groupStarts,
+      else MyanmarRummyTable(
+        game: {...?game, 'myHand': dealing ? const <Map>[] : hand},
+        members: table?['members'] as List? ?? const [],
+        userId: myId ?? 0, selectedId: dealing ? null : selected, seconds: seconds, groupStarts: groupStarts,
         gameFee: (settings?['gameFee'] as num?)?.toInt(), loneRate: (settings?['loneRate'] as num?)?.toInt(),
         onSelect: _selectCard,
-        onDraw: (source) { if (!busy) _action({'type': 'draw', 'source': source}); },
+        onDraw: (source) { if (!busy && !dealing) _action({'type': 'draw', 'source': source}); },
         onReorder: _moveCard),
+      if (dealing && game != null)
+        MyanmarRummyDealAnimation(
+          seatUserIds: game['players'] as List? ?? const [],
+          userId: myId,
+          onDone: () { if (mounted) setState(() => dealing = false); },
+        ),
+      if (revealingWin != null)
+        Positioned.fill(
+          child: ColoredBox(
+            color: Colors.black.withValues(alpha: .55),
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                child: MyanmarRummyWinHand(
+                  winningHand: revealingWin!,
+                  cardHeight: 70,
+                  title: '${revealingWinner ?? 'နိုင်သူ'} • Game win',
+                ),
+              ),
+            ),
+          ),
+        ),
       if (room?['kind'] == 'private') Positioned(top: 52, left: 8, child: PrivateRoomTimer(game: 'rummy', roomId: widget.roomId)),
       Positioned(top: 4, left: 4, child: SafeArea(child: IconButton(color: Colors.white, icon: const Icon(Icons.arrow_back),
         onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); }))),

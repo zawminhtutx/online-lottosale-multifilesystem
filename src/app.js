@@ -24,6 +24,7 @@ import { router as masterSettingsRoutes } from './routes/master-settings.js';
 import { router as shanPresenceRoutes } from './routes/shan-presence.js';
 import { router as shanRoomRoutes } from './routes/shan-rooms.js';
 import { router as big2Routes } from './routes/big2.js';
+import { router as boogyiRoutes } from './routes/boogyi.js';
 import { router as russianRoutes } from './routes/russian.js';
 import { router as myanmarRummyRoutes } from './routes/myanmar-rummy.js';
 import { router as privateRoomRentRoutes } from './routes/private-room-rent.js';
@@ -138,6 +139,8 @@ app.use('/api/shan', shanRoomRoutes);
 // Big 2 (ဘစ်ဂျူး), the house's second game: its own tables, its own settlement, and nothing of
 // ရှမ်းကိုးမီး (routes/big2.js).
 app.use('/api', big2Routes);
+// ဘူကြီး (Boo Gyi): five-card banker game replacing the Big 2 tile in the lobby.
+app.use('/api', boogyiRoutes);
 // ရာရှင် (Russian / 13-card poker), the house's third game: no turns at all — one deal, every seat
 // arranges thirteen cards at once, then the table is locked and every hand turned face up
 // (routes/russian.js).

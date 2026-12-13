@@ -6,6 +6,7 @@ import { applyGamePoints } from './game-points.js';
 const games = Object.freeze({
   russian: { rooms: 'russian_rooms', members: 'russian_room_members' },
   big2: { rooms: 'big2_rooms', members: 'big2_room_members' },
+  boogyi: { rooms: 'boogyi_rooms', members: 'boogyi_room_members' },
   rummy: { rooms: 'myanmar_rummy_rooms', members: 'myanmar_rummy_members' },
 });
 const config = (game) => {
@@ -46,9 +47,12 @@ export async function closeExpiredPrivateRooms(now = Date.now(), { client = db, 
       if (!current) return;
       if (game === 'russian') await tx.execute({ sql: `UPDATE russian_games SET status='settled',settled_at=datetime('now')
         WHERE room_id=? AND status='showdown' AND showdown_until_ms<=?`, args: [id, now] });
+      if (game === 'boogyi') await tx.execute({ sql: `UPDATE boogyi_games SET status='settled',settled_at=datetime('now')
+        WHERE room_id=? AND status='showdown' AND showdown_until_ms<=?`, args: [id, now] });
       const active = game === 'big2' ? "SELECT id FROM big2_games WHERE room_id=? AND status='playing'"
         : game === 'russian' ? "SELECT id FROM russian_games WHERE room_id=? AND status IN ('arranging','showdown')"
-          : "SELECT id FROM myanmar_rummy_rounds WHERE room_id=? AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')";
+          : game === 'boogyi' ? "SELECT id FROM boogyi_games WHERE room_id=? AND status IN ('banker_ask','betting','arranging','showdown')"
+            : "SELECT id FROM myanmar_rummy_rounds WHERE room_id=? AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')";
       if (await one(tx, active, [id])) return;
       await tx.execute({ sql: `DELETE FROM ${members} WHERE room_id=?`, args: [id] });
       await tx.execute({ sql: `UPDATE ${rooms} SET status='closed' WHERE id=? AND status='open'`, args: [id] });

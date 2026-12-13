@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:online_lotto_mobile/screens/game_selection_screen.dart';
+import 'package:online_lotto_mobile/screens/game_rooms_shell.dart';
 import 'package:online_lotto_mobile/services/api.dart' as player;
 import 'package:online_lotto_mobile/services/session.dart' as player;
 import '../services/api.dart' as admin;
 import '../services/session.dart' as admin;
 
+/// Master / agent Game Room: the same landscape game lobby and room flow as the
+/// user app, embedded here with the admin session's token.
 class PlayerGameRoomScreen extends StatefulWidget {
   const PlayerGameRoomScreen({super.key});
   @override
@@ -15,32 +19,73 @@ class PlayerGameRoomScreen extends StatefulWidget {
 class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
   late final player.Session session;
   final navigator = GlobalKey<NavigatorState>();
+  bool _allowPop = false;
+  bool _asking = false;
 
   @override
   void initState() {
     super.initState();
     final current = context.read<admin.Session>();
-    player.Api.instance.useSession(server: admin.Api.instance.server, token: admin.Api.instance.token,
-      onUnauthorized: () => admin.Api.instance.onUnauthorized?.call());
+    player.Api.instance.useSession(
+      server: admin.Api.instance.server,
+      token: admin.Api.instance.token,
+      onUnauthorized: () => admin.Api.instance.onUnauthorized?.call(),
+    );
     session = player.Session()..user = current.user == null ? null : Map<String, dynamic>.from(current.user!);
+    GameRoomsShell.lockLandscape();
   }
 
   @override
   void dispose() {
     session.dispose();
     player.Api.instance.useSession(server: admin.Api.instance.server, token: null);
+    // Admin dashboard is portrait.
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
     super.dispose();
+  }
+
+  Future<void> _exitGameRoom() async {
+    if (_allowPop || _asking) return;
+    _asking = true;
+    final ok = await GameRoomsShell.confirmLeave(context, message: 'Game Room မှ ထွက်မည်။');
+    _asking = false;
+    if (!ok || !mounted) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
   }
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider<player.Session>.value(
     value: session,
-    child: NavigatorPopHandler(
-      onPopWithResult: (_) => navigator.currentState?.pop(),
-      child: Navigator(
-        key: navigator,
-        onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => GameSelectionScreen(
-          showProfile: false, onExit: () => Navigator.of(context).pop())),
+    child: PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _exitGameRoom();
+      },
+      child: NavigatorPopHandler(
+        onPopWithResult: (_) {
+          final nav = navigator.currentState;
+          if (nav != null && nav.canPop()) {
+            nav.pop();
+          } else {
+            _exitGameRoom();
+          }
+        },
+        child: Navigator(
+          key: navigator,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => GameSelectionScreen(
+              showProfile: false,
+              onExit: _exitGameRoom,
+            ),
+          ),
+        ),
       ),
     ),
   );

@@ -78,7 +78,7 @@ export default async function gameRooms(main) {
   const reload = () => gameRooms(main);
 
   const rentSettings = async () => {
-    const games = [['russian', 'ရာရှင်'], ['rummy', 'ပိုကာ'], ['big2', 'Big 2']];
+    const games = [['russian', 'ရာရှင်'], ['rummy', 'ပိုကာ'], ['big2', 'Big 2'], ['boogyi', 'ဘူကြီး']];
     try {
       const current = await Promise.all(games.map(([game]) => api.get(`/private-room-rent/${game}/terms`)));
       openModal({ title: 'Private room အခန်းခ (တစ်နာရီ point)',

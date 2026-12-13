@@ -73,7 +73,7 @@ export function startRummyRecovery() {
     try { await recoverRummyDisconnects(); await recoverRummyRestarts(); await recoverRummyMissedWins(); await recoverRummyBotTurns(); }
     catch (error) { console.error('Rummy recovery failed:', error); }
     finally { running = false; }
-  }, 5000);
+  }, 1000);
   timer.unref();
   return () => clearInterval(timer);
 }

@@ -305,6 +305,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   final _phone = TextEditingController();
   final _address = TextEditingController();
   bool unlimited = false;
+  bool dealer = false;
   bool ledgerMail = false;
   String? logo;
   String status = 'active';
@@ -334,6 +335,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       _phone.text = '${a['phone'] ?? ''}';
       _address.text = '${a['address'] ?? ''}';
       unlimited = asInt(a['unlimited']) == 1;
+      dealer = asInt(a['dealer']) == 1;
       ledgerMail = asInt(a['ledger_mail']) == 1;
       final rawLogo = a['logo']?.toString();
       logo = rawLogo == null || rawLogo.isEmpty ? null : rawLogo;
@@ -435,6 +437,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           if (opt(_phone) != null) 'phone': opt(_phone),
           if (opt(_address) != null) 'address': opt(_address),
           if (!isAdmin) 'unlimited': unlimited,
+          if (widget.role == 'user') 'dealer': dealer,
         });
       } else {
         saved = await Api.instance.patch('/users/${widget.account!['id']}', {
@@ -448,6 +451,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           if (!isSelf && (widget.role == 'agent' || widget.role == 'user')) 'ledger_mail': ledgerMail,
           if (!isSelf) 'status': status,
           if (!isAdmin && !isSelf) 'unlimited': unlimited,
+          if (widget.role == 'user' && !isSelf) 'dealer': dealer,
           if (_password.text.isNotEmpty) 'password': _password.text,
         });
       }
@@ -559,6 +563,8 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               title: const Text('Ledger email', style: TextStyle(fontWeight: FontWeight.w700)),
               subtitle: const Text('အပါတ်စဉ် ပိတ်ချိန်ရောက်ရင် 00-99 နဲ့ 000-999 လယ်ဂျာကို ဒီ email ဆီ ပို့မည်'),
             ),
+          if (widget.role == 'user' && !isSelf)
+            CheckboxListTile(value: dealer, onChanged: (v) => setState(() => dealer = v ?? false), title: const Text('Dealer')),
           if (!isAdmin && !isSelf)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

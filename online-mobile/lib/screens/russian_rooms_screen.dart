@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/session.dart';
+import 'game_rooms_shell.dart';
 import 'russian_table_screen.dart';
 
 // ရာရှင် (Russian / 13-card poker) tables. One list: the tables this player is sitting at and the
@@ -195,65 +196,79 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     }
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RussianTableScreen(roomId: room['id'] as int)));
-    if (mounted) await _load();
+    if (mounted) {
+      GameRoomsShell.lockPortrait();
+      await _load();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final me = context.watch<Session>().user?['id'];
-    return Scaffold(
-      appBar: AppBar(title: const Text('ရာရှင် (၁၃ ချပ်)'), actions: [
-        IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh)),
-      ]),
-      floatingActionButton: error != null ? null : FloatingActionButton.extended(
-        onPressed: busy ? null : _create,
-        icon: const Icon(Icons.add),
-        label: const Text('စားပွဲ ဖွင့်မည်'),
-      ),
+    final publicRooms = rooms.cast<Map>().where((r) => r['kind'] == 'public').toList();
+    final privateRooms = rooms.cast<Map>().where((r) => r['kind'] != 'public').toList();
+    return GameRoomsShell(
+      title: 'ရာရှင် (၁၃ ချပ်)',
+      actions: [
+        IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh), color: Colors.white),
+      ],
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : error != null
               ? Center(child: Padding(padding: const EdgeInsets.all(24),
-                  child: Text('ရာရှင် ဖွင့်မရပါ: $error', textAlign: TextAlign.center)))
-              : ListView(padding: const EdgeInsets.all(12), children: [
-                  if (rooms.isEmpty) const ListTile(title: Text('စားပွဲ မရှိသေးပါ — အသစ် ဖွင့်နိုင်ပါသည်')),
-                  for (final room in rooms.cast<Map>())
-                    Card(child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: room['kind'] == 'public' ? const Color(0xFF7C3AED) : const Color(0xFF0E7490),
-                        child: Text('${asInt(room['people_count'])}', style: const TextStyle(color: Colors.white)),
-                      ),
-                      title: Text('${room['name'] ?? 'စားပွဲ #${room['id']}'}'
-                          '${room['kind'] == 'public' ? ' · အများသုံး' : ''}'),
-                      subtitle: Text([
-                        'ပတ်လည်ရှင်း',
-                        // What a tier is worth, front to back, and what a seat must show to be
-                        // dealt in — the worst the table can ask of it.
-                        'နှုန်း ${asInt(room['top_rate'])}/${asInt(room['middle_rate'])}/${asInt(room['bottom_rate'])}',
-                        if (asInt(room['hold']) > 0) 'ဝင်ရန် ${asInt(room['hold'])} point',
-                        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
-                        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
-                        if (room['playing'] == true) 'ကစားနေသည်',
-                        if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
-                      ].join(' · ')),
-                      trailing: Wrap(spacing: 4, children: [
-                        if (room['owner_id'] == me && room['kind'] != 'public')
-                          IconButton(
-                            tooltip: 'စားပွဲ ဖျက်မည်',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${room['id']}/close', {})),
-                          ),
-                        if (room['joined'] == true)
-                          IconButton(
-                            tooltip: 'ထွက်မည်',
-                            icon: const Icon(Icons.logout),
-                            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${room['id']}/leave', {})),
-                          ),
-                        const Icon(Icons.chevron_right),
-                      ]),
-                      onTap: busy || asInt(room['seats_left']) == 0 && room['joined'] != true ? null : () => _open(room),
-                    )),
+                  child: Text('ရာရှင် ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
+              : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
+                  GameRoomActionTile(
+                    image: GameRoomsShell.createIcon,
+                    title: 'စားပွဲ ဖွင့်မည်',
+                    subtitle: 'ကိုယ်ပိုင် ရာရှင် စားပွဲ ဖန်တီးမည်',
+                    color: const Color(0xffc9a227),
+                    enabled: !busy,
+                    onTap: _create,
+                  ),
+                  const GameRoomSectionTitle('အများသုံး အခန်းများ'),
+                  if (publicRooms.isEmpty)
+                    const GameRoomListCard(title: 'အများသုံး စားပွဲ မရှိသေးပါ', subtitle: 'Admin က ဖွင့်မှ ပေါ်မည်', image: GameRoomsShell.publicIcon),
+                  for (final room in publicRooms) _roomCard(room, me),
+                  const GameRoomSectionTitle('ဖန်တီးထားသော စားပွဲများ'),
+                  if (privateRooms.isEmpty)
+                    const GameRoomListCard(title: 'စားပွဲ မရှိသေးပါ', subtitle: 'အပေါ်က စားပွဲ ဖွင့်မည် ကို နှိပ်ပါ', image: GameRoomsShell.createIcon),
+                  for (final room in privateRooms) _roomCard(room, me),
                 ]),
+    );
+  }
+
+  Widget _roomCard(Map room, Object? me) {
+    final public = room['kind'] == 'public';
+    return GameRoomListCard(
+      image: public ? GameRoomsShell.publicIcon : GameRoomsShell.createIcon,
+      title: '${room['name'] ?? 'စားပွဲ #${room['id']}'}'
+          '${public ? ' · အများသုံး' : ''}',
+      subtitle: [
+        'ပတ်လည်ရှင်း',
+        'နှုန်း ${asInt(room['top_rate'])}/${asInt(room['middle_rate'])}/${asInt(room['bottom_rate'])}',
+        if (asInt(room['hold']) > 0) 'ဝင်ရန် ${asInt(room['hold'])} point',
+        'ကစားသမား ${asInt(room['people_count'])}/${room['seats']}',
+        if (asInt(room['bot_count']) > 0) 'Bot ${asInt(room['bot_count'])}',
+        if (room['playing'] == true) 'ကစားနေသည်',
+        if (room['joined'] == true) 'သင် ထိုင်ထားသည်',
+      ].join(' · '),
+      trailing: Wrap(spacing: 4, children: [
+        if (room['owner_id'] == me && !public)
+          IconButton(
+            tooltip: 'စားပွဲ ဖျက်မည်',
+            icon: const Icon(Icons.delete_outline, color: Colors.white70),
+            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${room['id']}/close', {})),
+          ),
+        if (room['joined'] == true)
+          IconButton(
+            tooltip: 'ထွက်မည်',
+            icon: const Icon(Icons.logout, color: Colors.white70),
+            onPressed: busy ? null : () => _act(() => Api.instance.post('/russian/rooms/${room['id']}/leave', {})),
+          ),
+        const Icon(Icons.chevron_right, color: Colors.white70),
+      ]),
+      onTap: busy || asInt(room['seats_left']) == 0 && room['joined'] != true ? null : () => _open(room),
     );
   }
 }

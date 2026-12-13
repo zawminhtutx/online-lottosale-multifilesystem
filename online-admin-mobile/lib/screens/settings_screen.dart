@@ -6,7 +6,8 @@ import 'ledger_email_screen.dart';
 import 'printer_settings_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.getForTest});
+  final Future<dynamic> Function(String path)? getForTest;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -27,6 +28,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _emailAutoSend = false;
   bool _telegramAutoSend = false;
   bool _telegramConfigured = false, _telegramSaving = false;
+  bool _telegramAvailable = false;
+  String? _telegramError;
   final _telegramToken = TextEditingController();
   final _telegramGroup = TextEditingController();
 
@@ -65,8 +68,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final d = Map<String, dynamic>.from(await Api.instance.get('/master-settings') as Map);
-      final telegram = Map<String, dynamic>.from(await Api.instance.get('/master-settings/telegram') as Map);
+      Future<dynamic> get(String path) => widget.getForTest?.call(path) ?? Api.instance.get(path);
+      final d = Map<String, dynamic>.from(await get('/master-settings') as Map);
+      Map<String, dynamic>? telegram;
+      String? telegramError;
+      try {
+        telegram = Map<String, dynamic>.from(await get('/master-settings/telegram') as Map);
+      } catch (e) {
+        telegramError = e is ApiException && e.status == 404
+            ? 'Telegram bot setting အတွက် server ကို update လုပ်ရန် လိုပါသည်။'
+            : 'Telegram bot setting ဖတ်မရပါ: $e';
+      }
       if (mounted) {
         setState(() {
           _allowAgentCommission = d['allow_agent_commission'] == true;
@@ -75,8 +87,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _allowNameEdit        = d['allow_name_edit'] == true;
           _emailAutoSend    = d['email_auto_send'] == true;
           _telegramAutoSend = d['telegram_auto_send'] == true;
-          _telegramConfigured = telegram['configured'] == true;
-          _telegramGroup.text = telegram['group_id'] ?? '';
+          _telegramAvailable = telegram != null;
+          _telegramError = telegramError;
+          _telegramConfigured = telegram?['configured'] == true;
+          _telegramGroup.text = telegram?['group_id'] ?? '';
           _companyName.text = d['company_name'] ?? '';
           _smtpHost.text = d['smtp_host'] ?? '';
           _smtpPort.text = d['smtp_port'] != null ? '${d['smtp_port']}' : '';
@@ -293,7 +307,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: const Text('Telegram Auto-Send'),
                     subtitle: const Text('ကိုယ်ပိုင် bot နှင့် group သို့ အပါတ်စဉ်ပိတ်ချိန်တွင် ပို့မည်'),
                     value: _telegramAutoSend,
-                    onChanged: _busy ? null : (v) {
+                    onChanged: _busy || !_telegramAvailable ? null : (v) {
                       setState(() => _telegramAutoSend = v);
                       _save({'telegram_auto_send': v});
                     },
@@ -302,6 +316,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _section('ကိုယ်ပိုင် Telegram Bot'),
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      if (_telegramError != null) ...[
+                        Text(_telegramError!, style: const TextStyle(color: Colors.red)),
+                        TextButton(onPressed: _load, child: const Text('ပြန်စမ်းမည်')),
+                      ] else ...[
                       Text(_telegramConfigured ? 'Bot သိမ်းထားပြီးပါပြီ။ ပြောင်းလိုမှ token အသစ်ထည့်ပါ။' : 'မိမိ bot ကို group ထဲထည့်ပြီး token နှင့် group Chat ID ထည့်ပါ။'),
                       const Text('သိမ်းပြီးနောက် ပိတ်မည့် 2D/3D စာရင်းများကို Telegram Auto-Send ဖွင့်ထားလျှင် ပို့ပါမည်။ ယခင်ပိတ်ပြီးစာရင်းများ အလိုအလျောက်မပို့ပါ။'),
                       const SizedBox(height: 10),
@@ -315,6 +333,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         FilledButton.icon(onPressed: _telegramSaving ? null : _saveTelegram, icon: const Icon(Icons.save), label: const Text('Bot သိမ်းမည်')),
                         if (_telegramConfigured) TextButton(onPressed: _telegramSaving ? null : _removeTelegram, child: const Text('Bot ဖြုတ်မည်')),
                       ]),
+                      ],
                     ],
                   )),
 

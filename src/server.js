@@ -7,6 +7,7 @@ import { startLedgerTelegram } from './services/ledger-telegram.js';
 import { startLocalRecovery, startOnlineRecovery } from './services/shan-local-recovery.js';
 import { startLocalBotClock, startOnlineBotClock } from './services/shan-local-clock.js';
 import { startRussianClock } from './services/russian-clock.js';
+import { startBoogyiClock } from './services/boogyi-clock.js';
 import { startRummyRecovery } from './games/myanmar-rummy/recovery.js';
 import { startPrivateRoomClock } from './services/private-room-rent.js';
 
@@ -21,6 +22,7 @@ if (localTest) { startLocalRecovery(); startLocalBotClock(); }
 // to be enabled from the dashboard after this process has started.
 else { startOnlineRecovery(); startOnlineBotClock(); }
 startRussianClock();
+startBoogyiClock();
 startRummyRecovery();
 startPrivateRoomClock();
 startAutoOpen(); // draft terms become Active at their open time

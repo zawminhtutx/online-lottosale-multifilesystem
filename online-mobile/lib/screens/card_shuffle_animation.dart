@@ -92,7 +92,7 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
                 scale: .82 + .18 * entry,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [
-                    const CircleAvatar(radius: 16, backgroundImage: AssetImage('assets/shan/dealer.png')),
+                    const CircleAvatar(radius: 16, backgroundImage: AssetImage('assets/shan/dealer.png', package: 'online_lotto_mobile')),
                     const SizedBox(width: 8),
                     Text(widget.label, style: const TextStyle(
                       color: Color(0xffffdc91), fontSize: 13, fontWeight: FontWeight.bold)),

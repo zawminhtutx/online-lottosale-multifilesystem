@@ -6,10 +6,14 @@ import { forbidden } from '../errors.js';
 import { privateRoomRentStatus, privateRoomRentTerms, renewPrivateRoomRent } from '../services/private-room-rent.js';
 
 export const router = Router();
-const gameSchema = z.enum(['russian', 'big2', 'rummy']);
+const gameSchema = z.enum(['russian', 'big2', 'boogyi', 'rummy']);
 const id = z.coerce.number().int().positive().safe();
-const tables = { russian: ['russian_rooms', 'russian_room_members'], big2: ['big2_rooms', 'big2_room_members'],
-  rummy: ['myanmar_rummy_rooms', 'myanmar_rummy_members'] };
+const tables = {
+  russian: ['russian_rooms', 'russian_room_members'],
+  big2: ['big2_rooms', 'big2_room_members'],
+  boogyi: ['boogyi_rooms', 'boogyi_room_members'],
+  rummy: ['myanmar_rummy_rooms', 'myanmar_rummy_members'],
+};
 
 router.get('/private-room-rent/:game/terms', requireRole('user', 'agent', 'master', 'admin'), async (req, res) =>
   res.json(await privateRoomRentTerms(db, gameSchema.parse(req.params.game))));

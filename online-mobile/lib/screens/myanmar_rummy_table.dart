@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import 'game_table_style.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
@@ -55,16 +57,44 @@ class MyanmarRummyTable extends StatefulWidget {
   State<MyanmarRummyTable> createState() => _MyanmarRummyTableState();
 }
 
+enum _FlightKind { drawStock, eatDiscard, discard, opponentDraw }
+
 class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTickerProviderStateMixin {
   late final AnimationController _flight;
   Map? _flightCard;
   bool _hasFlight = false;
+  _FlightKind _flightKind = _FlightKind.drawStock;
   Alignment _flightFrom = Alignment.center, _flightTo = Alignment.center;
 
   @override
   void initState() {
     super.initState();
-    _flight = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
+    _flight = AnimationController(vsync: this, duration: const Duration(milliseconds: 620))
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          unawaited(SoundService.instance.cardDrop());
+          setState(() => _hasFlight = false);
+        }
+      });
+  }
+
+  void _startFlight({
+    required Map? card,
+    required Alignment from,
+    required Alignment to,
+    required _FlightKind kind,
+  }) {
+    unawaited(SoundService.instance.flipCard());
+    setState(() {
+      _flightCard = card;
+      _flightFrom = from;
+      _flightTo = to;
+      _flightKind = kind;
+      _hasFlight = true;
+    });
+    _flight
+      ..duration = Duration(milliseconds: kind == _FlightKind.discard ? 700 : 560)
+      ..forward(from: 0);
   }
 
   @override
@@ -81,32 +111,36 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       return rummyOpponentPosition(index, opponents.length, cards: true);
     }
     if (added.length == 1) {
-      _flightCard = added.single;
-      _hasFlight = true;
-      _flightFrom = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true
-        ? discardPosition(old['lastDiscardBy']) : Alignment.center;
-      _flightTo = const Alignment(0, .9);
-      _flight.forward(from: 0);
+      final ate = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true;
+      _startFlight(
+        card: added.single,
+        from: ate ? discardPosition(old['lastDiscardBy']) : Alignment.center,
+        to: const Alignment(0, .9),
+        kind: ate ? _FlightKind.eatDiscard : _FlightKind.drawStock,
+      );
     } else if (next['hasPlayerDiscard'] == true &&
         ((old['discardTop'] as Map?)?['id'] != (next['discardTop'] as Map?)?['id'] || old['lastDiscardBy'] != next['lastDiscardBy'])) {
-      _flightCard = next['discardTop'] as Map?;
       final owner = next['lastDiscardBy'];
       final index = opponents.indexOf(owner);
-      _flightFrom = owner == widget.userId ? const Alignment(0, .9)
-        : index < 0 ? Alignment.center : rummyOpponentPosition(index, opponents.length);
-      _flightTo = discardPosition(owner);
-      if (_flightCard != null) { _hasFlight = true; _flight.forward(from: 0); }
+      _startFlight(
+        card: next['discardTop'] as Map?,
+        from: owner == widget.userId ? const Alignment(0, .9)
+          : index < 0 ? Alignment.center : rummyOpponentPosition(index, opponents.length),
+        to: discardPosition(owner),
+        kind: _FlightKind.discard,
+      );
     } else {
       final oldCounts = old['handCounts'] as Map? ?? const {};
       final newCounts = next['handCounts'] as Map? ?? const {};
       final drew = opponents.where((id) => (newCounts['$id'] as num? ?? 0) == (oldCounts['$id'] as num? ?? 0) + 1).toList();
       if (drew.length == 1) {
-        _flightCard = null; // Opponents' private cards always remain face down.
-        _hasFlight = true;
-        _flightFrom = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true
-          ? discardPosition(old['lastDiscardBy']) : Alignment.center;
-        _flightTo = rummyOpponentPosition(opponents.indexOf(drew.single), opponents.length);
-        _flight.forward(from: 0);
+        final ate = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true;
+        _startFlight(
+          card: ate ? old['discardTop'] as Map? : null,
+          from: ate ? discardPosition(old['lastDiscardBy']) : Alignment.center,
+          to: rummyOpponentPosition(opponents.indexOf(drew.single), opponents.length),
+          kind: ate ? _FlightKind.eatDiscard : _FlightKind.opponentDraw,
+        );
       }
     }
   }
@@ -191,7 +225,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 width: 36, height: 36, decoration: BoxDecoration(shape: BoxShape.circle,
                   border: Border.all(color: const Color(0xffffd783), width: 2),
                   boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)]),
-                child: ClipOval(child: Image.asset('assets/shan/dealer.png', fit: BoxFit.cover))))),
+                child: ClipOval(child: Image.asset('assets/shan/dealer.png', package: 'online_lotto_mobile', fit: BoxFit.cover))))),
             for (var i = 0; i < opponents.length && i < 4; i++)
               Align(alignment: rummyOpponentPosition(i, opponents.length), child: _Seat(
                 name: shanPlayerName(members, opponents[i], userId: userId),
@@ -222,12 +256,39 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                       child: _DraggableCard(card: mine[i], height: cardHeight,
                         selected: mine[i]['id'] == selectedId, onSelect: onSelect, onReorder: onReorder)),
                 ]))))),
-            if (_hasFlight) IgnorePointer(child: AnimatedBuilder(key: const ValueKey('card-flight'), animation: _flight, builder: (context, child) {
-              if (!_flight.isAnimating) return const SizedBox.shrink();
-              final t = Curves.easeInOutCubic.transform(_flight.value);
-              return Align(alignment: Alignment.lerp(_flightFrom, _flightTo, t)!,
-                child: Transform.rotate(angle: (1 - t) * .12, child: Opacity(opacity: t < .85 ? 1 : (1 - t) / .15, child: child)));
-            }, child: _Card(card: _flightCard, height: pileHeight))),
+            if (_hasFlight) IgnorePointer(child: AnimatedBuilder(
+              key: const ValueKey('card-flight'),
+              animation: _flight,
+              builder: (context, child) {
+                if (!_flight.isAnimating && _flight.value == 0) return const SizedBox.shrink();
+                final raw = _flight.value;
+                final t = Curves.easeInOutCubic.transform(raw.clamp(0.0, 1.0));
+                final base = Alignment.lerp(_flightFrom, _flightTo, t)!;
+                // Arc over the felt so draw / eat / discard read as a throw, not a slide.
+                final lift = math.sin(math.pi * t) * (_flightKind == _FlightKind.discard ? .22 : .16);
+                final point = Alignment(base.x, (base.y - lift).clamp(-1.15, 1.15));
+                final spin = (_flightKind == _FlightKind.discard ? .55 : .28) * (1 - t) *
+                    (_flightFrom.x <= _flightTo.x ? 1 : -1);
+                final land = _flightKind == _FlightKind.discard
+                    ? 1 + .12 * math.sin(math.pi * ((raw - .72) / .28).clamp(0.0, 1.0))
+                    : .88 + .12 * t;
+                final fade = raw < .9 ? 1.0 : (1 - raw) / .1;
+                return Align(
+                  alignment: point,
+                  child: Transform.rotate(
+                    angle: spin,
+                    child: Transform.scale(
+                      scale: land,
+                      child: Opacity(opacity: fade.clamp(0.0, 1.0), child: child),
+                    ),
+                  ),
+                );
+              },
+              child: _Card(
+                card: _flightKind == _FlightKind.opponentDraw && _flightCard == null ? null : _flightCard,
+                height: pileHeight * (_flightKind == _FlightKind.eatDiscard ? 1.08 : 1),
+              ),
+            )),
           ]);
         },
       )),

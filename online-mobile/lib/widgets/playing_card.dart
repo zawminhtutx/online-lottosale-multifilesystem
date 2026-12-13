@@ -157,7 +157,7 @@ class _RummyJokerArtwork extends StatelessWidget {
           minHeight: imageHeight, maxHeight: imageHeight,
           child: Transform.translate(
             offset: Offset(-width * 388 / 375, -cardHeight * 165 / 533),
-            child: Image.asset('assets/rummy/joker.jpeg', width: imageWidth, height: imageHeight, fit: BoxFit.fill),
+            child: Image.asset('assets/rummy/joker.jpeg', package: 'online_lotto_mobile', width: imageWidth, height: imageHeight, fit: BoxFit.fill),
           ),
         ));
         if (!red) artwork = ColorFiltered(colorFilter: _monochrome, child: artwork);

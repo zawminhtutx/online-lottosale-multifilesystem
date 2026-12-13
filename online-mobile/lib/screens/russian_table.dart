@@ -428,7 +428,7 @@ class RussianTable extends StatelessWidget {
     children: [
       const CircleAvatar(
         radius: 21,
-        backgroundImage: AssetImage('assets/shan/dealer.png'),
+        backgroundImage: AssetImage('assets/shan/dealer.png', package: 'online_lotto_mobile'),
       ),
       const SizedBox(height: 6),
       const Text(

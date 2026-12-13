@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+
+import 'game_rooms_shell.dart';
 
 /// Reads a QR code and gives back what it holds: with the camera, or out of a picture already on
 /// the phone — a screenshot of the card, or a photo the seller sent in a chat. Pops the code as a
@@ -29,18 +32,48 @@ class _QrScanScreenState extends State<QrScanScreen> {
   bool handled = false;
   bool torch = false;
   bool reading = false;
+  bool _allowPop = false;
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
 
   @override
   void dispose() {
     controller.dispose();
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     super.dispose();
+  }
+
+  Future<void> _leave() async {
+    if (_allowPop || _asking) return;
+    _asking = true;
+    final ok = await GameRoomsShell.confirmLeave(context, message: 'QR scan မှ ထွက်မည်။');
+    _asking = false;
+    if (!ok || !mounted) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
   }
 
   void _found(String? value) {
     final code = (value ?? '').trim();
     if (handled || code.isEmpty || !mounted) return;
     handled = true;
-    Navigator.of(context).pop(code);
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop(code);
+    });
   }
 
   void _say(String message) {
@@ -69,61 +102,77 @@ class _QrScanScreenState extends State<QrScanScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.title),
-      actions: [
-        IconButton(
-          tooltip: torch ? 'မီးပိတ်မည်' : 'မီးဖွင့်မည်',
-          icon: Icon(torch ? Icons.flashlight_on : Icons.flashlight_off),
-          onPressed: () async {
-            try {
-              await controller.toggleTorch();
-              if (mounted) setState(() => torch = !torch);
-            } catch (e) {
-              _say('$e');
-            }
-          },
-        ),
-      ],
-    ),
-    body: LayoutBuilder(builder: (context, box) {
-      final window = frameRect(box.biggest);
-      return Stack(children: [
-        Positioned.fill(child: MobileScanner(
-          controller: controller,
-          onDetect: (capture) => _found(codeInView(capture.barcodes)),
-          // A phone without a camera, or one where the permission was refused, can still read a
-          // picture, so the screen stays usable instead of showing only an error.
-          errorBuilder: (context, error) => Center(child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.no_photography_outlined, size: 48, color: Colors.white70),
-              const SizedBox(height: 12),
-              Text('ကင်မရာ အသုံးပြုလို့ မရပါ — ${error.errorCode.name}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-              const SizedBox(height: 8),
-              const Text('ကင်မရာ ခွင့်ပြုချက် ပေးပါ (သို့) အောက်မှ "ပုံမှ ဖတ်မည်" ကို နှိပ်ပါ',
-                textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
-            ]),
+  Widget build(BuildContext context) => PopScope(
+    canPop: _allowPop,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      await _leave();
+    },
+    child: Scaffold(
+      backgroundColor: const Color(0xff0b1f17),
+      appBar: AppBar(
+        backgroundColor: const Color(0xff10271d),
+        foregroundColor: Colors.white,
+        automaticallyImplyLeading: false,
+        title: Text(widget.title),
+        actions: [
+          IconButton(
+            tooltip: torch ? 'မီးပိတ်မည်' : 'မီးဖွင့်မည်',
+            icon: Icon(torch ? Icons.flashlight_on : Icons.flashlight_off),
+            onPressed: () async {
+              try {
+                await controller.toggleTorch();
+                if (mounted) setState(() => torch = !torch);
+              } catch (e) {
+                _say('$e');
+              }
+            },
+          ),
+          TextButton.icon(
+            onPressed: _leave,
+            icon: const Icon(Icons.logout),
+            label: const Text('ထွက်ရန်'),
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: LayoutBuilder(builder: (context, box) {
+        final window = frameRect(box.biggest, bottomBar: 88);
+        return Stack(children: [
+          Positioned.fill(child: MobileScanner(
+            controller: controller,
+            onDetect: (capture) => _found(codeInView(capture.barcodes)),
+            errorBuilder: (context, error) => Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.no_photography_outlined, size: 48, color: Colors.white70),
+                const SizedBox(height: 12),
+                Text('ကင်မရာ အသုံးပြုလို့ မရပါ — ${error.errorCode.name}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                const SizedBox(height: 8),
+                const Text('ကင်မရာ ခွင့်ပြုချက် ပေးပါ (သို့) အောက်မှ "ပုံမှ ဖတ်မည်" ကို နှိပ်ပါ',
+                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+              ]),
+            )),
           )),
-        )),
-        // Drawn over the picture, and never in the way of it: the frame catches no taps.
-        Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: ScanFramePainter(window)))),
-        Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(child: Container(
-          color: Colors.black54,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(widget.hint, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: reading ? null : _fromPicture,
-              icon: const Icon(Icons.image_outlined),
-              label: Text(reading ? 'ဖတ်နေသည်...' : 'ပုံမှ ဖတ်မည်'),
-            ),
-          ]),
-        ))),
-      ]);
-    }),
+          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: ScanFramePainter(window)))),
+          Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(child: Container(
+            color: const Color(0xCC10271d),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(children: [
+              Expanded(child: Text(widget.hint, style: const TextStyle(color: Colors.white, fontSize: 13))),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: reading ? null : _fromPicture,
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xff315bbb)),
+                icon: const Icon(Icons.image_outlined),
+                label: Text(reading ? 'ဖတ်နေသည်...' : 'ပုံမှ ဖတ်မည်'),
+              ),
+            ]),
+          ))),
+        ]);
+      }),
+    ),
   );
 }
 

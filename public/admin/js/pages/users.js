@@ -218,6 +218,7 @@ function createAccount(role, parents, prizeSets, defaultParent, byDownline, must
     h('div', { class: 'span-all' }, field(t('Address'), input('address'))),
     role === 'master' && h('div', { class: 'span-all' }, field(t('Logo'), input('logo', { type: 'file', accept: 'image/*' }))),
     (role === 'agent' || role === 'user') && h('div', { class: 'span-all' }, checkbox('ledger_mail', t('Send ledger email'), false, t('When a term closes, email the 00-99 and 000-999 ledger to this account.'))),
+    role === 'user' && h('div', { class: 'span-all' }, checkbox('dealer', 'Dealer', false)),
     role !== 'admin' && h('div', { class: 'span-all' }, unlimitedCheckbox(role, false)));
 
   openModal({
@@ -228,6 +229,7 @@ function createAccount(role, parents, prizeSets, defaultParent, byDownline, must
       if (mustPick && !v.parent_id) throw new Error(role === 'agent' ? 'ဘယ် Master အောက်လဲ ရွေးပါ' : 'ဘယ် Master / Agent အောက်လဲ ရွေးပါ');
       const payload = { username: v.username.trim(), password: v.password, role, name: v.name.trim() };
       if (role !== 'admin') payload.unlimited = v.unlimited === 'on';
+      if (role === 'user') payload.dealer = v.dealer === 'on';
       if (role === 'user') payload.prize_set_id = Number(v.prize_set_id);
       if (role === 'master') {
         if (!v.master_name?.trim()) throw new Error('Master name is required');

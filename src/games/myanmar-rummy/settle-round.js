@@ -99,7 +99,11 @@ async function settleRound(tx, roundId, kind) {
   next.phase = 'settled';
   next.revision += 1;
   next.deadlineMs = null;
+  // Full card faces for the table reveal and the winner's hand dialog — ids alone are not enough
+  // for the phone to paint the melds after the private hand is no longer on the live table.
+  const winningHand = kind === 'normal_win' ? winningHandSnapshot(state, declarer) : null;
   next.settlement = { kind, ...(kind === 'normal_win' ? { winnerId: declarer } : ['wrong_show', 'abandonment'].includes(kind) ? { offenderId: declarer } : {}),
+    ...(winningHand ? { winningHand } : {}),
     loneUnits: players, feePerPlayer: fee, ...preview };
   // CAS happens before wallet writes but remains in the same transaction, so any failure rolls it
   // and every credit back together. Duplicate callers see the settled record, never pay twice.
@@ -116,4 +120,18 @@ async function settleRound(tx, roundId, kind) {
   const bots = await rummyBotIds(tx, round.roomId);
   for (const userId of state.players.filter(id => bots.includes(id))) await returnRummyBot(tx, roundId, userId);
   return { replay: false, settlement: next.settlement };
+}
+
+function winningHandSnapshot(state, winnerId) {
+  const byId = new Map((state.hands[winnerId] ?? []).map((card) => [card.id, card]));
+  if (state.muck[0]) byId.set(state.muck[0].id, state.muck[0]);
+  const groups = (state.winningGroups ?? []).map((group) => {
+    const ids = Array.isArray(group) ? group : (group?.ids ?? []);
+    return ids.map((id) => structuredClone(byId.get(id))).filter(Boolean);
+  }).filter((group) => group.length);
+  return {
+    groups,
+    discard: state.muck[0] ? structuredClone(state.muck[0]) : null,
+    autoInitialWin: state.autoInitialWin === true,
+  };
 }

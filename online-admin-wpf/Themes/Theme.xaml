@@ -42,13 +42,10 @@
     <!-- The cart row just added -->
     <SolidColorBrush x:Key="RowHighlight" Color="#D3E5FA"/>
 
-    <!-- Type: Poppins (embedded, Fonts/) for all Latin text and digits. Poppins has no Myanmar
-         glyphs, so Myanmar script falls through to Myanmar Text, which ships with Windows 10/11.
-         MonoFont is the same stack — kept as its own key so number-heavy places can be switched
-         separately later. -->
-    <FontFamily x:Key="UiFont">Segoe UI, Myanmar Text</FontFamily>
+    <!-- Bundle a Unicode Myanmar font so rendering does not depend on installed system fonts. -->
+    <FontFamily x:Key="UiFont">/OnlineLottoAdmin;component/Fonts/#Noto Sans Myanmar</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-    <FontFamily x:Key="MonoFont">Segoe UI, Myanmar Text, Consolas</FontFamily>
+    <FontFamily x:Key="MonoFont">/OnlineLottoAdmin;component/Fonts/#Noto Sans Myanmar</FontFamily>
     <sys:Double x:Key="BaseSize" xmlns:sys="clr-namespace:System;assembly=mscorlib">15.5</sys:Double>
 
     <!-- Window -->

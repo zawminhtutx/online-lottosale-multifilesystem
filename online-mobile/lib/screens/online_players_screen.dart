@@ -1,8 +1,12 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
+
+import 'package:flutter/material.dart';
 
 import '../services/api.dart';
 import '../services/presence.dart';
+import 'game_assets.dart';
+import 'game_rooms_shell.dart';
+import 'player_avatars.dart';
 
 class OnlinePlayersScreen extends StatefulWidget {
   const OnlinePlayersScreen({super.key, required this.presence});
@@ -26,7 +30,10 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
   }
 
   @override
-  void dispose() { _subscription?.cancel(); super.dispose(); }
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
 
   Future<List<Map<String, dynamic>>> _load() async {
     final result = await Api.instance.get('/shan/online');
@@ -45,36 +52,106 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Online ကစားသူများ'), actions: [
-        IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'ပြန်စစ်မည်'),
-      ]),
+    return GameRoomsShell(
+      title: 'Online ကစားသူများ',
+      portrait: false,
+      leaveMessage: 'Online စာရင်းမှ ထွက်မည်။',
+      actions: [
+        IconButton(
+          onPressed: _refresh,
+          icon: const Icon(Icons.refresh),
+          color: Colors.white,
+          tooltip: 'ပြန်စစ်မည်',
+        ),
+      ],
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _players,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: CircularProgressIndicator(color: Colors.white));
           }
           if (snapshot.hasError) {
-            return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text('Online စာရင်း ရယူ၍မရပါ'),
-              TextButton(onPressed: _refresh, child: const Text('ပြန်ကြိုးစားမည်')),
-            ]));
+            return Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('Online စာရင်း ရယူ၍မရပါ', style: TextStyle(color: Colors.white70)),
+                TextButton(onPressed: _refresh, child: const Text('ပြန်ကြိုးစားမည်')),
+              ]),
+            );
           }
           final players = snapshot.data ?? [];
-          if (players.isEmpty) return const Center(child: Text('အခြား online ကစားသူ မရှိသေးပါ'));
+          if (players.isEmpty) {
+            return const Center(
+              child: Text('အခြား online ကစားသူ မရှိသေးပါ', style: TextStyle(color: Colors.white70)),
+            );
+          }
           return RefreshIndicator(
+            color: Colors.white,
+            backgroundColor: const Color(0xff176b46),
             onRefresh: _refresh,
-            child: ListView.builder(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 280,
+                mainAxisExtent: 88,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+              ),
               itemCount: players.length,
               itemBuilder: (context, index) {
                 final player = players[index];
-                final name = '${player['name_mm'] ?? player['name'] ?? player['username']}';
-                return ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.person)),
-                  title: Text(name),
-                  subtitle: Text('@${player['username']}'),
-                  trailing: const Icon(Icons.circle, color: Colors.green, size: 12),
+                final username = '${player['username'] ?? ''}';
+                final display = '${player['name_mm'] ?? player['name'] ?? username}';
+                final avatar = PlayerAvatars.forUser(player['id'], username: username);
+                return Material(
+                  color: const Color(0xff143326),
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 28,
+                            backgroundColor: const Color(0xff1f3d31),
+                            backgroundImage: gameAssetImage(avatar),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  display,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '@$username',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: .72),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.circle, color: Color(0xff34d399), size: 12),
+                        ],
+                      ),
+                    ),
+                  ),
                 );
               },
             ),

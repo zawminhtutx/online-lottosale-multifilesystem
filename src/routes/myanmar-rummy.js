@@ -6,6 +6,8 @@ import { all, db, one, withTransaction } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { broadcast } from '../live.js';
 import { applyRummyAction, suggestRummyAction, suggestRummyHandOrder } from '../games/myanmar-rummy/actions.js';
+import { advanceRummyBots } from '../games/myanmar-rummy/bot-runner.js';
+import { rummyBotIds } from '../games/myanmar-rummy/bot-accounts.js';
 import { viewRummyRound } from '../games/myanmar-rummy/engine.js';
 import { createRummyRoom, joinRummyRoom, leaveRummyRoom, settingsSchema } from '../games/myanmar-rummy/rooms.js';
 import { restartRummyAfterWrongShow } from '../games/myanmar-rummy/restart-round.js';
@@ -13,6 +15,17 @@ import { readRummySettings, saveRummySettings } from '../games/myanmar-rummy/set
 import { startRummyRoundWithHolds } from '../games/myanmar-rummy/start-round.js';
 import { readRummyRound } from '../games/myanmar-rummy/store.js';
 import { renewRummyPresence, requireRummyPresenceCurrent } from '../games/myanmar-rummy/presence.js';
+
+// Same idea as Big 2: after a human move (or on a poll that finds a bot to move), consecutive bot
+// seats play immediately so the table never sits idle waiting for the recovery timer.
+async function playRummyBots(roundId) {
+  try {
+    return await withTransaction((tx) => advanceRummyBots(tx, roundId));
+  } catch (error) {
+    console.error('Rummy bot turn failed:', error);
+    return false;
+  }
+}
 
 export const router = Router();
 const id = z.coerce.number().int().positive().safe();
@@ -115,9 +128,16 @@ players.get('/rooms/:roomId/table', async (req, res) => {
     EXISTS(SELECT 1 FROM settings WHERE key GLOB 'rummy_bot_[0-9]*' AND CAST(value AS INTEGER)=u.id) AS bot FROM myanmar_rummy_members m
     JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at,m.user_id`, [roomId]);
   const row = await one(db, 'SELECT id FROM myanmar_rummy_rounds WHERE room_id=? ORDER BY id DESC LIMIT 1', [roomId]);
-  const round = row ? await readRummyRound(db, Number(row.id)) : null;
+  let round = row ? await readRummyRound(db, Number(row.id)) : null;
   if (round && ['turn_draw', 'turn_discard'].includes(round.state.phase) && round.state.players.includes(req.user.id)) {
     await withTransaction((tx) => renewRummyPresence(tx, round.id, req.user.id));
+  }
+  if (round && ['turn_draw', 'turn_discard'].includes(round.state.phase)) {
+    const bots = await rummyBotIds(db, roomId);
+    if (bots.includes(round.state.turnUserId) && await playRummyBots(round.id)) {
+      notify(roomId);
+      round = await readRummyRound(db, round.id);
+    }
   }
   const game = round && round.state.players.includes(req.user.id)
     ? { id: round.id, ...viewRummyRound(round.state, req.user.id), settlement: round.state.settlement ?? null } : null;
@@ -135,7 +155,9 @@ players.post('/rooms/:roomId/start', async (req, res) => {
   const roomId = id.parse(req.params.roomId);
   const round = await withTransaction(async (tx) => startRummyRoundWithHolds(tx, { roomId, userId: req.user.id,
     adminPolicy: (await readRummySettings(tx)).policy }));
-  notify(roomId); res.status(201).json({ id: round.roundId, ...viewRummyRound(round.state, req.user.id) });
+  await playRummyBots(round.roundId);
+  const latest = await readRummyRound(db, round.roundId);
+  notify(roomId); res.status(201).json({ id: latest.id, ...viewRummyRound(latest.state, req.user.id), settlement: latest.state.settlement ?? null });
 });
 players.post('/rounds/:roundId/actions', async (req, res) => {
   const roundId = id.parse(req.params.roundId);
@@ -150,9 +172,18 @@ players.post('/rounds/:roundId/actions', async (req, res) => {
     if (['stale_revision','invalid_turn','turn_expired','invalid_source','discard_empty','discard_not_available','card_not_owned','cannot_return_drawn_discard','cannot_return_eaten_card','cannot_feed_below','invalid_discard_pair','malformed_declaration'].includes(error.message)) throw badRequest(error.message);
     throw error;
   }
+  if (!result.restartRequired && result.view?.phase !== 'settled') await playRummyBots(roundId);
   const round = await readRummyRound(db, roundId);
+  // Hand the client the board after bots have already answered, so the next human turn is ready.
+  if (round.state.players.includes(req.user.id)) {
+    result = {
+      ...result,
+      view: viewRummyRound(round.state, req.user.id),
+      settlement: round.state.settlement ?? result.settlement ?? null,
+    };
+  }
   let restartPending = false;
-  if (result.restartRequired) {
+  if (result.restartRequired || round.state.settlement?.kind === 'wrong_show') {
     try { await withTransaction(async (tx) => restartRummyAfterWrongShow(tx, { previousRoundId: roundId, adminPolicy: (await readRummySettings(tx)).policy })); }
     catch (error) { restartPending = true; console.error('Rummy restart pending', error); }
   }

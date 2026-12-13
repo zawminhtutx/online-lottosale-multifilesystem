@@ -112,6 +112,7 @@ class ShanTable extends StatelessWidget {
                                   radius: 19,
                                   backgroundImage: AssetImage(
                                     'assets/shan/dealer.png',
+                                    package: 'online_lotto_mobile',
                                   ),
                                 ),
                               if (turn?['banker_is_bot'] == true)
