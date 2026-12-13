@@ -50,6 +50,7 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
     final bankerAskSeconds = TextEditingController(text: '${asInt(settings['banker_ask_seconds'])}');
     final bettingSeconds = TextEditingController(text: '${asInt(settings['betting_seconds'])}');
     final showdownSeconds = TextEditingController(text: '${asInt(settings['showdown_seconds'])}');
+    final feePercent = TextEditingController(text: '${asInt(settings['fee_percent'] ?? 5)}');
     final suitOrPair = TextEditingController(text: '${asInt(settings['suit_or_pair_times'] ?? 2)}');
     final suitedFive = TextEditingController(text: '${asInt(settings['suited_five_times'] ?? 5)}');
     final buLay = TextEditingController(text: '${asInt(settings['bu_lay_times'] ?? 3)}');
@@ -82,6 +83,12 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
             decoration: const InputDecoration(labelText: 'လောင်းချိန် (စက္ကန့်)')),
           TextField(controller: showdownSeconds, keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'ရလဒ်ပြချိန် (စက္ကန့်)')),
+          TextField(controller: feePercent, keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'အကောက် (%)',
+              suffixText: '%',
+              helperText: 'နိုင်သူ၏ အနိုင်ငွေမှ ကောက်မည် — ပုံမှန် ၅%',
+            )),
           const SizedBox(height: 8),
           const Align(alignment: Alignment.centerLeft, child: Text('လျော်ငွေ အဆ',
             style: TextStyle(fontWeight: FontWeight.w700))),
@@ -112,6 +119,7 @@ class _BoogyiScreenState extends State<BoogyiScreen> {
       'banker_ask_seconds': int.tryParse(bankerAskSeconds.text.trim()) ?? 15,
       'betting_seconds': int.tryParse(bettingSeconds.text.trim()) ?? 20,
       'showdown_seconds': int.tryParse(showdownSeconds.text.trim()) ?? 8,
+      'fee_percent': int.tryParse(feePercent.text.trim()) ?? 5,
       'suit_or_pair_times': int.tryParse(suitOrPair.text.trim()) ?? 2,
       'suited_five_times': int.tryParse(suitedFive.text.trim()) ?? 5,
       'bu_lay_times': int.tryParse(buLay.text.trim()) ?? 3,

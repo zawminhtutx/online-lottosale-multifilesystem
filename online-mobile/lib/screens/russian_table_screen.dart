@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../widgets/private_room_timer.dart';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +8,7 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
 import '../widgets/game_message.dart';
+import '../widgets/room_title_block.dart';
 import '../widgets/shan/shan_action_button.dart';
 import '../widgets/shan/shan_palette.dart';
 import 'card_shuffle_animation.dart';
@@ -18,6 +18,7 @@ import 'russian_deal_animation.dart';
 import 'russian_arrange.dart';
 import 'russian_table.dart';
 import 'russian_result_table.dart';
+import 'private_room_rules_sheet.dart';
 import 'russian_rules.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
@@ -671,6 +672,25 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     if (saved) await _load();
   }
 
+  Future<void> _editRules(Map room) async {
+    final messenger = GameMessages.of(context);
+    try {
+      final features = await Api.instance.get('/russian/features') as Map;
+      final terms = features['terms'] as Map? ?? const {};
+      if (!mounted) return;
+      final next = await showRussianRulesSheet(context, room: room, terms: terms);
+      if (next == null || !mounted) return;
+      setState(() => busy = true);
+      await Api.instance.patch('/russian/rooms/${widget.roomId}', next);
+      messenger.showSnackBar(const SnackBar(content: Text('စည်းမျဉ်း သိမ်းပြီး — နောက်ပွဲမှ အသက်ဝင်')));
+      await _load();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _leave() async {
     if (busy || _confirmingLeave) return;
     _confirmingLeave = true;
@@ -771,80 +791,63 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                       showFoulWarning: _warnFoul,
                     ),
                   ),
-                  if (room['kind'] == 'private') Positioned(top: 48, right: 8, child: PrivateRoomTimer(game: 'russian', roomId: widget.roomId)),
                   if (!_arrangeOpen)
                     Positioned(
                       top: 0,
                       left: 0,
                       right: 0,
                       child: SafeArea(
-                        child: Row(
-                          children: [
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: OutlinedButton.icon(
-                              onPressed: busy ? null : _leave,
-                              icon: const Icon(Icons.logout, size: 15),
-                              label: const Text('ထွက်မည်'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xffffc9a3),
-                                side: const BorderSide(
-                                  color: Color(0x66ffc9a3),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 2, 2, 0),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: busy ? null : _leave,
+                                icon: const Icon(Icons.logout, size: 15),
+                                label: const Text('ထွက်မည်'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xffffc9a3),
+                                  side: const BorderSide(color: Color(0x66ffc9a3)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
+                                  minimumSize: Size.zero,
+                                  visualDensity: VisualDensity.compact,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 1,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: RoomTitleBlock(
+                                  title: '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
+                                  roomId: widget.roomId,
+                                  private: room['kind'] == 'private',
+                                  timerGame: room['kind'] == 'private' ? 'russian' : null,
                                 ),
-                                minimumSize: Size.zero,
+                              ),
+                              if (error != null)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 4),
+                                  child: Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 17),
+                                ),
+                              IconButton(
                                 visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                onPressed: () => setState(() => _soundEnabled = !_soundEnabled),
+                                icon: Icon(
+                                  _soundEnabled ? Icons.volume_up : Icons.volume_off,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                                tooltip: _soundEnabled ? 'အသံပိတ်မည်' : 'အသံဖွင့်မည်',
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
+                              Builder(
+                                builder: (context) => IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => Scaffold.of(context).openEndDrawer(),
+                                  icon: const Icon(Icons.info_outline, color: Colors.white, size: 20),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                          if (error != null)
-                            const Icon(
-                              Icons.cloud_off,
-                              color: Colors.orangeAccent,
-                              size: 17,
-                            ),
-                          IconButton(
-                            onPressed: () =>
-                                setState(() => _soundEnabled = !_soundEnabled),
-                            icon: Icon(
-                              _soundEnabled
-                                  ? Icons.volume_up
-                                  : Icons.volume_off,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                            tooltip: _soundEnabled
-                                ? 'အသံပိတ်မည်'
-                                : 'အသံဖွင့်မည်',
-                          ),
-                          Builder(
-                            builder: (context) => IconButton(
-                              onPressed: () =>
-                                  Scaffold.of(context).openEndDrawer(),
-                              icon: const Icon(
-                                Icons.info_outline,
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                            ),
-                          ),
-                          ],
                         ),
                       ),
                     ),
@@ -935,6 +938,12 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                 ),
               ),
               const SizedBox(width: 6),
+              if (canStart && room['kind'] != 'public' && room['owner_id'] == context.read<Session>().user?['id'])
+                ShanActionButton(
+                  label: 'စည်းမျဉ်း',
+                  primary: false,
+                  onPressed: busy ? null : () => _editRules(room),
+                ),
               if (canStart)
                 ShanActionButton(
                   label: 'ပွဲစမည်',
@@ -1029,11 +1038,12 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-            subtitle: Text(
-              '${room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ'}'
-              ' · ကစားသမား ${room['people_count']}/${room['seats']}'
-              '${((room['bot_count'] as num?)?.toInt() ?? 0) > 0 ? ' · Bot ${room['bot_count']}' : ''}',
-            ),
+            subtitle: Text([
+              if (room['kind'] != 'public') 'Room ID: ${widget.roomId}',
+              room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ',
+              'ကစားသမား ${room['people_count']}/${room['seats']}',
+              if (((room['bot_count'] as num?)?.toInt() ?? 0) > 0) 'Bot ${room['bot_count']}',
+            ].join(' · ')),
           ),
           const Divider(height: 1),
           Padding(
@@ -1077,6 +1087,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               dense: true,
               leading: const Icon(Icons.person_outline),
               title: Text(shanPlayerName(_members, member['id'], userId: me)),
+              subtitle: Text('${shanPointLabel((member['points'] as num?) ?? 0)} point'),
               trailing: member['id'] == room['owner_id']
                   ? const Text('ဖွင့်ထားသူ')
                   : null,
@@ -1114,6 +1125,18 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               'နိုင်သူ၏ ဖဲ ဤပုံစံ ဖြစ်ပါက အဆ တိုးပြီး ရမည် — ရှုံးသူ၏ ဖဲ ကောင်းနေလည်း မတိုးပါ',
             ),
           ),
+          if (room['owner_id'] == me && room['kind'] != 'public' && _game == null)
+            ListTile(
+              leading: const Icon(Icons.tune),
+              title: const Text('စည်းမျဉ်း / အလျော်အဆ ပြင်မည်'),
+              subtitle: const Text('ပွဲမစမီ — နောက်တစ်ပွဲမှ အသက်ဝင်'),
+              onTap: busy
+                  ? null
+                  : () async {
+                      Navigator.of(context).pop();
+                      await _editRules(room);
+                    },
+            ),
           ListTile(
             dense: true,
             title: Text(

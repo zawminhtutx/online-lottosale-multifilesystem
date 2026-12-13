@@ -20,10 +20,18 @@ export function wrongShowGameFee({ offenderId, recipientIds, gameFee }) {
   return wrongShowCompensation({ offenderId, recipientIds, pointsPerRecipient: gameFee });
 }
 
-// Winner-less round: each participant pays 5% of their own stake, rounded upward to a whole point.
-// This is arithmetic only; actual fee routing and interactions with wrong shows need final rules.
-export function noWinnerFee(gameFee) {
+// Winner-less round: each participant pays house_fee_percent of their own stake (default 5%),
+// rounded upward to a whole point. Admin sets the percent; room creators cannot.
+export function noWinnerFee(gameFee, feePercent = 5) {
   if (!Number.isSafeInteger(gameFee) || gameFee < 0) throw new RangeError('Invalid game fee');
-  const fee = Number((BigInt(gameFee) * 5n + 99n) / 100n);
+  if (!Number.isInteger(feePercent) || feePercent < 0 || feePercent > 100) throw new RangeError('Invalid fee percent');
+  const fee = Number((BigInt(gameFee) * BigInt(feePercent) + 99n) / 100n);
   return { fee, remainder: gameFee - fee };
+}
+
+/** House cut of a positive settlement delta (နိုင်သူထံမှ အကောက်). */
+export function rummyHouseFee(delta, feePercent = 5) {
+  if (!Number.isSafeInteger(delta) || delta <= 0) return 0;
+  if (!Number.isInteger(feePercent) || feePercent < 0 || feePercent > 100) return 0;
+  return Number((BigInt(delta) * BigInt(feePercent)) / 100n);
 }

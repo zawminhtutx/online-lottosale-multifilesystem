@@ -171,8 +171,9 @@ class Big2Table extends StatelessWidget {
       const SizedBox(height: 2),
       for (final seat in seats.take(4))
         Text('${shanPlayerName(members, seat['user_id'], userId: userId)}'
+            ' · ${shanPointLabel(shanPlayerPoints(members, seat['user_id']) ?? 0)} pt'
             ' · ကျန် ${seat['cards_left']}'
-            ' · ${((seat['delta'] as num?)?.toInt() ?? 0) >= 0 ? '+' : ''}${shanPointLabel((seat['delta'] as num?) ?? 0)}',
+            ' · ${((seat['delta'] as num?)?.toInt() ?? 0) >= 0 ? '+' : '−'}${shanPointLabel(((seat['delta'] as num?)?.toInt() ?? 0).abs())}',
           style: TextStyle(
             color: ((seat['delta'] as num?)?.toInt() ?? 0) > 0 ? const Color(0xff9effc9) : Colors.white70,
             fontSize: 11,
@@ -209,14 +210,19 @@ class Big2Table extends StatelessWidget {
         Text(shanPlayerName(members, player['user_id'], userId: userId),
           maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-        Container(margin: const EdgeInsets.only(top: 2), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-          decoration: BoxDecoration(color: const Color(0xdd071d35), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0x88ffdc91))),
-          child: Text('${shanPointLabel(shanPlayerPoints(members, player['user_id']) ?? 0)} point',
-            style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.bold))),
-        // What that seat has in its wallet, so the table can be read for what it is worth to
-        // everybody at it, not only for the cards.
-        Text('${shanPointLabel(shanPlayerPoints(members, player['user_id']) ?? 0)} point',
-          style: const TextStyle(color: Color(0xff9effc9), fontSize: 9, fontWeight: FontWeight.bold)),
+        Container(
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          decoration: BoxDecoration(
+            color: const Color(0xdd071d35),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0x88ffdc91)),
+          ),
+          child: Text(
+            '${shanPointLabel(shanPlayerPoints(members, player['user_id']) ?? 0)} pt',
+            style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.w800),
+          ),
+        ),
         Text(player['bot_played'] == true
             ? 'Bot ကစားပေးနေ'
             : passed ? 'Pass ထားသည်' : 'ဖဲ ${player['cards_left']} ချပ်',

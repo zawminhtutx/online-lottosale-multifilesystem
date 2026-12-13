@@ -5,7 +5,7 @@ import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
 import 'russian_arrange.dart';
-import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
+import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel;
 import 'table_seat_layout.dart';
 
 // The ရာရှင် felt — the same table as ရှမ်းကိုးမီး's and ဘစ်ဂျူး's, in the same green and gold, so
@@ -218,10 +218,8 @@ class RussianTable extends StatelessWidget {
           PlayerAvatar(userId: userId, radius: 10),
           const SizedBox(width: 4),
           const Text('သင်', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.bold)),
-          if (myPoints != null) ...[
-            const SizedBox(width: 5),
-            Text('${shanPointLabel(myPoints!)} point', style: const TextStyle(color: Color(0xffffdc91), fontSize: 8, fontWeight: FontWeight.bold)),
-          ],
+          const SizedBox(width: 5),
+          _pointsChip(userId),
           const SizedBox(width: 7),
           _stackedHands(preview, card),
       ]),
@@ -816,9 +814,7 @@ class RussianTable extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-          if (seat['bot'] != true)
-            Text('${shanPointLabel(_memberPoints(seat['user_id']))} point',
-              style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.bold)),
+          _pointsChip(seat['user_id'], delta: seat['delta'] as num?),
           if (seat['auto_arranged'] == true)
             const Text(
               'အော်တို စီ',
@@ -829,13 +825,38 @@ class RussianTable extends StatelessWidget {
     );
   }
 
-  int _memberPoints(Object? id) {
-    for (final member in members) {
-      if (member is Map && member['id'] == id && member['points'] is num) {
-        return (member['points'] as num).toInt();
-      }
-    }
-    return 0;
+  /// Live wallet beside the seat. After settle, [delta] shows the win/loss that was applied.
+  Widget _pointsChip(Object? id, {num? delta}) {
+    final balance = id == userId && myPoints != null
+        ? myPoints!
+        : (shanPlayerPoints(members, id) ?? 0);
+    return Container(
+      margin: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: const Color(0xdd071d35),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x88ffdc91)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${shanPointLabel(balance)} pt',
+            style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.w800),
+          ),
+          if (delta != null && delta != 0)
+            Text(
+              '${delta > 0 ? '+' : '−'}${shanPointLabel(delta.abs())}',
+              style: TextStyle(
+                color: delta > 0 ? const Color(0xff9effc9) : const Color(0xffff8a80),
+                fontSize: 8.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   // Somebody else's thirteen, backs only: a count can be seen and the cards cannot.
@@ -954,6 +975,8 @@ class RussianTable extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              const SizedBox(width: 6),
+              _pointsChip(seat['user_id'], delta: seat['delta'] as num?),
               if (seat['auto_arranged'] == true)
                 const Text(
                   ' · အော်တို',
@@ -972,33 +995,10 @@ class RussianTable extends StatelessWidget {
               ],
             ],
           ),
-          // What the game came to for this seat, and what the house took of a win. A table played for
-          // nothing has nothing to say here.
-          if (seat['delta'] is num && _rates != null)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${(seat['delta'] as num) >= 0 ? '+' : '−'}${shanPointLabel((seat['delta'] as num).abs())}',
-                  style: TextStyle(
-                    color: (seat['delta'] as num) > 0
-                        ? const Color(0xff9effc9)
-                        : (seat['delta'] as num) < 0
-                        ? const Color(0xffff8a80)
-                        : Colors.white54,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if ((seat['fee'] as num?) != null && (seat['fee'] as num) > 0)
-                  Text(
-                    '  အကောက် ${shanPointLabel(seat['fee'] as num)}',
-                    style: const TextStyle(
-                      color: Colors.white38,
-                      fontSize: 8.5,
-                    ),
-                  ),
-              ],
+          if ((seat['fee'] as num?) != null && (seat['fee'] as num) > 0)
+            Text(
+              'အကောက် ${shanPointLabel(seat['fee'] as num)}',
+              style: const TextStyle(color: Colors.white38, fontSize: 8.5),
             ),
           const SizedBox(height: 2),
           Row(mainAxisSize: MainAxisSize.min, children: [

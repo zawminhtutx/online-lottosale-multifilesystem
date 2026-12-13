@@ -8,8 +8,11 @@ import {
 import {
   arrangeBoogyiHand, boogyiBotIds, fillBoogyiBotSeats, fundBoogyiBot, returnBoogyiBot,
 } from './boogyi-bot.js';
-import { boogyiPayoutRates, boogyiSettings, maxBoogyiMultiplier } from './boogyi-settings.js';
+import {
+  boogyiHouseFee, boogyiSettings, maxBoogyiMultiplier, ratesForBoogyiRoom,
+} from './boogyi-settings.js';
 import { applyGamePoints, gamePointBalance } from './game-points.js';
+import { creditShanHouseFee } from './shan-house-wallet.js';
 
 const parse = (value) => (value ? JSON.parse(value) : null);
 const saveState = (tx, gameId, state) =>
@@ -135,7 +138,7 @@ export async function startBoogyiGame(tx, { roomId, userId, now = Date.now() }) 
     throw badRequest('Bot ဒိုင် မရှိပါ — အများသုံးအခန်းတွင် လူတစ်ဦးတည်းအတွက် bot လိုသည်');
   }
 
-  const rates = boogyiPayoutRates(settings);
+  const rates = await ratesForBoogyiRoom(tx, roomId);
   const maxMult = maxBoogyiMultiplier(rates);
   const state = {
     order: players,
@@ -488,6 +491,9 @@ async function pickBankerAndSettle(tx, gameId, state, now) {
     bottom: parse(bankerSeat.bottom_json) ?? state.drafts[bankerId].bottom,
   };
   const rates = state.rates;
+  const settings = await boogyiSettings(tx);
+  const ledger = await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'");
+  const feePercent = ledger ? Number(settings.fee_percent ?? 5) : 0;
 
   const deltas = Object.fromEntries(state.order.map((id) => [id, 0]));
   for (const seat of seats) {
@@ -507,10 +513,18 @@ async function pickBankerAndSettle(tx, gameId, state, now) {
   for (const id of state.order) {
     const reserved = Number(seats.find((s) => Number(s.user_id) === id)?.reserved ?? 0);
     const delta = deltas[id];
-    const back = reserved + delta;
+    const fee = boogyiHouseFee(delta, feePercent);
+    const back = reserved + delta - fee;
     if (back !== 0) {
       await applyGamePoints(tx, id, back, delta >= 0 ? 'win' : 'refund',
-        { note: `ဘူကြီး game ${gameId}: settle delta ${delta}` });
+        { note: `ဘူကြီး game ${gameId}: settle delta ${delta}; fee ${fee}` });
+    }
+    if (fee > 0) {
+      await creditShanHouseFee(tx, {
+        amount: fee,
+        requestId: `boogyi_game_fee_${gameId}_user_${id}`,
+        note: `ဘူကြီး game ${gameId} fee from ${id}`,
+      });
     }
     await tx.execute({ sql: 'UPDATE boogyi_game_seats SET delta = ?, reserved = 0 WHERE game_id = ? AND user_id = ?',
       args: [delta, gameId, id] });

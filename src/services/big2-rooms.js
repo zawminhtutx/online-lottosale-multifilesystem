@@ -80,10 +80,7 @@ export async function createBig2Room(tx, { userId, name, seats, perCard, baseSta
   return big2Room(tx, room.id);
 }
 
-export async function updateBig2Room(tx, roomId, { name, seats, perCard, baseStake, settleAll }) {
-  const room = await one(tx, `SELECT id, seats, per_card, base_stake, settle_all FROM big2_rooms
-    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
-  if (!room) throw notFound('Room not found');
+async function applyBig2RoomUpdate(tx, roomId, room, { name, seats, perCard, baseStake, settleAll }) {
   if (await one(tx, `SELECT id FROM big2_games WHERE room_id = ? AND status = 'playing'`, [roomId])) {
     throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
   }
@@ -108,6 +105,21 @@ export async function updateBig2Room(tx, roomId, { name, seats, perCard, baseSta
     } else await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [nameKey(roomId)] });
   }
   return big2Room(tx, roomId);
+}
+
+export async function updateBig2Room(tx, roomId, patch) {
+  const room = await one(tx, `SELECT id, seats, per_card, base_stake, settle_all FROM big2_rooms
+    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
+  if (!room) throw notFound('Room not found');
+  return applyBig2RoomUpdate(tx, roomId, room, patch);
+}
+
+/** Private-room owner edits stakes between games. */
+export async function updatePrivateBig2Room(tx, roomId, userId, patch) {
+  const room = await one(tx, `SELECT id, seats, per_card, base_stake, settle_all FROM big2_rooms
+    WHERE id = ? AND kind = 'private' AND owner_id = ? AND status = 'open'`, [roomId, userId]);
+  if (!room) throw notFound('Room not found');
+  return applyBig2RoomUpdate(tx, roomId, room, patch);
 }
 
 export async function joinBig2Room(tx, roomId, userId) {

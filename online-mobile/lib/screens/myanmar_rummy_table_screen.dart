@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../widgets/private_room_timer.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/api.dart';
@@ -8,12 +7,14 @@ import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
+import '../widgets/room_title_block.dart';
 import '../widgets/shan/shan_action_button.dart';
 import 'game_rooms_shell.dart';
 import 'game_table_style.dart';
 import 'myanmar_rummy_deal_animation.dart';
 import 'myanmar_rummy_table.dart';
 import 'myanmar_rummy_win_hand.dart';
+import 'private_room_rules_sheet.dart';
 import 'shan_seats.dart' show shanPlayerName;
 
 class MyanmarRummyTableScreen extends StatefulWidget {
@@ -159,6 +160,30 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       } else if (mounted && !quiet) { setState(() => error = '$e'); }
     }
     finally { loading = false; }
+  }
+
+  Future<void> _editRules() async {
+    final room = table?['room'] as Map? ?? const {};
+    final settings = Map<String, dynamic>.from(room['settings'] as Map? ?? const {});
+    try {
+      final features = await Api.instance.get('/myanmar-rummy/features') as Map;
+      final policy = features['policy'] as Map? ?? const {};
+      if (!mounted) return;
+      final next = await showRummyRulesSheet(context, settings: settings, policy: policy);
+      if (next == null || !mounted) return;
+      setState(() => busy = true);
+      await Api.instance.patch('/myanmar-rummy/rooms/${widget.roomId}', next);
+      if (mounted) {
+        GameMessages.of(context).showSnackBar(
+          const SnackBar(content: Text('စည်းမျဉ်း သိမ်းပြီး — နောက်ပွဲမှ အသက်ဝင်')),
+        );
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _request(String path, [Object? body]) async {
@@ -373,7 +398,9 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     if (result == null) return;
     final balances = (result['balances'] as List? ?? const []).whereType<Map>();
     final units = (result['loneUnits'] as List? ?? const []).whereType<Map>();
-    final fee = (result['feePerPlayer'] as num?)?.toInt() ?? 0;
+    final flatFee = (result['feePerPlayer'] as num?)?.toInt() ?? 0;
+    final feesByUser = result['feesByUser'] is Map ? result['feesByUser'] as Map : const {};
+    final feePercent = (result['houseFeePercent'] as num?)?.toInt() ?? 5;
     final winningHand = result['winningHand'] is Map ? result['winningHand'] as Map : null;
     final winnerId = result['winnerId'];
     showDialog<void>(context: context, builder: (context) => AlertDialog(
@@ -391,10 +418,15 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
               winnerName: _username(winnerId, result),
             ),
           ),
-        Text(result['kind'] == 'no_winner' ? 'ဖဲအုပ်ကုန်သဖြင့် အကောက် ၅% သာ ကောက်ပါသည်။ လုံးဖဲ မရှင်းပါ။' : 'ပွဲကြေးနှင့် လုံးဖဲ ရှင်းပြီးနောက်၊ အကောက်ပါနုတ်ထားသော ရလဒ်'),
+        Text(result['kind'] == 'no_winner'
+            ? 'ဖဲအုပ်ကုန်သဖြင့် အကောက် $feePercent% သာ ကောက်ပါသည်။ လုံးဖဲ မရှင်းပါ။'
+            : 'ပွဲကြေးနှင့် လုံးဖဲ ရှင်းပြီးနောက်၊ အကောက်ပါနုတ်ထားသော ရလဒ်'),
         for (final row in balances) Builder(builder: (context) {
           final id = row['userId'];
           final count = units.where((item) => item['userId'] == id).map((item) => item['units']).firstOrNull;
+          final fee = (feesByUser['$id'] as num?)?.toInt()
+              ?? (feesByUser[id] as num?)?.toInt()
+              ?? flatFee;
           final net = ((row['delta'] as num?)?.toInt() ?? 0) - fee;
           final isWinner = result['kind'] == 'normal_win' && id == winnerId && winningHand != null;
           return ListTile(
@@ -462,32 +494,82 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
             ),
           ),
         ),
-      if (room?['kind'] == 'private') Positioned(top: 52, left: 8, child: PrivateRoomTimer(game: 'rummy', roomId: widget.roomId)),
-      Positioned(top: 4, left: 4, child: SafeArea(child: IconButton(color: Colors.white, icon: const Icon(Icons.arrow_back),
-        onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); }))),
-      Positioned(top: 5, right: 8, child: SafeArea(child: Wrap(spacing: 5, children: [
-        IconButton(tooltip: voiceEnabled ? 'ဖဲအသံ ပိတ်မည်' : 'ဖဲအသံ ဖွင့်မည်', color: Colors.white,
-          onPressed: () { setState(() { voiceEnabled = !voiceEnabled; voiceUnavailableReported = false; }); if (!voiceEnabled) unawaited(cardVoice.stop()); },
-          icon: Icon(voiceEnabled ? Icons.record_voice_over : Icons.voice_over_off)),
-        if (hand.isNotEmpty) ShanActionButton(label: 'Auto ဖဲစီမည်', primary: false, onPressed: busy ? null : () => _autoArrange()),
-        if (hand.isNotEmpty) PopupMenuButton<String>(tooltip: 'ဖဲစီရန်', iconColor: Colors.white, onSelected: (value) => _sortHand(hand, bySuit: value == 'suit'),
-          itemBuilder: (_) => const [PopupMenuItem(value: 'suit', child: Text('အပွင့်အလိုက်စီမည်')),
-            PopupMenuItem(value: 'rank', child: Text('နံပါတ်အလိုက်စီမည်'))]),
-        if (table?['lastResult'] != null) ShanActionButton(label: 'စာရင်းရှင်း', primary: false, onPressed: _showResult),
-        if (game == null || game['phase'] == 'settled') ShanActionButton(label: 'ပွဲစမည်', onPressed: busy ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start')),
-        if (myTurn && game?['phase'] == 'turn_draw') ...[
-          ShanActionButton(label: 'ဖဲဆွဲ', onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'})),
-          if (game?['canTakeDiscard'] == true) ShanActionButton(
-            label: game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်',
-            onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 8, 0),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              IconButton(
+                color: Colors.white,
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); },
+              ),
+              Expanded(
+                child: RoomTitleBlock(
+                  title: '${room?['name'] ?? 'ပိုကာ #${widget.roomId}'}',
+                  roomId: widget.roomId,
+                  private: room?['kind'] == 'private',
+                  timerGame: room?['kind'] == 'private' ? 'rummy' : null,
+                ),
+              ),
+              Flexible(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 5,
+                  runSpacing: 4,
+                  children: [
+                    IconButton(
+                      tooltip: voiceEnabled ? 'ဖဲအသံ ပိတ်မည်' : 'ဖဲအသံ ဖွင့်မည်',
+                      color: Colors.white,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        setState(() { voiceEnabled = !voiceEnabled; voiceUnavailableReported = false; });
+                        if (!voiceEnabled) unawaited(cardVoice.stop());
+                      },
+                      icon: Icon(voiceEnabled ? Icons.record_voice_over : Icons.voice_over_off),
+                    ),
+                    if (hand.isNotEmpty) ShanActionButton(label: 'Auto ဖဲစီမည်', primary: false, onPressed: busy ? null : () => _autoArrange()),
+                    if (hand.isNotEmpty) PopupMenuButton<String>(
+                      tooltip: 'ဖဲစီရန်',
+                      iconColor: Colors.white,
+                      onSelected: (value) => _sortHand(hand, bySuit: value == 'suit'),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'suit', child: Text('အပွင့်အလိုက်စီမည်')),
+                        PopupMenuItem(value: 'rank', child: Text('နံပါတ်အလိုက်စီမည်')),
+                      ],
+                    ),
+                    if (table?['lastResult'] != null)
+                      ShanActionButton(label: 'စာရင်းရှင်း', primary: false, onPressed: _showResult),
+                    if ((game == null || game['phase'] == 'settled') &&
+                        room?['kind'] != 'public' &&
+                        room?['owner_id'] == myId)
+                      ShanActionButton(label: 'စည်းမျဉ်း', primary: false, onPressed: busy ? null : _editRules),
+                    if (game == null || game['phase'] == 'settled')
+                      ShanActionButton(label: 'ပွဲစမည်', onPressed: busy ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start')),
+                    if (myTurn && game?['phase'] == 'turn_draw') ...[
+                      ShanActionButton(label: 'ဖဲဆွဲ', onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'})),
+                      if (game?['canTakeDiscard'] == true) ShanActionButton(
+                        label: game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်',
+                        onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
+                      ),
+                      if (pairChoices.isNotEmpty)
+                        ShanActionButton(label: 'တွဲဖဲစားမည်', onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const [])),
+                    ],
+                    if (myTurn && game?['phase'] == 'turn_discard') ...[
+                      ShanActionButton(label: 'ပစ်မည်', danger: true, onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected})),
+                      if (game?.containsKey('pairChoices') == true)
+                        ShanActionButton(label: 'တွဲပစ်မည်', primary: false, onPressed: busy ? null : () => _discardPair(hand)),
+                    ],
+                  ],
+                ),
+              ),
+            ]),
           ),
-          if (pairChoices.isNotEmpty) ShanActionButton(label: 'တွဲဖဲစားမည်', onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const [])),
-        ],
-        if (myTurn && game?['phase'] == 'turn_discard') ...[
-          ShanActionButton(label: 'ပစ်မည်', danger: true, onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected})),
-          if (game?.containsKey('pairChoices') == true) ShanActionButton(label: 'တွဲပစ်မည်', primary: false, onPressed: busy ? null : () => _discardPair(hand)),
-        ],
-      ]))),
+        ),
+      ),
     ])));
   }
 }

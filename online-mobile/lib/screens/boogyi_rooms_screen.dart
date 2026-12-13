@@ -8,6 +8,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import 'boogyi_table_screen.dart';
 import 'game_rooms_shell.dart';
+import 'private_room_rules_sheet.dart';
 import 'room_rules_gate.dart';
 
 class BoogyiRoomsScreen extends StatefulWidget {
@@ -28,6 +29,7 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
   final _roomId = TextEditingController();
   int _rentHours = 1;
   int _seats = 6;
+  Map<String, dynamic> _createRules = const {};
 
   @override
   void initState() {
@@ -58,6 +60,16 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
         error = null;
         loading = false;
         if (_seats < 2 || _seats > 6) _seats = (terms['seats'] as num?)?.toInt() ?? 6;
+        if (_createRules.isEmpty) {
+          final payout = Map<String, dynamic>.from(
+            features['payout_rates'] as Map? ?? terms['payout_rates'] as Map? ?? const {},
+          );
+          _createRules = {
+            'bet_min': asInt(terms['bet_min']) > 0 ? asInt(terms['bet_min']) : 100,
+            'bet_max': asInt(terms['bet_max']) > 0 ? asInt(terms['bet_max']) : 10000,
+            ...payout,
+          };
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -81,6 +93,11 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
     }
   }
 
+  Future<void> _editCreateRules() async {
+    final next = await showBoogyiRulesSheet(context, room: _createRules, terms: terms, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
+  }
+
   Future<void> _create() async {
     Map? created;
     final name = _name.text.trim();
@@ -88,8 +105,12 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
       created = await Api.instance.post('/boogyi/rooms', {
         if (name.isNotEmpty) 'name': name,
         'seats': _seats,
-        'bet_min': asInt(terms['bet_min']) > 0 ? asInt(terms['bet_min']) : 100,
-        'bet_max': asInt(terms['bet_max']) > 0 ? asInt(terms['bet_max']) : 10000,
+        'bet_min': asInt(_createRules['bet_min']),
+        'bet_max': asInt(_createRules['bet_max']),
+        'suit_or_pair_times': asInt(_createRules['suit_or_pair_times'] ?? 2),
+        'suited_five_times': asInt(_createRules['suited_five_times'] ?? 5),
+        'bu_lay_times': asInt(_createRules['bu_lay_times'] ?? 3),
+        'boogyi_times': asInt(_createRules['boogyi_times'] ?? 5),
         'rent_hours': _rentHours,
         'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
       }) as Map;
@@ -161,7 +182,7 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
                     onJoin: _joinById,
                     extras: Row(children: [
                       SizedBox(
-                        width: 120,
+                        width: 100,
                         child: DropdownButtonFormField<int>(
                           initialValue: _seats.clamp(2, 6),
                           dropdownColor: const Color(0xff143326),
@@ -171,9 +192,14 @@ class _BoogyiRoomsScreenState extends State<BoogyiRoomsScreen> {
                           onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text('လောင်း ${terms['bet_min'] ?? 100}–${terms['bet_max'] ?? 10000}',
-                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: busy || _createRules.isEmpty ? null : _editCreateRules,
+                        child: Text(
+                          'လောင်း ${asInt(_createRules['bet_min'])}–${asInt(_createRules['bet_max'])}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ),
                     ]),
                   ),
                   sections: [

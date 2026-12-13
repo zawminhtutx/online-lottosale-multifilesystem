@@ -120,11 +120,7 @@ export async function createRussianRoom(tx, { userId, name, seats, arrangeSecond
   return russianRoom(tx, room.id);
 }
 
-export async function updateRussianRoom(tx, roomId, { name, seats, arrangeSeconds, stakes }) {
-  const room = await one(tx, `SELECT id, seats, mode, arrange_seconds, top_rate, middle_rate, bottom_rate,
-    top_trips_times, quads_times, straight_flush_times FROM russian_rooms
-    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
-  if (!room) throw notFound('Room not found');
+async function applyRussianRoomUpdate(tx, roomId, room, { name, seats, arrangeSeconds, stakes }, { assertCeilings }) {
   if (await one(tx, `SELECT id FROM russian_games WHERE room_id = ? AND status IN ('arranging', 'showdown')`, [roomId])) {
     throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
   }
@@ -146,6 +142,7 @@ export async function updateRussianRoom(tx, roomId, { name, seats, arrangeSecond
     quads_times: stakes?.quads_times ?? Number(room.quads_times),
     straight_flush_times: stakes?.straight_flush_times ?? Number(room.straight_flush_times),
   };
+  if (assertCeilings) await assertRussianStakes(tx, { rates: russianRates(stake), times: russianTimes(stake) });
   await tx.execute({ sql: `UPDATE russian_rooms SET seats = ?, mode = ?, arrange_seconds = ?,
       top_rate = ?, middle_rate = ?, bottom_rate = ?,
       top_trips_times = ?, quads_times = ?, straight_flush_times = ? WHERE id = ?`,
@@ -157,6 +154,22 @@ export async function updateRussianRoom(tx, roomId, { name, seats, arrangeSecond
   }
   await fillRussianBotSeats(tx, roomId);
   return russianRoom(tx, roomId);
+}
+
+export async function updateRussianRoom(tx, roomId, patch) {
+  const room = await one(tx, `SELECT id, seats, mode, arrange_seconds, top_rate, middle_rate, bottom_rate,
+    top_trips_times, quads_times, straight_flush_times FROM russian_rooms
+    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
+  if (!room) throw notFound('Room not found');
+  return applyRussianRoomUpdate(tx, roomId, room, patch, { assertCeilings: false });
+}
+
+export async function updatePrivateRussianRoom(tx, roomId, userId, patch) {
+  const room = await one(tx, `SELECT id, seats, mode, arrange_seconds, top_rate, middle_rate, bottom_rate,
+    top_trips_times, quads_times, straight_flush_times FROM russian_rooms
+    WHERE id = ? AND kind = 'private' AND owner_id = ? AND status = 'open'`, [roomId, userId]);
+  if (!room) throw notFound('Room not found');
+  return applyRussianRoomUpdate(tx, roomId, room, patch, { assertCeilings: true });
 }
 
 export async function joinRussianRoom(tx, roomId, userId) {

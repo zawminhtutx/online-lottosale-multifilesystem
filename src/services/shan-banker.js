@@ -4,7 +4,7 @@ import { applyGamePoints } from './game-points.js';
 import { bankerTurnIsOver, canCoverMinimumBet, closeBankerTurn } from './shan-settlement.js';
 import { nextBanker } from './shan-rotation.js';
 import { snapshotShanFees, shanTurnFees } from './shan-fees.js';
-import { currentShanRates, maxShanMultiplier, snapshotShanRates } from './shan-rates.js';
+import { maxShanMultiplier, ratesForShanRoom, snapshotShanRates } from './shan-rates.js';
 import { moveShanHouseFunds, creditShanHouseFee } from './shan-house-wallet.js';
 import { currentMinimumBetPercent, snapshotMinimumBetPercent } from './shan-bet-policy.js';
 import { roomBankerBankroll, roomBanksByBotOnly } from './shan-room.js';
@@ -33,14 +33,14 @@ export async function startTestBotBanker(tx, { roomId, userId, seatPassed = fals
   const bankroll = (await roomBankerBankroll(tx, roomId)) ?? (stored ? JSON.parse(stored.value).bankroll : 50);
   if (!Number.isSafeInteger(bankroll) || bankroll < 50 || bankroll > 1000000000) throw badRequest('Invalid bot bankroll setting');
   const botPolicySettings = stored ? JSON.parse(stored.value) : {};
-  const maxMult = maxShanMultiplier(await currentShanRates(tx));
+  const maxMult = maxShanMultiplier(await ratesForShanRoom(tx, roomId));
   if (!canCoverMinimumBet(bankroll, bankroll, botPolicySettings.minimum_bet_percent ?? 10, maxMult)) {
     throw badRequest('Bankroll cannot cover the minimum bet');
   }
   const turn = await one(tx, `INSERT INTO shan_banker_turns(room_id, banker_is_bot, initial_bankroll, remaining_bankroll, status)
     VALUES (?, 1, ?, ?, 'active') RETURNING id, room_id, banker_is_bot, initial_bankroll, hands_played, status`, [roomId, bankroll, bankroll]);
   await snapshotShanFees(tx, turn.id);
-  await snapshotShanRates(tx, turn.id);
+  await snapshotShanRates(tx, turn.id, roomId);
   await snapshotMinimumBetPercent(tx, turn.id);
   return turn;
 }
@@ -89,7 +89,7 @@ export async function startHumanBanker(tx, { roomId, userId, bankroll }) {
   // bet is worked out from it, so a client offering anything else is out of date.
   const fixed = await roomBankerBankroll(tx, roomId);
   if (fixed !== null && bankroll !== fixed) throw badRequest(`ဤကစားခန်းတွင် ဒိုင်တည်ငွေ ${fixed} point အတိအကျ ဖြစ်ရမည်`);
-  const maxMult = maxShanMultiplier(await currentShanRates(tx));
+  const maxMult = maxShanMultiplier(await ratesForShanRoom(tx, roomId));
   if (!canCoverMinimumBet(bankroll, bankroll, await currentMinimumBetPercent(tx), maxMult)) {
     throw badRequest('Bankroll cannot cover the minimum bet');
   }
@@ -103,7 +103,7 @@ export async function startHumanBanker(tx, { roomId, userId, bankroll }) {
   const turn = await one(tx, `INSERT INTO shan_banker_turns(room_id, banker_user_id, banker_is_bot, initial_bankroll, remaining_bankroll, status)
     VALUES (?, ?, 0, ?, ?, 'active') RETURNING id, room_id, banker_user_id, initial_bankroll, remaining_bankroll, hands_played, status`, [roomId, userId, bankroll, bankroll]);
   await snapshotShanFees(tx, turn.id);
-  await snapshotShanRates(tx, turn.id);
+  await snapshotShanRates(tx, turn.id, roomId);
   await snapshotMinimumBetPercent(tx, turn.id);
   return turn;
 }

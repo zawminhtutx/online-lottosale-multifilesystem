@@ -5,10 +5,12 @@ import { requireRole } from '../auth.js';
 import { notFound } from '../errors.js';
 import { gamePointBalance } from '../services/game-points.js';
 import { privateRoomRentTerms, startPrivateRoomRent } from '../services/private-room-rent.js';
-import { boogyiEnabled, boogyiSettings, saveBoogyiSettings } from '../services/boogyi-settings.js';
+import {
+  boogyiEnabled, boogyiPayoutRates, boogyiSettings, saveBoogyiSettings,
+} from '../services/boogyi-settings.js';
 import {
   boogyiLobby, boogyiRoom, boogyiRoomTerms, closeBoogyiRoom, createBoogyiRoom, joinBoogyiRoom,
-  leaveBoogyiRoom, openBoogyiRooms, updateBoogyiRoom,
+  leaveBoogyiRoom, openBoogyiRooms, updateBoogyiRoom, updatePrivateBoogyiRoom,
 } from '../services/boogyi-rooms.js';
 import {
   advanceBoogyiGame, arrangeBoogyi, boogyiGameResult, closeBoogyiResult, getPublicBoogyiGame,
@@ -38,6 +40,7 @@ router.put('/boogyi/settings', requireRole('admin'), async (req, res) => {
     banker_ask_seconds: z.number().int().optional(),
     betting_seconds: z.number().int().optional(),
     showdown_seconds: z.number().int().optional(),
+    fee_percent: z.number().int().min(0).max(100).optional(),
     suit_or_pair_times: z.number().int().optional(),
     suited_five_times: z.number().int().optional(),
     bu_lay_times: z.number().int().optional(),
@@ -88,11 +91,28 @@ players.use(async (_req, _res, next) => {
   next(notFound());
 });
 
-players.get('/features', async (_req, res) => res.json({
-  enabled: true,
-  terms: await boogyiRoomTerms(db),
-  rent: await privateRoomRentTerms(db, 'boogyi'),
-}));
+const payoutBody = {
+  suit_or_pair_times: z.number().int().min(1).max(20).optional(),
+  suited_five_times: z.number().int().min(1).max(20).optional(),
+  bu_lay_times: z.number().int().min(1).max(20).optional(),
+  boogyi_times: z.number().int().min(1).max(20).optional(),
+};
+
+const payoutOf = (body) => {
+  const rates = {};
+  for (const key of Object.keys(payoutBody)) if (body[key] !== undefined) rates[key] = body[key];
+  return Object.keys(rates).length ? rates : undefined;
+};
+
+players.get('/features', async (_req, res) => {
+  const settings = await boogyiSettings(db);
+  res.json({
+    enabled: true,
+    terms: await boogyiRoomTerms(db),
+    rent: await privateRoomRentTerms(db, 'boogyi'),
+    payout_rates: boogyiPayoutRates(settings),
+  });
+});
 
 players.get('/rooms', async (req, res) => res.json(await boogyiLobby(db, req.user.id)));
 
@@ -104,6 +124,7 @@ players.post('/rooms', async (req, res) => {
     bet_max: z.number().int().min(0).optional(),
     rent_hours: z.number().int().min(1).max(24).optional(),
     rent_price: z.number().int().min(0).safe().optional(),
+    ...payoutBody,
   }).strict().parse(req.body);
   const terms = await boogyiRoomTerms(db);
   res.status(201).json(await withTransaction(async (tx) => {
@@ -112,6 +133,7 @@ players.post('/rooms', async (req, res) => {
       seats: body.seats ?? terms.seats,
       betMin: body.bet_min ?? terms.bet_min,
       betMax: body.bet_max ?? terms.bet_max,
+      payoutRates: payoutOf(body),
     });
     await startPrivateRoomRent(tx, {
       game: 'boogyi', roomId: room.id, userId: req.user.id,
@@ -119,6 +141,16 @@ players.post('/rooms', async (req, res) => {
     });
     return room;
   }));
+});
+
+// Owner edits bets/လျော်ငွေ အဆ between games; next deal snapshots the new rates.
+players.patch('/rooms/:roomId', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const body = z.object({ ...roomBody, ...payoutBody }).strict().parse(req.body);
+  res.json(await withTransaction((tx) => updatePrivateBoogyiRoom(tx, roomId, req.user.id, {
+    name: body.name, seats: body.seats, betMin: body.bet_min, betMax: body.bet_max,
+    payoutRates: payoutOf(body),
+  })));
 });
 
 players.post('/rooms/:roomId/join', async (req, res) =>

@@ -65,6 +65,52 @@ export async function createRummyRoom(tx, { actor, room, adminPolicy }) {
   return { ...created, settings };
 }
 
+/** Private-room owner edits rules/stakes between settled games (not mid-round). */
+export async function updatePrivateRummyRoom(tx, { roomId, userId, settings, seats, name, adminPolicy }) {
+  const room = await one(tx, `SELECT id, seats, settings_json FROM myanmar_rummy_rooms
+    WHERE id = ? AND kind = 'private' AND owner_id = ? AND status = 'open'`, [roomId, userId]);
+  if (!room) throw notFound('Room not found');
+  if (await one(tx, `SELECT id FROM myanmar_rummy_rounds WHERE room_id = ?
+    AND phase IN ('turn_draw','turn_discard','scoring_pending','needs_resolution')`, [roomId])) {
+    throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
+  }
+  const current = JSON.parse(room.settings_json);
+  const nextSettings = validateRummyRoomSettings({
+    gameFee: settings?.gameFee ?? current.gameFee,
+    loneRate: settings?.loneRate ?? current.loneRate,
+    loneCards: settings?.loneCards ?? current.loneCards,
+    turnSeconds: settings?.turnSeconds ?? current.turnSeconds,
+    requirePure: settings?.requirePure ?? current.requirePure,
+    allowAllJokers: settings?.allowAllJokers ?? current.allowAllJokers,
+    maxJokersPerMeld: settings?.maxJokersPerMeld ?? current.maxJokersPerMeld,
+    allowDiscardDrawn: settings?.allowDiscardDrawn ?? current.allowDiscardDrawn,
+    minPureRuns: settings?.minPureRuns ?? current.minPureRuns,
+    wrongShowContinues: settings?.wrongShowContinues ?? current.wrongShowContinues,
+  }, adminPolicy);
+  const nextSeats = seats ?? Number(room.seats);
+  if (!Number.isInteger(nextSeats) || nextSeats < 3 || nextSeats > 6) {
+    throw badRequest('ကစားသမား ၃ မှ ၆ ဦး အတွင်း ဖြစ်ရမည်');
+  }
+  const seated = await one(tx, 'SELECT COUNT(*) AS n FROM myanmar_rummy_members WHERE room_id = ?', [roomId]);
+  if (Number(seated.n) > nextSeats) throw badRequest('ထိုင်ထားသူ အရေအတွက်ထက် နည်းသော ထိုင်ခုံ သတ်မှတ်လို့ မရပါ');
+  const nextName = name !== undefined ? String(name).trim() : undefined;
+  if (nextName !== undefined && (nextName.length < 1 || nextName.length > 60)) {
+    throw badRequest('အမည် မမှန်ကန်ပါ');
+  }
+  await tx.execute({
+    sql: `UPDATE myanmar_rummy_rooms SET seats = ?, settings_json = ?${nextName !== undefined ? ', name = ?' : ''} WHERE id = ?`,
+    args: nextName !== undefined
+      ? [nextSeats, JSON.stringify(nextSettings), nextName, roomId]
+      : [nextSeats, JSON.stringify(nextSettings), roomId],
+  });
+  return {
+    id: roomId,
+    seats: nextSeats,
+    name: nextName,
+    settings: nextSettings,
+  };
+}
+
 export async function joinRummyRoom(tx, { roomId, userId }) {
   const room = await one(tx, "SELECT id, seats, status, kind FROM myanmar_rummy_rooms WHERE id = ? AND status = 'open'", [roomId]);
   if (!room) throw notFound('Room not found');

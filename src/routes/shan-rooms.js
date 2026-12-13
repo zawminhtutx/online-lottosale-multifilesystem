@@ -9,10 +9,20 @@ import { finishHumanBanker, finishTestBotBanker } from '../services/shan-banker.
 import { gamePointBalances } from '../services/game-points.js';
 import { chargeRoomTime, renewShanRoomTime, roomRentTerms, roomTimeLeftMs } from '../services/shan-room-time.js';
 import { requireRoomSeat, roomBankerBankroll } from '../services/shan-room.js';
+import {
+  currentShanRates, defaultShanRates, ratesForShanRoom, saveShanRoomRates, SHAN_RATE_BOUNDS,
+} from '../services/shan-rates.js';
 
 export const router = Router();
 router.use(requireRole('user', 'agent', 'master'));
 const idSchema = z.coerce.number().int().positive();
+const shanRateField = (key) => z.number().int()
+  .min(SHAN_RATE_BOUNDS[key][0]).max(SHAN_RATE_BOUNDS[key][1]).optional();
+const shanRatesBody = {
+  pair_times: shanRateField('pair_times'),
+  three_suit_times: shanRateField('three_suit_times'),
+  trips_times: shanRateField('trips_times'),
+};
 
 // The house's own rooms, named either way a room can be public: the admin opened it (kind), or it
 // is the one the game opens by itself when the first player walks in (the setting names it). The
@@ -28,11 +38,17 @@ const MY_ROOM_SQL = `EXISTS (SELECT 1 FROM shan_room_members m WHERE m.room_id =
   OR (NOT ${PUBLIC_ROOM_SQL} AND (r.owner_id = ?
     OR EXISTS (SELECT 1 FROM shan_invites i WHERE i.room_id = r.id AND i.invitee_id = ? AND i.status = 'accepted')))`;
 
-router.get('/features', async (_req, res) => res.json({
-  online_public_room: await onlineShanEnabled(db),
-  // What opening a room costs and for how long, so the app can offer the hours before charging.
-  room_rent: await roomRentTerms(db),
-}));
+router.get('/features', async (_req, res) => {
+  const house = await currentShanRates(db);
+  res.json({
+    online_public_room: await onlineShanEnabled(db),
+    // What opening a room costs and for how long, so the app can offer the hours before charging.
+    room_rent: await roomRentTerms(db),
+    // Private-room creator may set လျော်ငွေ အဆ within these bounds (defaults = house figures).
+    payout_rates: house,
+    payout_bounds: SHAN_RATE_BOUNDS,
+  });
+});
 
 router.use(async (_req, _res, next) => {
   const local = process.env.SHAN_LOCAL_GAME === '1' && process.env.NODE_ENV !== 'production' && config.dbUrl.startsWith('file:');
@@ -48,16 +64,24 @@ router.post('/public-room/join', async (req, res) => {
 // Opening a room buys its time: the hours are charged to the player's game points up front and the
 // room closes itself when they run out. A zero price makes the time free.
 router.post('/rooms', async (req, res) => {
-  const { name, hours } = z.object({
+  const body = z.object({
     name: z.string().trim().min(1).max(60).optional(),
     hours: z.number().int().min(1).max(24).optional(),
+    ...shanRatesBody,
   }).strict().parse(req.body);
   const room = await withTransaction(async (tx) => {
     const row = await one(tx, `INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id, owner_id, status, created_at`, [req.user.id]);
     await tx.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [row.id, req.user.id] });
-    if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_room_name:${row.id}`, name] });
-    row.name = name ?? null;
-    const rent = await chargeRoomTime(tx, { userId: req.user.id, roomId: row.id, hours: hours ?? 1 });
+    if (body.name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_room_name:${row.id}`, body.name] });
+    row.name = body.name ?? null;
+    const house = await currentShanRates(tx);
+    const rates = await saveShanRoomRates(tx, row.id, {
+      pair_times: body.pair_times ?? house.pair_times,
+      three_suit_times: body.three_suit_times ?? house.three_suit_times,
+      trips_times: body.trips_times ?? house.trips_times,
+    });
+    row.payout_rates = rates;
+    const rent = await chargeRoomTime(tx, { userId: req.user.id, roomId: row.id, hours: body.hours ?? 1 });
     row.expires_at = rent.expiresAt;
     row.paid_hours = rent.hours;
     row.paid_points = rent.points;
@@ -66,6 +90,29 @@ router.post('/rooms', async (req, res) => {
     return row;
   });
   res.status(201).json(room);
+});
+
+// Owner may change လျော်ငွေ အဆ between banker turns (not mid-turn). Applies on the next ဒိုင်အလှည့်.
+router.patch('/rooms/:roomId', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const body = z.object(shanRatesBody).strict().parse(req.body);
+  const room = await withTransaction(async (tx) => {
+    const row = await one(tx, `SELECT id, kind FROM shan_rooms WHERE id = ? AND owner_id = ? AND status = 'open'`,
+      [roomId, req.user.id]);
+    if (!row) throw notFound('Room not found');
+    if (row.kind !== 'private') throw badRequest('အများသုံး စားပွဲ၏ အဆကို ပြင်၍ မရပါ');
+    if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) {
+      throw badRequest('ဒိုင်အလှည့် ကစားနေစဉ် အဆ ပြင်၍ မရပါ — ၅ လက်ပြီးမှ ပြန်စမ်းပါ');
+    }
+    const current = (await ratesForShanRoom(tx, roomId)) ?? defaultShanRates;
+    const rates = await saveShanRoomRates(tx, roomId, {
+      pair_times: body.pair_times ?? current.pair_times,
+      three_suit_times: body.three_suit_times ?? current.three_suit_times,
+      trips_times: body.trips_times ?? current.trips_times,
+    });
+    return { id: roomId, payout_rates: rates };
+  });
+  res.json(room);
 });
 
 router.get('/rooms', async (req, res) => {
@@ -128,6 +175,9 @@ router.get('/rooms/:roomId', async (req, res) => {
     member.is_bot = botIds.has(Number(member.id));
     member.points = balances.get(Number(member.id)) ?? 0;
   }
+  room.payout_rates = await ratesForShanRoom(db, roomId);
+  room.active_turn = Boolean(await one(db,
+    `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId]));
   res.json(room);
 });
 

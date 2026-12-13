@@ -52,6 +52,7 @@ async function renderBoogyi(main, settingsOnly) {
   const bankerAskSeconds = input('banker_ask_seconds', { type: 'number', min: 5, max: 60, value: String(settings.banker_ask_seconds) });
   const bettingSeconds = input('betting_seconds', { type: 'number', min: 5, max: 60, value: String(settings.betting_seconds) });
   const showdownSeconds = input('showdown_seconds', { type: 'number', min: 3, max: 30, value: String(settings.showdown_seconds) });
+  const feePercent = input('fee_percent', { type: 'number', min: 0, max: 100, value: String(settings.fee_percent ?? 5) });
   const suitOrPair = input('suit_or_pair_times', { type: 'number', min: 1, max: 20, value: String(settings.suit_or_pair_times ?? 2) });
   const suitedFive = input('suited_five_times', { type: 'number', min: 1, max: 20, value: String(settings.suited_five_times ?? 5) });
   const buLay = input('bu_lay_times', { type: 'number', min: 1, max: 20, value: String(settings.bu_lay_times ?? 3) });
@@ -71,6 +72,7 @@ async function renderBoogyi(main, settingsOnly) {
         banker_ask_seconds: Number(bankerAskSeconds.value),
         betting_seconds: Number(bettingSeconds.value),
         showdown_seconds: Number(showdownSeconds.value),
+        fee_percent: Number(feePercent.value),
         suit_or_pair_times: Number(suitOrPair.value),
         suited_five_times: Number(suitedFive.value),
         bu_lay_times: Number(buLay.value),
@@ -92,6 +94,7 @@ async function renderBoogyi(main, settingsOnly) {
     field('ဒိုင်မေးချိန် (စက္ကန့်)', bankerAskSeconds),
     field('လောင်းချိန် (စက္ကန့်)', bettingSeconds),
     field('ရလဒ်ပြချိန် (စက္ကန့်)', showdownSeconds),
+    field('အကောက် (%)', feePercent, 'နိုင်သူထံမှသာ ကောက်မည် — admin သာ ပြင်နိုင်သည် (ပုံမှန် ၅%)'),
     h('h3', {}, 'လျော်ငွေ အဆ'),
     h('p', { class: 'muted' }, 'ပြောင်းလဲမှုသည် ပွဲအသစ်မှ စ၍ သက်ရောက်မည်။'),
     field('အပွင့်တူ အပေါ်၂ / ကပ် အဆ', suitOrPair, 'ပုံမှန် ၂ ဆ'),

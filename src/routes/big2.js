@@ -8,7 +8,7 @@ import { privateRoomRentTerms, startPrivateRoomRent } from '../services/private-
 import { big2Enabled, big2Settings, saveBig2Settings } from '../services/big2-settings.js';
 import {
   big2Lobby, big2Room, big2RoomTerms, closeBig2Room, createBig2Room, joinBig2Room, leaveBig2Room, openBig2Rooms,
-  updateBig2Room,
+  updateBig2Room, updatePrivateBig2Room,
 } from '../services/big2-rooms.js';
 import { renewBig2Presence } from '../services/big2-presence.js';
 import {
@@ -115,6 +115,15 @@ players.post('/rooms', async (req, res) => {
     await startPrivateRoomRent(tx, { game: 'big2', roomId: room.id, userId: req.user.id, hours: body.rent_hours ?? 1, expectedPrice: body.rent_price ?? 0 });
     return room;
   }));
+});
+
+// Owner edits stakes/rules between games; next deal uses the new figures.
+players.patch('/rooms/:roomId', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const body = z.object(roomBody).strict().parse(req.body);
+  res.json(await withTransaction((tx) => updatePrivateBig2Room(tx, roomId, req.user.id, {
+    name: body.name, seats: body.seats, perCard: body.per_card, baseStake: body.base_stake, settleAll: body.settle_all,
+  })));
 });
 
 players.post('/rooms/:roomId/join', async (req, res) =>

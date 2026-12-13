@@ -34,8 +34,15 @@ String shanPlayerName(List members, Object? id, {bool isBot = false, Object? use
 /// The game point balance the room view published for that player, or null
 /// when the player is not a room member (a bot banker, for instance).
 int? shanPlayerPoints(List members, Object? id) {
+  int? asId(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse('$value');
+  }
+  final want = asId(id);
+  if (want == null) return null;
   for (final item in members) {
-    if (item is! Map || (item['user_id'] ?? item['id']) != id) continue;
+    if (item is! Map) continue;
+    if (asId(item['user_id'] ?? item['id']) != want) continue;
     if (item['points'] is num) return (item['points'] as num).toInt();
   }
   return null;

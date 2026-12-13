@@ -5,11 +5,14 @@ import { requireRole } from '../auth.js';
 import { all, db, one, withTransaction } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { broadcast } from '../live.js';
+import { gamePointBalance, gamePointBalances } from '../services/game-points.js';
 import { applyRummyAction, suggestRummyAction, suggestRummyHandOrder } from '../games/myanmar-rummy/actions.js';
 import { advanceRummyBots } from '../games/myanmar-rummy/bot-runner.js';
 import { rummyBotIds } from '../games/myanmar-rummy/bot-accounts.js';
 import { viewRummyRound } from '../games/myanmar-rummy/engine.js';
-import { createRummyRoom, joinRummyRoom, leaveRummyRoom, settingsSchema } from '../games/myanmar-rummy/rooms.js';
+import {
+  createRummyRoom, joinRummyRoom, leaveRummyRoom, settingsSchema, updatePrivateRummyRoom,
+} from '../games/myanmar-rummy/rooms.js';
 import { restartRummyAfterWrongShow } from '../games/myanmar-rummy/restart-round.js';
 import { readRummySettings, saveRummySettings } from '../games/myanmar-rummy/settings.js';
 import { startRummyRoundWithHolds } from '../games/myanmar-rummy/start-round.js';
@@ -99,6 +102,20 @@ players.post('/rooms', async (req, res) => {
   });
   notify(room.id); res.status(201).json(room);
 });
+// Owner edits rules/stakes between settled games; next round uses the new settings.
+players.patch('/rooms/:roomId', async (req, res) => {
+  const roomId = id.parse(req.params.roomId);
+  const body = z.object({
+    name: z.string().trim().min(1).max(60).optional(),
+    seats: z.number().int().min(3).max(6).optional(),
+    settings: settingsSchema.partial().optional(),
+  }).strict().parse(req.body);
+  const room = await withTransaction(async (tx) => updatePrivateRummyRoom(tx, {
+    roomId, userId: req.user.id, name: body.name, seats: body.seats, settings: body.settings,
+    adminPolicy: (await readRummySettings(tx)).policy,
+  }));
+  notify(roomId); res.json(room);
+});
 players.post('/rooms/:roomId/join', async (req, res) => {
   const roomId = id.parse(req.params.roomId);
   const result = await withTransaction((tx) => joinRummyRoom(tx, { roomId, userId: req.user.id }));
@@ -129,6 +146,8 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const members = await all(db, `SELECT u.id,u.name,u.name_mm,u.username,
     EXISTS(SELECT 1 FROM settings WHERE key GLOB 'rummy_bot_[0-9]*' AND CAST(value AS INTEGER)=u.id) AS bot FROM myanmar_rummy_members m
     JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at,m.user_id`, [roomId]);
+  const balances = await gamePointBalances(db, members.map((member) => member.id));
+  const memberPoints = members.map((member) => ({ ...member, points: balances.get(member.id) ?? 0 }));
   const row = await one(db, 'SELECT id FROM myanmar_rummy_rounds WHERE room_id=? ORDER BY id DESC LIMIT 1', [roomId]);
   let round = row ? await readRummyRound(db, Number(row.id)) : null;
   if (round && ['turn_draw', 'turn_discard'].includes(round.state.phase) && round.state.players.includes(req.user.id)) {
@@ -151,7 +170,13 @@ players.get('/rooms/:roomId/table', async (req, res) => {
   const lastResult = resultRound?.state.players.includes(req.user.id)
     ? { id: resultRound.id, ...resultRound.state.settlement, players: resultPlayers } : null;
   const { settings_json, ...rest } = room;
-  res.json({ room: { ...rest, settings: JSON.parse(settings_json) }, members, game, lastResult });
+  res.json({
+    room: { ...rest, settings: JSON.parse(settings_json) },
+    members: memberPoints,
+    my_points: await gamePointBalance(db, req.user.id),
+    game,
+    lastResult,
+  });
 });
 players.post('/rooms/:roomId/start', async (req, res) => {
   const roomId = id.parse(req.params.roomId);

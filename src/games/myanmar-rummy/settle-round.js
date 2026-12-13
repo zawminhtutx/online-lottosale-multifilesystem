@@ -5,7 +5,8 @@ import { creditShanHouseFee } from '../../services/shan-house-wallet.js';
 import { countIndicatorLoneUnits, countLoneCardUnits } from './lone-cards.js';
 import { validateRummyDeclaration } from './melds.js';
 import { previewWinnerSettlement, previewWrongShowSettlement } from './settlement-preview.js';
-import { noWinnerFee } from './compensation.js';
+import { noWinnerFee, rummyHouseFee } from './compensation.js';
+import { readRummySettings } from './settings.js';
 import { readRummyRound, writeRummyRound } from './store.js';
 import { createRummyDeck } from './cards.js';
 import { rummyBotIds, returnRummyBot } from './bot-accounts.js';
@@ -120,16 +121,24 @@ async function settleRound(tx, roundId, kind) {
       }
     }
   }
-  const fee = kind === 'normal_win' ? 0 : noWinnerFee(state.rules.gameFee).fee;
-  if (fee && !await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'")) {
-    throw new Error('rummy_house_ledger_unavailable');
-  }
+  const adminSettings = await readRummySettings(tx);
+  const feePercent = Number(adminSettings.house_fee_percent ?? 5);
+  const ledgerOn = Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'"));
+  // no_winner / wrong_show / abandonment: flat cut of gameFee per seat. normal_win: % of each seat's win.
+  const flatFee = kind === 'normal_win' ? 0 : noWinnerFee(state.rules.gameFee, feePercent).fee;
+  // Flat no-winner fees still require the house ledger (nowhere else to put them).
+  if (flatFee > 0 && !ledgerOn) throw new Error('rummy_house_ledger_unavailable');
   const holds = await all(tx, 'SELECT user_id, points FROM myanmar_rummy_reservations WHERE round_id = ?', [roundId]);
   const reserved = new Map(holds.map((row) => [Number(row.user_id), Number(row.points)]));
   if (reserved.size !== players.length || players.some((player) => !reserved.has(player.userId))) {
     throw new Error('rummy_reservations_incomplete');
   }
+  const feesByUser = new Map();
   for (const { userId, delta } of preview.balances) {
+    const fee = kind === 'normal_win'
+      ? (ledgerOn ? rummyHouseFee(delta, feePercent) : 0)
+      : flatFee;
+    feesByUser.set(userId, fee);
     const amount = reserved.get(userId) + delta - fee;
     if (!Number.isSafeInteger(amount) || amount < 0) {
       throw new Error('rummy_insufficient_reserved_points');
@@ -144,18 +153,20 @@ async function settleRound(tx, roundId, kind) {
   const winningHand = kind === 'normal_win' ? winningHandSnapshot(state, declarer) : null;
   next.settlement = { kind, ...(kind === 'normal_win' ? { winnerId: declarer } : ['wrong_show', 'abandonment'].includes(kind) ? { offenderId: declarer } : {}),
     ...(winningHand ? { winningHand } : {}),
-    loneUnits: players, feePerPlayer: fee, ...preview };
+    loneUnits: players, feePerPlayer: flatFee, houseFeePercent: feePercent,
+    feesByUser: Object.fromEntries(feesByUser), ...preview };
   // CAS happens before wallet writes but remains in the same transaction, so any failure rolls it
   // and every credit back together. Duplicate callers see the settled record, never pay twice.
   await writeRummyRound(tx, roundId, state.revision, next);
   for (const { userId, delta } of preview.balances) {
+    const fee = feesByUser.get(userId) ?? 0;
     const amount = reserved.get(userId) + delta - fee;
     if (amount > 0) await applyGamePoints(tx, userId, amount, 'win', {
       requestId: `rummy_settle_${roundId}_${userId}`,
-      note: `ပိုကာ round ${roundId}: release and settlement`,
+      note: `ပိုကာ round ${roundId}: release and settlement; fee ${fee}`,
     });
     if (fee) await creditShanHouseFee(tx, { amount: fee, requestId: `rummy_fee_${roundId}_user_${userId}`,
-      note: `ပိုကာ round ${roundId}: no-winner fee` });
+      note: `ပိုကာ round ${roundId}: house fee` });
   }
   const bots = await rummyBotIds(tx, round.roomId);
   for (const userId of state.players.filter(id => bots.includes(id))) await returnRummyBot(tx, roundId, userId);

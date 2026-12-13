@@ -62,7 +62,7 @@ class _MyanmarRummyDeclareDialogState extends State<MyanmarRummyDeclareDialog> {
         FilledButton(key: const ValueKey('meld-submit'), onPressed: !ready ? null : () async {
           final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
             title: const Text('ဖဲပိတ်မလား။'),
-            content: const Text('Server က စစ်ဆေးမည်။ မှားပိတ်လျှင် ပွဲဆုံးပြီး ဂိမ်းကြေးလျော်ကာ လုံးဖဲနှင့် ၅% အကောက် ရှင်းမည်။'),
+            content: const Text('Server က စစ်ဆေးမည်။ မှားပိတ်လျှင် ပွဲဆုံးပြီး ဂိမ်းကြေးလျော်ကာ လုံးဖဲနှင့် အကောက် ရှင်းမည်။'),
             actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('ပြန်စစ်မည်')),
               FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('ပိတ်မည်'))],
           ));

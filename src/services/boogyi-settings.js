@@ -10,6 +10,8 @@ export const BOOGYI_DEFAULTS = Object.freeze({
   banker_ask_seconds: 15,
   betting_seconds: 20,
   showdown_seconds: 8,
+  // House cut of a seat's winnings (admin-only). Applied only when delta > 0.
+  fee_percent: 5,
   // လျော်ငွေ အဆ — admin-editable; snapshotted onto each game when it starts.
   suit_or_pair_times: 2,   // အပွင့်တူ အပေါ်၂ / ကပ်
   suited_five_times: 5,    // အပွင့်တူ အပေါ်၂ + အောက်၃
@@ -27,11 +29,19 @@ const bounds = {
   banker_ask_seconds: [5, 60],
   betting_seconds: [5, 60],
   showdown_seconds: [3, 30],
+  fee_percent: [0, 100],
   suit_or_pair_times: [1, 20],
   suited_five_times: [1, 20],
   bu_lay_times: [1, 20],
   boogyi_times: [1, 20],
 };
+
+/** House cut of positive winnings — same arithmetic as Big 2 / ရာရှင်. */
+export function boogyiHouseFee(delta, feePercent = BOOGYI_DEFAULTS.fee_percent) {
+  if (!Number.isSafeInteger(delta) || delta <= 0) return 0;
+  if (!Number.isInteger(feePercent) || feePercent < 0 || feePercent > 100) return 0;
+  return Number((BigInt(delta) * BigInt(feePercent)) / 100n);
+}
 
 export function boogyiPayoutRates(settings = BOOGYI_DEFAULTS) {
   return {
@@ -45,6 +55,46 @@ export function boogyiPayoutRates(settings = BOOGYI_DEFAULTS) {
 export function maxBoogyiMultiplier(rates = BOOGYI_DEFAULTS) {
   const r = boogyiPayoutRates(rates);
   return Math.max(r.suit_or_pair_times, r.suited_five_times, r.bu_lay_times, r.boogyi_times);
+}
+
+const roomRatesKey = (roomId) => `boogyi_room_rates:${roomId}`;
+
+export function assertBoogyiPayoutRates(raw) {
+  const rates = {};
+  for (const key of Object.keys(boogyiPayoutRates())) {
+    const value = raw?.[key];
+    const [low, high] = bounds[key];
+    if (!Number.isSafeInteger(value) || value < low || value > high) {
+      throw badRequest(`${key} must be between ${low} and ${high}`);
+    }
+    rates[key] = value;
+  }
+  return rates;
+}
+
+export async function boogyiRoomRates(tx, roomId) {
+  const row = await one(tx, 'SELECT value FROM settings WHERE key = ?', [roomRatesKey(roomId)]);
+  if (!row) return null;
+  try { return assertBoogyiPayoutRates(JSON.parse(row.value)); } catch { return null; }
+}
+
+export async function saveBoogyiRoomRates(tx, roomId, rates) {
+  const next = assertBoogyiPayoutRates(rates);
+  await tx.execute({
+    sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [roomRatesKey(roomId), JSON.stringify(next)],
+  });
+  return next;
+}
+
+export async function ratesForBoogyiRoom(tx, roomId) {
+  const room = await one(tx, 'SELECT kind FROM boogyi_rooms WHERE id = ?', [roomId]);
+  if (room?.kind === 'private') {
+    const own = await boogyiRoomRates(tx, roomId);
+    if (own) return own;
+  }
+  return boogyiPayoutRates(await boogyiSettings(tx));
 }
 
 export async function boogyiSettings(tx) {

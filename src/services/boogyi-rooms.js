@@ -1,7 +1,9 @@
 import { all, one } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { MAX_PLAYERS, MIN_PLAYERS } from './boogyi-cards.js';
-import { boogyiSettings } from './boogyi-settings.js';
+import {
+  assertBoogyiPayoutRates, boogyiPayoutRates, boogyiRoomRates, boogyiSettings, saveBoogyiRoomRates,
+} from './boogyi-settings.js';
 import { boogyiBotIds, fillBoogyiBotSeats } from './boogyi-bot.js';
 import { BOOGYI_PRESENCE_TTL_MS, clearBoogyiPresence, hasBoogyiPresence, renewBoogyiPresence } from './boogyi-presence.js';
 
@@ -16,34 +18,39 @@ const ROOM_COLUMNS = `r.id, r.owner_id, r.kind, r.seats, r.bet_min, r.bet_max, r
      AND g.status IN ('banker_ask', 'betting', 'arranging', 'showdown')) AS game_id`;
 const roomRows = `SELECT ${ROOM_COLUMNS} FROM boogyi_rooms r`;
 
-const shaped = (row) => {
+const shaped = async (tx, row) => {
   const people = Number(row.member_count) - Number(row.bot_count ?? 0);
+  const payout = row.kind === 'private'
+    ? ((await boogyiRoomRates(tx, row.id)) ?? boogyiPayoutRates(await boogyiSettings(tx)))
+    : boogyiPayoutRates(await boogyiSettings(tx));
   return {
     ...row,
     bot_count: Number(row.bot_count ?? 0),
     people_count: people,
     seats_left: Math.max(0, Number(row.seats) - people),
     playing: row.game_id !== null && row.game_id !== undefined,
+    payout_rates: payout,
   };
 };
 
 export async function boogyiRoom(tx, roomId) {
   const row = await one(tx, `${roomRows} WHERE r.id = ?`, [roomId]);
-  return row ? shaped(row) : null;
+  return row ? shaped(tx, row) : null;
 }
 
 export async function openBoogyiRooms(tx) {
-  return (await all(tx, `${roomRows} WHERE r.status = 'open' ORDER BY r.kind DESC, r.id DESC`)).map(shaped);
+  const rows = await all(tx, `${roomRows} WHERE r.status = 'open' ORDER BY r.kind DESC, r.id DESC`);
+  return Promise.all(rows.map((row) => shaped(tx, row)));
 }
 
 export async function boogyiLobby(tx, userId) {
-  return (await all(tx, `SELECT ${ROOM_COLUMNS},
+  const rows = await all(tx, `SELECT ${ROOM_COLUMNS},
     EXISTS (SELECT 1 FROM boogyi_room_members m WHERE m.room_id = r.id AND m.user_id = ?) AS joined
-    FROM boogyi_rooms r WHERE r.status = 'open' ORDER BY r.kind DESC, r.id DESC`, [userId]))
-    .map((row) => ({ ...shaped(row), joined: Number(row.joined) === 1 }));
+    FROM boogyi_rooms r WHERE r.status = 'open' ORDER BY r.kind DESC, r.id DESC`, [userId]);
+  return Promise.all(rows.map(async (row) => ({ ...await shaped(tx, row), joined: Number(row.joined) === 1 })));
 }
 
-export async function createBoogyiRoom(tx, { userId, name, seats, betMin, betMax, kind = 'private' }) {
+export async function createBoogyiRoom(tx, { userId, name, seats, betMin, betMax, payoutRates, kind = 'private' }) {
   const settings = await boogyiSettings(tx);
   const nextSeats = seats ?? settings.seats;
   const nextMin = betMin ?? settings.bet_min;
@@ -62,16 +69,20 @@ export async function createBoogyiRoom(tx, { userId, name, seats, betMin, betMax
   if (name) await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [nameKey(room.id), name] });
   if (kind === 'private') {
     await tx.execute({ sql: 'INSERT INTO boogyi_room_members(room_id, user_id) VALUES (?, ?)', args: [room.id, userId] });
+    const house = boogyiPayoutRates(settings);
+    await saveBoogyiRoomRates(tx, room.id, {
+      suit_or_pair_times: payoutRates?.suit_or_pair_times ?? house.suit_or_pair_times,
+      suited_five_times: payoutRates?.suited_five_times ?? house.suited_five_times,
+      bu_lay_times: payoutRates?.bu_lay_times ?? house.bu_lay_times,
+      boogyi_times: payoutRates?.boogyi_times ?? house.boogyi_times,
+    });
   } else {
     await fillBoogyiBotSeats(tx, room.id);
   }
   return boogyiRoom(tx, room.id);
 }
 
-export async function updateBoogyiRoom(tx, roomId, { name, seats, betMin, betMax }) {
-  const room = await one(tx, `SELECT id, seats, bet_min, bet_max FROM boogyi_rooms
-    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
-  if (!room) throw notFound('Room not found');
+async function applyBoogyiRoomUpdate(tx, roomId, room, { name, seats, betMin, betMax, payoutRates }) {
   if (await one(tx, `SELECT id FROM boogyi_games WHERE room_id = ? AND status IN
     ('banker_ask', 'betting', 'arranging', 'showdown')`, [roomId])) {
     throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
@@ -92,6 +103,15 @@ export async function updateBoogyiRoom(tx, roomId, { name, seats, betMin, betMax
   if (Number(seated.n) > next.seats) throw badRequest('ထိုင်ထားသူ အရေအတွက်ထက် နည်းသော ထိုင်ခုံ သတ်မှတ်လို့ မရပါ');
   await tx.execute({ sql: 'UPDATE boogyi_rooms SET seats = ?, bet_min = ?, bet_max = ? WHERE id = ?',
     args: [next.seats, next.betMin, next.betMax, roomId] });
+  if (payoutRates) {
+    const current = (await boogyiRoomRates(tx, roomId)) ?? boogyiPayoutRates(settings);
+    await saveBoogyiRoomRates(tx, roomId, {
+      suit_or_pair_times: payoutRates.suit_or_pair_times ?? current.suit_or_pair_times,
+      suited_five_times: payoutRates.suited_five_times ?? current.suited_five_times,
+      bu_lay_times: payoutRates.bu_lay_times ?? current.bu_lay_times,
+      boogyi_times: payoutRates.boogyi_times ?? current.boogyi_times,
+    });
+  }
   if (name !== undefined) {
     if (name) {
       await tx.execute({ sql: `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, datetime('now'))
@@ -99,6 +119,24 @@ export async function updateBoogyiRoom(tx, roomId, { name, seats, betMin, betMax
     } else await tx.execute({ sql: 'DELETE FROM settings WHERE key = ?', args: [nameKey(roomId)] });
   }
   return boogyiRoom(tx, roomId);
+}
+
+export async function updateBoogyiRoom(tx, roomId, patch) {
+  const room = await one(tx, `SELECT id, seats, bet_min, bet_max FROM boogyi_rooms
+    WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
+  if (!room) throw notFound('Room not found');
+  return applyBoogyiRoomUpdate(tx, roomId, room, patch);
+}
+
+export async function updatePrivateBoogyiRoom(tx, roomId, userId, patch) {
+  const room = await one(tx, `SELECT id, seats, bet_min, bet_max FROM boogyi_rooms
+    WHERE id = ? AND kind = 'private' AND owner_id = ? AND status = 'open'`, [roomId, userId]);
+  if (!room) throw notFound('Room not found');
+  if (patch.payoutRates) assertBoogyiPayoutRates({
+    ...(await boogyiRoomRates(tx, roomId) ?? boogyiPayoutRates(await boogyiSettings(tx))),
+    ...patch.payoutRates,
+  });
+  return applyBoogyiRoomUpdate(tx, roomId, room, patch);
 }
 
 export async function joinBoogyiRoom(tx, roomId, userId) {
@@ -190,5 +228,6 @@ export async function boogyiRoomTerms(tx) {
     showdown_seconds: settings.showdown_seconds,
     min_players: MIN_PLAYERS,
     max_players: MAX_PLAYERS,
+    payout_rates: boogyiPayoutRates(settings),
   };
 }

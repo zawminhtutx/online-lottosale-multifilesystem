@@ -9,6 +9,7 @@ import { findCompleteRummyHand } from './melds.js';
 import { settleRummyNormalWin } from './settle-round.js';
 import { estimateRummyReserve, inspectRummyWallets } from './wallet.js';
 import { fillRummyBotSeats, fundRummyBot, rummyBotIds } from './bot-accounts.js';
+import { readRummySettings } from './settings.js';
 
 // Internal prototype; the caller MUST use one write transaction for this entire function. No route
 // calls it. It is fail-closed until an explicit server-owned money-ready flag exists. That flag must
@@ -38,8 +39,9 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
     throw badRequest('ဤစားပွဲတွင် ပွဲရှိပြီးဖြစ်သည်');
   }
   const settings = validateRummyRoomSettings(JSON.parse(room.settings_json), adminPolicy);
+  const feePercent = Number((await readRummySettings(tx)).house_fee_percent ?? 5);
   const { reserve } = estimateRummyReserve({ playerCount: players.length, gameFee: settings.gameFee,
-    loneRate: settings.loneRate, loneCards: settings.loneCards });
+    loneRate: settings.loneRate, loneCards: settings.loneCards, feePercent });
   const reservations = players.map((id) => ({ userId: id, required: reserve }));
   const state = newRummyRound({ players, now, deck,
     rules: { requirePure: true, allowAllJokers: settings.allowAllJokers,

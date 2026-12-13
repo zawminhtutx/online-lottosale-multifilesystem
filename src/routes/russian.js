@@ -9,7 +9,7 @@ import { RANK_ORDER, SUIT_ORDER } from '../services/russian-cards.js';
 import { russianEnabled, russianRoomTerms, russianSettings, saveRussianSettings } from '../services/russian-settings.js';
 import {
   closeRussianRoom, createRussianRoom, joinRussianRoom, leaveRussianRoom, openRussianRooms, russianLobby,
-  russianRoom, updateRussianRoom,
+  russianRoom, updatePrivateRussianRoom, updateRussianRoom,
 } from '../services/russian-rooms.js';
 import { renewRussianPresence } from '../services/russian-presence.js';
 import {
@@ -146,6 +146,15 @@ players.post('/rooms', async (req, res) => {
     await startPrivateRoomRent(tx, { game: 'russian', roomId: room.id, userId: req.user.id, hours: body.rent_hours ?? 1, expectedPrice: body.rent_price ?? 0 });
     return room;
   }));
+});
+
+// Owner edits rates/times between games; next deal uses the new figures.
+players.patch('/rooms/:roomId', async (req, res) => {
+  const roomId = idSchema.parse(req.params.roomId);
+  const body = z.object(roomBody).strict().parse(req.body);
+  res.json(await withTransaction((tx) => updatePrivateRussianRoom(tx, roomId, req.user.id, {
+    name: body.name, seats: body.seats, arrangeSeconds: body.arrange_seconds, stakes: stakesOf(body),
+  })));
 });
 
 players.post('/rooms/:roomId/join', async (req, res) =>

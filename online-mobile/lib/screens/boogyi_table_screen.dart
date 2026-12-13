@@ -7,7 +7,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
-import '../widgets/private_room_timer.dart';
+import '../widgets/room_title_block.dart';
 import '../widgets/shan/shan_action_button.dart';
 import '../widgets/shan/shan_chip_stack.dart';
 import '../widgets/shan/shan_palette.dart';
@@ -16,6 +16,7 @@ import 'boogyi_hand_layout.dart';
 import 'game_rooms_shell.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
+import 'private_room_rules_sheet.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel;
 
 class BoogyiTableScreen extends StatefulWidget {
@@ -494,12 +495,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                         Expanded(child: _tableBody(status, bankerId)),
                         if (!_arrangeOpen) _actionBar(status, bankerId),
                       ]),
-                      if (room?['kind'] == 'private')
-                        Positioned(
-                          top: 44,
-                          right: 10,
-                          child: PrivateRoomTimer(game: 'boogyi', roomId: widget.roomId),
-                        ),
                       if (_dealing) _dealOverlay(),
                       if (_arrangeOpen && status == 'arranging')
                         Positioned.fill(
@@ -543,20 +538,28 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       'showdown' => 'ရလဒ်',
       _ => status ?? 'စောင့်ဆိုင်း',
     };
+    final private = room?['kind'] == 'private';
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Row(children: [
+      padding: const EdgeInsets.fromLTRB(8, 4, 10, 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         TextButton.icon(
           onPressed: _leave,
           icon: const Icon(Icons.logout, color: Colors.white70, size: 18),
           label: const Text('ထွက်မယ်', style: TextStyle(color: Colors.white70)),
         ),
-        const Spacer(),
-        Text(
-          '${room?['name'] ?? 'ဘူကြီး'} · $label${seconds > 0 ? ' · ${seconds}s' : ''}',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            RoomTitleBlock(
+              title: '${room?['name'] ?? 'ဘူကြီး'}',
+              roomId: widget.roomId,
+              private: private,
+              timerGame: private ? 'boogyi' : null,
+            ),
+            Text('$label${seconds > 0 ? ' · ${seconds}s' : ''}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          ]),
         ),
-        const Spacer(),
         Text('${asInt(table?['my_points'])} pt', style: const TextStyle(color: Color(0xffffd76a))),
       ]),
     );
@@ -613,12 +616,51 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     );
   }
 
+  Future<void> _editRules() async {
+    final room = table?['room'] as Map? ?? const {};
+    try {
+      final features = await Api.instance.get('/boogyi/features') as Map;
+      final terms = features['terms'] as Map? ?? const {};
+      if (!mounted) return;
+      final next = await showBoogyiRulesSheet(
+        context,
+        room: room,
+        terms: terms,
+        rates: room['payout_rates'] as Map? ?? features['payout_rates'] as Map?,
+      );
+      if (next == null || !mounted) return;
+      await _act(() async {
+        await Api.instance.patch('/boogyi/rooms/${widget.roomId}', next);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('စည်းမျဉ်း သိမ်းပြီး — နောက်ပွဲမှ အသက်ဝင်')),
+          );
+        }
+      });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   Widget _centerPrompt(String? status) {
     if (status == null) {
-      return ShanActionButton(
-        label: 'ပွဲစမည်',
-        onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/rooms/${widget.roomId}/start', {})),
-      );
+      final room = table?['room'] as Map? ?? const {};
+      final me = context.read<Session>().user?['id'];
+      final canEdit = room['kind'] != 'public' && room['owner_id'] == me;
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        ShanActionButton(
+          label: 'ပွဲစမည်',
+          onPressed: busy ? null : () => _act(() => Api.instance.post('/boogyi/rooms/${widget.roomId}/start', {})),
+        ),
+        if (canEdit) ...[
+          const SizedBox(height: 8),
+          ShanActionButton(
+            label: 'စည်းမျဉ်း / အဆ ပြင်မည်',
+            primary: false,
+            onPressed: busy ? null : _editRules,
+          ),
+        ],
+      ]);
     }
     if (status == 'banker_ask') {
       return const Text('ဒိုင် ကိုင်မလား?', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold));
@@ -694,8 +736,30 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       const SizedBox(height: 3),
       Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: TextStyle(color: isMe ? const Color(0xffffd76a) : Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-      if (points != null)
-        Text(shanPointLabel(points), style: const TextStyle(color: Color(0xffffdc91), fontSize: 10)),
+      Container(
+        margin: const EdgeInsets.only(top: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          color: const Color(0xdd071d35),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0x88ffdc91)),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+            '${shanPointLabel(points ?? 0)} pt',
+            style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.w800),
+          ),
+          if (showAll && seat?['delta'] != null && asInt(seat!['delta']) != 0)
+            Text(
+              '${asInt(seat['delta']) > 0 ? '+' : '−'}${shanPointLabel(asInt(seat['delta']).abs())}',
+              style: TextStyle(
+                color: asInt(seat['delta']) > 0 ? const Color(0xff9effc9) : const Color(0xffff8a80),
+                fontSize: 8.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+        ]),
+      ),
       if (seat?['bet'] != null && asInt(seat!['bet']) > 0)
         Text('လောင်း ${seat['bet']}', style: const TextStyle(color: Colors.white70, fontSize: 10)),
       if (top.isNotEmpty || bottom.isNotEmpty) ...[
@@ -725,12 +789,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
             ),
         ]),
       ],
-      if (showAll && seat?['delta'] != null)
-        Text('${asInt(seat!['delta']) >= 0 ? '+' : ''}${seat['delta']}',
-            style: TextStyle(
-              color: asInt(seat['delta']) >= 0 ? Colors.lightGreenAccent : Colors.redAccent,
-              fontWeight: FontWeight.bold,
-            )),
     ]);
   }
 

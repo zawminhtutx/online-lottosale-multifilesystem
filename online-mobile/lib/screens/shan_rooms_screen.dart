@@ -6,6 +6,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../widgets/shan/shan_palette.dart';
 import 'game_rooms_shell.dart';
+import 'private_room_rules_sheet.dart';
 import 'shan_invite_sheet.dart';
 import 'shan_room_detail_screen.dart';
 
@@ -27,6 +28,8 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
   bool _acting = false;
   bool onlinePublic = false;
   Map<String, dynamic> roomRent = const {};
+  Map<String, dynamic> _payoutRates = const {};
+  Map<String, dynamic> _payoutBounds = const {};
   bool gameAvailable = false;
   int _revision = 0;
   final _name = TextEditingController();
@@ -100,6 +103,8 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
         gameAvailable = true;
         onlinePublic = features['online_public_room'] == true;
         roomRent = Map<String, dynamic>.from(features['room_rent'] as Map? ?? const {});
+        _payoutRates = Map<String, dynamic>.from(features['payout_rates'] as Map? ?? const {});
+        _payoutBounds = Map<String, dynamic>.from(features['payout_bounds'] as Map? ?? const {});
         final options = (roomRent['options'] as List? ?? const []).cast<Map>();
         if (options.isNotEmpty) {
           final first = (options.first['hours'] as num?)?.toInt();
@@ -134,6 +139,12 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
     }
   }
 
+  Future<void> _editCreateRates() async {
+    final next = await showShanRatesSheet(context, rates: _payoutRates, bounds: _payoutBounds,
+      title: 'အခန်းဖွင့် လျော်ငွေ အဆ');
+    if (next != null && mounted) setState(() => _payoutRates = {..._payoutRates, ...next});
+  }
+
   Future<void> _createRoom() async {
     final name = _name.text.trim();
     if (name.isEmpty) {
@@ -142,7 +153,13 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
     }
     Map? room;
     await _action(() async {
-      room = await Api.instance.post('/shan/rooms', {'name': name, 'hours': _rentHours}) as Map;
+      room = await Api.instance.post('/shan/rooms', {
+        'name': name,
+        'hours': _rentHours,
+        if (_payoutRates['pair_times'] != null) 'pair_times': asInt(_payoutRates['pair_times']),
+        if (_payoutRates['three_suit_times'] != null) 'three_suit_times': asInt(_payoutRates['three_suit_times']),
+        if (_payoutRates['trips_times'] != null) 'trips_times': asInt(_payoutRates['trips_times']),
+      }) as Map;
     });
     if (mounted && room != null) {
       _name.clear();
@@ -291,6 +308,16 @@ class _ShanRoomsScreenState extends State<ShanRoomsScreen> {
                     requireName: true,
                     onCreate: _createRoom,
                     onJoin: _joinById,
+                    extras: TextButton.icon(
+                      onPressed: _acting || _payoutRates.isEmpty ? null : _editCreateRates,
+                      icon: const Icon(Icons.tune, color: Colors.white70, size: 16),
+                      label: Text(
+                        'အဆ ${asInt(_payoutRates['pair_times'])}/'
+                        '${asInt(_payoutRates['three_suit_times'])}/'
+                        '${asInt(_payoutRates['trips_times'])}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
                   ),
                 ],
               ),

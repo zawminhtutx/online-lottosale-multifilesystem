@@ -17,6 +17,7 @@ async function render(main, settingsOnly) {
   const reload = () => render(main, settingsOnly);
   if (settingsOnly) {
     const enabled = h('input', { type: 'checkbox', checked: settings.enabled });
+    const houseFee = num('house_fee_percent', settings.house_fee_percent ?? 5, 100);
     const allowJokers = h('input', { type: 'checkbox', checked: settings.policy.loneCards.allowJokers });
     const maxGameFee = num('maxGameFee', settings.policy.maxGameFee);
     const maxLoneRate = num('maxLoneRate', settings.policy.maxLoneRate);
@@ -26,14 +27,19 @@ async function render(main, settingsOnly) {
     const form = h('form', { class: 'card', onsubmit: async (event) => {
       event.preventDefault();
       try {
-        await api.put('/myanmar-rummy/settings', { enabled: enabled.checked, policy: {
-          maxGameFee: Number(maxGameFee.value), maxLoneRate: Number(maxLoneRate.value),
-          loneCards: { allowJokers: allowJokers.checked, allowedFaces: faceBoxes.filter(({ box }) => box.checked).map(({ suit, rank }) => ({ suit, rank })) },
-        } });
+        await api.put('/myanmar-rummy/settings', {
+          enabled: enabled.checked,
+          house_fee_percent: Number(houseFee.value),
+          policy: {
+            maxGameFee: Number(maxGameFee.value), maxLoneRate: Number(maxLoneRate.value),
+            loneCards: { allowJokers: allowJokers.checked, allowedFaces: faceBoxes.filter(({ box }) => box.checked).map(({ suit, rank }) => ({ suit, rank })) },
+          },
+        });
         toast('ပိုကာ settings သိမ်းပြီးပါပြီ', 'good'); reload();
       } catch (error) { toast(`မသိမ်းနိုင်ပါ: ${error.message}`, 'bad'); }
     } }, h('h2', {}, 'ပိုကာ Settings'),
     field('ကစားသမားများအတွက် ဖော်ပြမည်', enabled),
+    field('အကောက် (%)', houseFee, 'နိုင်သူထံမှသာ ကောက်မည် — admin သာ ပြင်နိုင်သည် (ပုံမှန် ၅%)'),
     field('ဂိမ်းကြေး အများဆုံး (point)', maxGameFee), field('လုံးဖဲ တစ်လုံးနှုန်း အများဆုံး (point)', maxLoneRate),
     field('Joker ကို လုံးဖဲအဖြစ် ခွင့်ပြုမည်', allowJokers),
     h('p', {}, 'Room ဖွင့်သူ ရွေးချယ်နိုင်သည့် လုံးဖဲများ'),

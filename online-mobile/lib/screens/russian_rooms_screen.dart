@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import 'game_rooms_shell.dart';
+import 'private_room_rules_sheet.dart';
 import 'russian_table_screen.dart';
 
 class RussianRoomsScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   final _roomId = TextEditingController();
   int _rentHours = 1;
   int _seats = 4;
+  Map<String, dynamic> _createRules = const {};
 
   @override
   void initState() {
@@ -58,6 +60,13 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
         loading = false;
         final seats = (terms['seats'] as num?)?.toInt() ?? 4;
         if (_seats < 2 || _seats > 4) _seats = seats.clamp(2, 4);
+        if (_createRules.isEmpty) {
+          _createRules = {
+            for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': asInt(terms['${tier}_rate']),
+            for (final kind in ['top_trips', 'quads', 'straight_flush'])
+              '${kind}_times': asInt(terms['${kind}_times']) < 1 ? 1 : asInt(terms['${kind}_times']),
+          };
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -78,6 +87,11 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     }
   }
 
+  Future<void> _editCreateRules() async {
+    final next = await showRussianRulesSheet(context, room: _createRules, terms: terms, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
+  }
+
   Future<void> _create() async {
     Map? created;
     final name = _name.text.trim();
@@ -88,9 +102,12 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
         'arrange_seconds': 60,
         'rent_hours': _rentHours,
         'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
-        for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': asInt(terms['${tier}_rate']),
+        for (final tier in ['top', 'middle', 'bottom'])
+          '${tier}_rate': asInt(_createRules['${tier}_rate'] ?? terms['${tier}_rate']),
         for (final kind in ['top_trips', 'quads', 'straight_flush'])
-          '${kind}_times': asInt(terms['${kind}_times']) < 1 ? 1 : asInt(terms['${kind}_times']),
+          '${kind}_times': asInt(_createRules['${kind}_times'] ?? terms['${kind}_times']) < 1
+              ? 1
+              : asInt(_createRules['${kind}_times'] ?? terms['${kind}_times']),
       }) as Map;
     });
     if (mounted && created != null) {
@@ -152,7 +169,7 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
                     onJoin: _joinById,
                     extras: Row(children: [
                       SizedBox(
-                        width: 120,
+                        width: 100,
                         child: DropdownButtonFormField<int>(
                           initialValue: _seats.clamp(2, 4),
                           dropdownColor: const Color(0xff143326),
@@ -162,9 +179,16 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
                           onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text('နှုန်း ${asInt(terms['top_rate'])}/${asInt(terms['middle_rate'])}/${asInt(terms['bottom_rate'])}',
-                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: busy ? null : _editCreateRules,
+                        child: Text(
+                          'နှုန်း ${asInt(_createRules['top_rate'] ?? terms['top_rate'])}/'
+                          '${asInt(_createRules['middle_rate'] ?? terms['middle_rate'])}/'
+                          '${asInt(_createRules['bottom_rate'] ?? terms['bottom_rate'])}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ),
                     ]),
                   ),
                   sections: [

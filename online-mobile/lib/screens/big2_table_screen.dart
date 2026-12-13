@@ -1,6 +1,4 @@
 import 'dart:async';
-import '../widgets/private_room_timer.dart';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +6,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import '../services/sound_service.dart';
 import '../widgets/game_message.dart';
+import '../widgets/room_title_block.dart';
 import '../widgets/shan/shan_action_button.dart';
 import '../widgets/shan/shan_palette.dart';
 import 'big2_plays.dart';
@@ -16,6 +15,7 @@ import 'big2_table.dart';
 import 'card_shuffle_animation.dart';
 import 'game_rooms_shell.dart';
 import 'game_table_style.dart';
+import 'private_room_rules_sheet.dart';
 import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 // ဘစ်ဂျူး (Big 2) at the table. There is no banker here: two to four players put the worst the game
@@ -168,6 +168,19 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
     if (navigator.canPop()) navigator.pop();
   }
 
+  Future<void> _editRules(Map room) async {
+    try {
+      final features = await Api.instance.get('/big2/features') as Map;
+      final terms = features['terms'] as Map? ?? const {};
+      if (!mounted) return;
+      final next = await showBig2RulesSheet(context, room: room, terms: terms);
+      if (next == null || !mounted) return;
+      await _act(() => Api.instance.patch('/big2/rooms/${widget.roomId}', next), done: 'စည်းမျဉ်း သိမ်းပြီး — နောက်ပွဲမှ အသက်ဝင်');
+    } catch (e) {
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   // Out of the table: the seat is given up at once, so the player is no longer among its players
   // and nothing waits on them. A game being played is finished by a bot standing in for them, and
   // their own stake and result are still theirs (services/big2-rooms.js).
@@ -296,16 +309,12 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
             seconds: _seconds,
             myPoints: (table!['my_points'] as num?)?.toInt(),
           )),
-          if (room['kind'] == 'private') Positioned(top: 48, right: 8, child: PrivateRoomTimer(game: 'big2', roomId: widget.roomId)),
-
-          // The way out, the table's name, and the drawer of figures. Leaving is its own button:
-          // walking off the screen used to leave the player sitting at the table, counted among its
-          // players and waited on by it.
+          // Leave + room title/ID/timer on the left; refresh/about stay clear on the right.
           Positioned(top: 0, left: 0, right: 0, child: SafeArea(
-            child: Row(children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: OutlinedButton.icon(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 4, 0),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                OutlinedButton.icon(
                   onPressed: busy ? null : _leave,
                   icon: const Icon(Icons.logout, size: 16),
                   label: const Text('ထွက်မည်'),
@@ -318,17 +327,31 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-              if (error != null) const Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 18),
-              IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh, color: Colors.white)),
-              Builder(builder: (context) => IconButton(
-                onPressed: () => Scaffold.of(context).openEndDrawer(),
-                icon: const Icon(Icons.info_outline, color: Colors.white))),
-            ]),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: RoomTitleBlock(
+                    title: '${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
+                    roomId: widget.roomId,
+                    private: room['kind'] == 'private',
+                    timerGame: room['kind'] == 'private' ? 'big2' : null,
+                  ),
+                ),
+                if (error != null) const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 18),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: busy ? null : () => _load(),
+                  icon: const Icon(Icons.refresh, color: Colors.white),
+                ),
+                Builder(builder: (context) => IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Scaffold.of(context).openEndDrawer(),
+                  icon: const Icon(Icons.info_outline, color: Colors.white),
+                )),
+              ]),
+            ),
           )),
           // The dealer working the deck as the player comes to the table. Over the felt but inside
           // it, so the bar of buttons below is never covered.
@@ -336,7 +359,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
             onDone: () { if (mounted) setState(() => _shuffling = false); },
           ),
         ])),
-        _bar(room, game, mine, myTurn: myTurn, onTable: onTable, canStart: canStart),
+        _bar(room, game, mine, myTurn: myTurn, onTable: onTable, canStart: canStart, iAmOwner: iAmOwner),
       ]),
     ));
     final seat = _result;
@@ -359,7 +382,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
   // What there is to do, under the cards rather than over them: the ဖဲရွေး buttons for the sizes
   // this hand can actually answer with, then Pass and ချမည်.
   Widget _bar(Map room, Map? game, List<Map> mine,
-      {required bool myTurn, required Map? onTable, required bool canStart}) {
+      {required bool myTurn, required Map? onTable, required bool canStart, required bool iAmOwner}) {
     final sizes = game == null || !myTurn
         ? const <int>[]
         : [for (final size in big2PlaySizes) if (_pick(size) != null) size];
@@ -411,6 +434,12 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
             ),
           ])),
           const SizedBox(width: 8),
+          if (canStart && iAmOwner && room['kind'] != 'public')
+            ShanActionButton(
+              label: 'စည်းမျဉ်း',
+              primary: false,
+              onPressed: busy ? null : () => _editRules(room),
+            ),
           if (canStart)
             ShanActionButton(
               label: 'ပွဲစမည်',
@@ -442,9 +471,12 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
       ListTile(
         title: Text('${room['name'] ?? 'ဘစ်ဂျူး #${widget.roomId}'}',
           style: const TextStyle(fontWeight: FontWeight.w800)),
-        subtitle: Text('${room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ'}'
-            ' · ကစားသမား ${room['people_count']}/${room['seats']}'
-            '${((room['bot_count'] as num?)?.toInt() ?? 0) > 0 ? ' · Bot ${room['bot_count']}' : ''}'),
+        subtitle: Text([
+          if (room['kind'] != 'public') 'Room ID: ${widget.roomId}',
+          room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ',
+          'ကစားသမား ${room['people_count']}/${room['seats']}',
+          if (((room['bot_count'] as num?)?.toInt() ?? 0) > 0) 'Bot ${room['bot_count']}',
+        ].join(' · ')),
       ),
       const Divider(height: 1),
       ListTile(dense: true, title: Text('ကဒ်တစ်ချပ်: ${shanPointLabel((room['per_card'] as num?) ?? 0)} point'),
@@ -457,6 +489,16 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
         subtitle: Text(room['settle_all'] == true
             ? 'ကစားသမားအားလုံး အချင်းချင်း ကဒ်ကျန်ကွာဟမှုအလိုက် ရှင်းမည်'
             : 'ရှုံးသူတိုင်း မိမိကဒ်အတွက် နိုင်သူကို ပေးမည်')),
+      if (room['owner_id'] == me && room['kind'] != 'public' && (table?['game'] as Map?) == null)
+        ListTile(
+          leading: const Icon(Icons.tune),
+          title: const Text('စည်းမျဉ်း / အလျော်အဆ ပြင်မည်'),
+          subtitle: const Text('ပွဲမစမီ — နောက်တစ်ပွဲမှ အသက်ဝင်'),
+          onTap: busy ? null : () async {
+            Navigator.of(context).pop();
+            await _editRules(room);
+          },
+        ),
       const Divider(height: 1),
       ListTile(dense: true,
         title: Text('ကိုယ်ပိုင် ပွိုင့်: ${shanPointLabel((table?['my_points'] as num?) ?? 0)}',

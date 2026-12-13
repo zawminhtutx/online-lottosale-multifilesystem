@@ -8,6 +8,7 @@ import '../services/api.dart';
 import '../services/session.dart';
 import 'big2_table_screen.dart';
 import 'game_rooms_shell.dart';
+import 'private_room_rules_sheet.dart';
 import 'room_rules_gate.dart';
 
 class Big2RoomsScreen extends StatefulWidget {
@@ -28,6 +29,7 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   final _roomId = TextEditingController();
   int _rentHours = 1;
   int _seats = 4;
+  Map<String, dynamic> _createRules = const {};
 
   @override
   void initState() {
@@ -51,7 +53,20 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       final features = await Api.instance.get('/big2/features') as Map;
       final list = await Api.instance.get('/big2/rooms') as List;
       if (!mounted) return;
-      setState(() { terms = features['terms'] as Map; rent = features['rent'] as Map? ?? const {}; rooms = list; error = null; loading = false; });
+      setState(() {
+        terms = features['terms'] as Map;
+        rent = features['rent'] as Map? ?? const {};
+        rooms = list;
+        error = null;
+        loading = false;
+        if (_createRules.isEmpty) {
+          _createRules = {
+            'per_card': asInt(terms['per_card']),
+            'base_stake': asInt(terms['base_stake']),
+            'settle_all': terms['settle_all'] == true,
+          };
+        }
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() { error = '$e'; loading = false; });
@@ -74,6 +89,11 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
     }
   }
 
+  Future<void> _editCreateRules() async {
+    final next = await showBig2RulesSheet(context, room: _createRules, terms: terms, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
+  }
+
   Future<void> _create() async {
     Map? created;
     final name = _name.text.trim();
@@ -81,9 +101,9 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       created = await Api.instance.post('/big2/rooms', {
         if (name.isNotEmpty) 'name': name,
         'seats': _seats,
-        'per_card': asInt(terms['per_card']),
-        'base_stake': asInt(terms['base_stake']),
-        'settle_all': terms['settle_all'] == true,
+        'per_card': asInt(_createRules['per_card'] ?? terms['per_card']),
+        'base_stake': asInt(_createRules['base_stake'] ?? terms['base_stake']),
+        'settle_all': _createRules['settle_all'] == true,
         'rent_hours': _rentHours,
         'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
       }) as Map;
@@ -152,7 +172,7 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
                     onJoin: _joinById,
                     extras: Row(children: [
                       SizedBox(
-                        width: 120,
+                        width: 100,
                         child: DropdownButtonFormField<int>(
                           initialValue: _seats,
                           dropdownColor: const Color(0xff143326),
@@ -162,9 +182,15 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
                           onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text('ကဒ် ${terms['per_card'] ?? 0} · ဝင်ကြေး ${terms['base_stake'] ?? 0}',
-                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: busy ? null : _editCreateRules,
+                        child: Text(
+                          'ကဒ် ${asInt(_createRules['per_card'] ?? terms['per_card'])}'
+                          ' · ဝင် ${asInt(_createRules['base_stake'] ?? terms['base_stake'])}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ),
                     ]),
                   ),
                   sections: [

@@ -5,11 +5,20 @@ import { policySchema } from './rooms.js';
 
 // The game remains disabled by default. The admin may change these creator ceilings at any time;
 // each room still chooses its own game fee and lone rate within them.
-export const defaultRummySettings = Object.freeze({ enabled: false, policy: {
-  maxGameFee: 10000000, maxLoneRate: 10000000,
-  loneCards: { allowedFaces: [{ rank: '7', suit: 'diamonds' }, { rank: 'A', suit: 'spades' }], allowJokers: true },
-} });
-const schema = z.object({ enabled: z.boolean(), policy: policySchema }).strict();
+// house_fee_percent: admin-only cut of a seat's positive settlement (default 5%).
+export const defaultRummySettings = Object.freeze({
+  enabled: false,
+  house_fee_percent: 5,
+  policy: {
+    maxGameFee: 10000000, maxLoneRate: 10000000,
+    loneCards: { allowedFaces: [{ rank: '7', suit: 'diamonds' }, { rank: 'A', suit: 'spades' }], allowJokers: true },
+  },
+});
+const schema = z.object({
+  enabled: z.boolean(),
+  house_fee_percent: z.number().int().min(0).max(100).default(5),
+  policy: policySchema,
+}).strict();
 
 export async function readRummySettings(tx) {
   const row = await one(tx, "SELECT value FROM settings WHERE key = 'myanmar_rummy_settings'");

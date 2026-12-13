@@ -6,7 +6,7 @@ import { noWinnerFee } from './compensation.js';
 // A declarer's face-down discard also counts, so at most 14 cards matter. Each matching pair counts
 // as three units. Counting every
 // selectable card is conservative, even when other players hold some of those same cards.
-export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards }) {
+export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards, feePercent = 5 }) {
   if (!Number.isInteger(playerCount) || playerCount < 3 || playerCount > 6 ||
       !Number.isSafeInteger(gameFee) || gameFee < 0 || !Number.isSafeInteger(loneRate) || loneRate < 0) {
     throw new RangeError('Invalid rummy reserve terms');
@@ -16,14 +16,14 @@ export function estimateRummyReserve({ playerCount, gameFee, loneRate, loneCards
   // Both indicator faces can add at most three owned physical cards (four units): the lower
   // indicator itself is set aside, and each face/color has exactly two physical cards.
   const maxUnits = Math.floor(selectableCards / 2) * 3 + selectableCards % 2 + 4;
-  const noWinner = noWinnerFee(gameFee).fee;
+  const noWinner = noWinnerFee(gameFee, feePercent).fee;
   const reserve = BigInt(playerCount - 1) * (BigInt(gameFee) + BigInt(maxUnits) * BigInt(loneRate)) + BigInt(noWinner);
   if (reserve > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Rummy reserve exceeds safe range');
   return { reserve: Number(reserve), maxLoneUnits: maxUnits, noWinnerFee: noWinner };
 }
 
 // Pure check used by tests and settle preflight: every seat's reserved hold must cover its
-// signed settlement delta plus the optional 5% house fee (0 on a normal win).
+// signed settlement delta plus the optional house fee (admin %).
 export function reserveCoversSettlement({ reserve, balances, feePerPlayer = 0 }) {
   if (!Number.isSafeInteger(reserve) || reserve < 0 || !Number.isSafeInteger(feePerPlayer) || feePerPlayer < 0 ||
       !Array.isArray(balances) || balances.length < 3 || balances.length > 6) {

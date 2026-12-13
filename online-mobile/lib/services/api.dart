@@ -189,6 +189,7 @@ class Api {
 
   Future<dynamic> get(String path) => request('GET', path);
   Future<dynamic> post(String path, [Object? body]) => request('POST', path, body: body ?? const {});
+  Future<dynamic> patch(String path, [Object? body]) => request('PATCH', path, body: body ?? const {});
 }
 
 // Small readers for JSON rows (numbers arrive as int or double).

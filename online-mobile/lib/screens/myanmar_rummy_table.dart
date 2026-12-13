@@ -8,7 +8,7 @@ import '../widgets/playing_card.dart';
 import 'game_assets.dart';
 import 'game_table_style.dart';
 import 'player_avatars.dart';
-import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
+import 'shan_seats.dart' show shanPlayerName, shanPlayerPoints, shanPointLabel;
 import 'table_seat_layout.dart';
 
 /// `players` is the server's turn order. The predecessor is the only seat whose discard this
@@ -256,6 +256,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
               Align(alignment: rummyOpponentPosition(i, opponents.length), child: _Seat(
                 userId: opponents[i],
                 name: shanPlayerName(members, opponents[i], userId: userId),
+                points: shanPlayerPoints(members, opponents[i]),
                 count: (counts['${opponents[i]}'] as num?)?.toInt(),
                 active: turn == opponents[i],
                 discarded: cardsForSeat(opponents[i]),
@@ -266,18 +267,24 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
               )),
             Align(
               alignment: const Alignment(0, .42),
-              child: _SeatExtras(
-                discarded: cardsForSeat(userId),
-                eaten: eatenForSeat(userId),
-                canTakeDiscard: canTakeDiscard && '${game['lastDiscardBy']}' == '$userId',
-                onTakeDiscard: () => onDraw('discard'),
-                compact: true,
-              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (players.contains(userId))
+                  _PointsChip(points: shanPlayerPoints(members, userId) ?? 0),
+                _SeatExtras(
+                  discarded: cardsForSeat(userId),
+                  eaten: eatenForSeat(userId),
+                  canTakeDiscard: canTakeDiscard && '${game['lastDiscardBy']}' == '$userId',
+                  onTakeDiscard: () => onDraw('discard'),
+                  compact: true,
+                ),
+              ]),
             ),
             if (waiting && players.contains(userId))
               Align(alignment: Alignment.bottomCenter, child: _Seat(
                 userId: userId,
-                name: shanPlayerName(members, userId, userId: userId), count: null, active: false)),
+                name: shanPlayerName(members, userId, userId: userId),
+                points: shanPlayerPoints(members, userId),
+                count: null, active: false)),
             if (showDiscard && cardsForSeat(game['lastDiscardBy'] ?? game['lastPairDiscardBy']).isEmpty &&
                 discards.isEmpty && game['discardTop'] != null)
               Align(alignment: const Alignment(.58, .45), child: _Pile(label: 'ပစ်ဖဲ',
@@ -355,12 +362,33 @@ class _Chip extends StatelessWidget {
     child: Text(text, style: const TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.bold)));
 }
 
+class _PointsChip extends StatelessWidget {
+  const _PointsChip({required this.points});
+  final int points;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 2, bottom: 2),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      color: const Color(0xdd071d35),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: const Color(0x88ffdc91)),
+    ),
+    child: Text(
+      '${shanPointLabel(points)} pt',
+      style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.w800),
+    ),
+  );
+}
+
 class _Seat extends StatelessWidget {
   const _Seat({
     required this.name,
     required this.count,
     required this.active,
     this.userId,
+    this.points,
     this.discarded = const [],
     this.eaten = const [],
     this.canTakeDiscard = false,
@@ -368,6 +396,7 @@ class _Seat extends StatelessWidget {
   });
   final Object? userId;
   final String name;
+  final int? points;
   final int? count;
   final bool active;
   final List<Map> discarded;
@@ -401,6 +430,7 @@ class _Seat extends StatelessWidget {
         decoration: BoxDecoration(color: const Color(0xdd101b31), borderRadius: BorderRadius.circular(8)),
         child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10)),
       ),
+      _PointsChip(points: points ?? 0),
       if (count != null) Text('$count ချပ်', style: const TextStyle(color: Color(0xffffdfa5), fontSize: 10)),
       _SeatExtras(
         discarded: discarded,

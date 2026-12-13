@@ -56,11 +56,17 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
     final selected = ((lone['allowedFaces'] as List).cast<Map>()).map(_faceKey).toSet();
     final fee = TextEditingController(text: '${policy['maxGameFee']}');
     final rate = TextEditingController(text: '${policy['maxLoneRate']}');
+    final houseFee = TextEditingController(text: '${(current['house_fee_percent'] as num?)?.toInt() ?? 5}');
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) => AlertDialog(
         title: const Text('ပိုကာ Settings'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(title: const Text('ပိုကာ ဖွင့်မည်'), value: enabled, onChanged: (v) => update(() => enabled = v)),
+          TextField(controller: houseFee, keyboardType: TextInputType.number, decoration: const InputDecoration(
+            labelText: 'အကောက် (%)',
+            suffixText: '%',
+            helperText: 'နိုင်သူ၏ အနိုင်ငွေမှ ကောက်မည် — ပုံမှန် ၅% (admin သာ)',
+          )),
           TextField(controller: fee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'ဂိမ်းကြေး အများဆုံး')),
           TextField(controller: rate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'လုံးဖဲနှုန်း အများဆုံး')),
           SwitchListTile(title: const Text('Joker လုံးဖဲ ခွင့်ပြုမည်'), value: jokers, onChanged: (v) => update(() => jokers = v)),
@@ -72,14 +78,18 @@ class _RummyAdminScreenState extends State<RummyAdminScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပယ်ဖျက်')),
           FilledButton(onPressed: () {
             final a = int.tryParse(fee.text); final b = int.tryParse(rate.text);
+            final h = int.tryParse(houseFee.text);
             if (a == null || b == null || a < 0 || b < 0 || a > 10000000 || b > 10000000) {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('နှုန်းထားကို ၀ မှ ၁၀,၀၀၀,၀၀၀ အတွင်း ထည့်ပါ'))); return;
             }
-            Navigator.pop(ctx, {'enabled': enabled, 'policy': {'maxGameFee': a, 'maxLoneRate': b,
+            if (h == null || h < 0 || h > 100) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အကောက်ကို ၀ မှ ၁၀၀ % အတွင်း ထည့်ပါ'))); return;
+            }
+            Navigator.pop(ctx, {'enabled': enabled, 'house_fee_percent': h, 'policy': {'maxGameFee': a, 'maxLoneRate': b,
               'loneCards': {'allowedFaces': _faces(selected), 'allowJokers': jokers}}});
           }, child: const Text('သိမ်းမည်'))],
       )));
-    fee.dispose(); rate.dispose();
+    fee.dispose(); rate.dispose(); houseFee.dispose();
     if (result != null && mounted) await _run(() => Api.instance.put('/myanmar-rummy/settings', result));
   }
 

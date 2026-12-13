@@ -9,6 +9,7 @@ import '../services/presence.dart';
 import '../services/session.dart';
 import 'game_rooms_shell.dart';
 import 'myanmar_rummy_table_screen.dart';
+import 'private_room_rules_sheet.dart';
 
 class MyanmarRummyRoomsScreen extends StatefulWidget {
   const MyanmarRummyRoomsScreen({super.key});
@@ -29,6 +30,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
   final _roomId = TextEditingController();
   int _rentHours = 1;
   int _seats = 3;
+  Map<String, dynamic> _createSettings = const {};
 
   @override
   void initState() {
@@ -57,7 +59,27 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     try {
       final features = await Api.instance.get('/myanmar-rummy/features') as Map;
       final list = await Api.instance.get('/myanmar-rummy/rooms') as List;
-      if (mounted) setState(() { policy = features['policy'] as Map; rent = features['rent'] as Map? ?? const {}; rooms = list; error = null; loading = false; });
+      if (mounted) setState(() {
+        policy = features['policy'] as Map;
+        rent = features['rent'] as Map? ?? const {};
+        rooms = list;
+        error = null;
+        loading = false;
+        if (_createSettings.isEmpty && policy != null) {
+          final allowed = ((policy?['loneCards'] as Map?)?['allowedFaces'] as List? ?? const []).whereType<Map>().toList();
+          _createSettings = {
+            'gameFee': 0,
+            'loneRate': 0,
+            'loneCards': {'faces': allowed, 'includeJokers': (policy?['loneCards'] as Map?)?['allowJokers'] == true},
+            'requirePure': true,
+            'allowAllJokers': false,
+            'maxJokersPerMeld': 1,
+            'minPureRuns': 1,
+            'wrongShowContinues': true,
+            'allowDiscardDrawn': true,
+          };
+        }
+      });
     } catch (e) {
       if (mounted) setState(() { error = e is ApiException && e.status == 404 ? 'ပိုကာကို ဖွင့်မထားသေးပါ။' : '$e'; loading = false; });
       if (!quiet) return;
@@ -82,14 +104,24 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     finally { if (mounted) { setState(() => busy = false); await _load(); } }
   }
 
+  Future<void> _editCreateRules() async {
+    if (policy == null) return;
+    final next = await showRummyRulesSheet(context, settings: _createSettings, policy: policy!, title: 'အခန်းဖွင့် စည်းမျဉ်း');
+    if (next != null && mounted) {
+      setState(() => _createSettings = {
+        ..._createSettings,
+        ...Map<String, dynamic>.from(next['settings'] as Map? ?? const {}),
+      });
+    }
+  }
+
   Future<void> _create() async {
-    if (policy == null || busy) return;
+    if (policy == null || busy || _createSettings.isEmpty) return;
     final name = _name.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲအမည် ထည့်ပါ')));
       return;
     }
-    final allowed = ((policy?['loneCards'] as Map?)?['allowedFaces'] as List? ?? const []).whereType<Map>().toList();
     setState(() => busy = true);
     try {
       final room = await Api.instance.post('/myanmar-rummy/rooms', {
@@ -97,17 +129,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
         'seats': _seats,
         'rent_hours': _rentHours,
         'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
-        'settings': {
-          'gameFee': 0,
-          'loneRate': 0,
-          'loneCards': {'faces': allowed, 'includeJokers': (policy?['loneCards'] as Map?)?['allowJokers'] == true},
-          'requirePure': true,
-          'allowAllJokers': false,
-          'maxJokersPerMeld': 1,
-          'minPureRuns': 1,
-          'wrongShowContinues': true,
-          'allowDiscardDrawn': true,
-        },
+        'settings': _createSettings,
       }) as Map;
       if (!mounted) return;
       _name.clear();
@@ -146,7 +168,7 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
                     onJoin: _joinById,
                     extras: Row(children: [
                       SizedBox(
-                        width: 120,
+                        width: 100,
                         child: DropdownButtonFormField<int>(
                           initialValue: _seats,
                           dropdownColor: const Color(0xff143326),
@@ -156,9 +178,14 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
                           onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text('Pure · Joker ၁/အုပ် · မှားပိတ်ချန်ဆက်',
-                          style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11)),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: busy || policy == null || _createSettings.isEmpty ? null : _editCreateRules,
+                        child: Text(
+                          'ကြေး ${asInt(_createSettings['gameFee'])} · လုံး ${asInt(_createSettings['loneRate'])}',
+                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ),
                     ]),
                   ),
                   sections: [
