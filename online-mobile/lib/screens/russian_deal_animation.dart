@@ -114,15 +114,15 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
     final index = tier == 0 ? ordinal : tier == 1 ? ordinal - 3 : ordinal - 8;
     final count = tier == 0 ? 3 : 5;
     final step = math.min(28.0, width * .055);
-    // Same spot as the seated preview: beside the bottom portrait, Alignment(.52, .58).
-    final x = width * .76 + (index - (count - 1) / 2) * step;
-    final y = height * (.74 + tier * .04);
+    final spot = cardsBesideAvatar(Alignment.bottomCenter, viewer: true, close: true);
+    final x = (spot.x + 1) * width / 2 + (index - (count - 1) / 2) * step;
+    final y = (spot.y + 1) * height / 2 + (tier - 1) * height * .035;
     return Offset(x, y);
   }
 
   Offset _opponentTarget(int index, int count, double width, double height) {
     final rim = tableOpponentSeat(index, count);
-    final felt = cardsBesideAvatar(rim);
+    final felt = cardsBesideAvatar(rim, close: true);
     return Offset((felt.x + 1) * width / 2, (felt.y + 1) * height / 2);
   }
 

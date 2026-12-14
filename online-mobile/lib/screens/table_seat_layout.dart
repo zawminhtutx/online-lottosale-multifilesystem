@@ -13,11 +13,19 @@ Alignment tableOpponentSeat(int index, int count, {bool cards = false}) {
 
 /// Hand sits beside the portrait, on the open side of the felt.
 /// Points stay under the avatar, so a sideways shift keeps the cards clear of both.
-Alignment cardsBesideAvatar(Alignment rim, {bool viewer = false}) {
-  if (viewer) return const Alignment(.52, .58);
-  if (rim.x.abs() < 0.22) return Alignment(.46, rim.y);
-  final open = rim.x < 0 ? 0.42 : -0.42;
-  return Alignment((rim.x + open).clamp(-0.78, 0.78), rim.y);
+/// [close] tucks the hand against the portrait (ရာရှင်). The wider step is what
+/// ရှမ်းကိုးမီး and ပိုကာ already use.
+Alignment cardsBesideAvatar(Alignment rim, {bool viewer = false, bool close = false}) {
+  if (!close) {
+    if (viewer) return const Alignment(.52, .58);
+    if (rim.x.abs() < 0.22) return Alignment(.46, rim.y);
+    final open = rim.x < 0 ? 0.42 : -0.42;
+    return Alignment((rim.x + open).clamp(-0.78, 0.78), rim.y);
+  }
+  if (viewer) return const Alignment(.24, .78);
+  if (rim.x.abs() < 0.22) return Alignment(rim.x >= 0 ? .24 : -.24, rim.y);
+  final open = rim.x < 0 ? 0.24 : -0.24;
+  return Alignment((rim.x + open).clamp(-0.86, 0.86), rim.y);
 }
 
 List<Alignment> _spots(int count) {

@@ -92,7 +92,9 @@ router.post('/rooms', async (req, res) => {
   res.status(201).json(room);
 });
 
-// Owner may change လျော်ငွေ အဆ between banker turns (not mid-turn). Applies on the next ဒိုင်အလှည့်.
+// Owner may change လျော်ငွေ အဆ at any time, including during a banker turn.
+// The turn in play keeps the snapshot taken when it started (shan_turn_rates_).
+// The saved figures apply when the next banker sits, after this one finishes 5 hands.
 router.patch('/rooms/:roomId', async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   const body = z.object(shanRatesBody).strict().parse(req.body);
@@ -101,9 +103,6 @@ router.patch('/rooms/:roomId', async (req, res) => {
       [roomId, req.user.id]);
     if (!row) throw notFound('Room not found');
     if (row.kind !== 'private') throw badRequest('အများသုံး စားပွဲ၏ အဆကို ပြင်၍ မရပါ');
-    if (await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) {
-      throw badRequest('ဒိုင်အလှည့် ကစားနေစဉ် အဆ ပြင်၍ မရပါ — ၅ လက်ပြီးမှ ပြန်စမ်းပါ');
-    }
     const current = (await ratesForShanRoom(tx, roomId)) ?? defaultShanRates;
     const rates = await saveShanRoomRates(tx, roomId, {
       pair_times: body.pair_times ?? current.pair_times,

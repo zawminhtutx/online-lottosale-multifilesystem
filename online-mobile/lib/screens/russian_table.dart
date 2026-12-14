@@ -191,7 +191,7 @@ class RussianTable extends StatelessWidget {
                 for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
                   if (seat['user_id'] == userId)
                     Align(
-                      alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true),
+                      alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true, close: true),
                       child: GestureDetector(
                         onTap: () => onShowSeat?.call(seat),
                         child: _compareStack(seat, (constraints.maxHeight * .11).clamp(24.0, 34.0)),
@@ -201,7 +201,7 @@ class RussianTable extends StatelessWidget {
               // ၃ + ၅ + ၅ beside the player's portrait. The center stays open.
               if (game != null && !_revealed && !arrangeOpen)
                 Align(
-                  alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true),
+                  alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true, close: true),
                   child: _dealPreview((constraints.maxHeight * .12).clamp(30.0, 42.0)),
                 ),
 
@@ -243,7 +243,7 @@ class RussianTable extends StatelessWidget {
     );
   }
 
-  Alignment _feltSpot(Alignment rim) => cardsBesideAvatar(rim);
+  Alignment _feltSpot(Alignment rim) => cardsBesideAvatar(rim, close: true);
 
   // Each tier is a small fan; the three tiers overlap vertically, back to front.
   Widget _stackedHands(Map<String, List<RussianCard>> hands, double card) {

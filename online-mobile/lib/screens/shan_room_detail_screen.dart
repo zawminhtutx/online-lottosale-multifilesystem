@@ -603,8 +603,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     );
   }
 
+  bool _ownsPrivateRoom(Map room) =>
+      room['owner_id'] == context.read<Session>().user?['id'] && room['kind'] != 'public' && !widget.onlinePublic;
+
   Future<void> _editPayoutRates(Map room) async {
-    if (_busy) return;
     try {
       final features = await Api.instance.get('/shan/features') as Map;
       final current = Map<String, dynamic>.from(
@@ -612,13 +614,19 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
       );
       final bounds = Map<String, dynamic>.from(features['payout_bounds'] as Map? ?? const {});
       if (!mounted) return;
-      final next = await showShanRatesSheet(context, rates: current, bounds: bounds);
+      final next = await showShanRatesSheet(
+        context,
+        rates: current,
+        bounds: bounds,
+        title: 'စည်းမျဉ်း / အဆ',
+        subtitle: 'ကစားနေဆဲ ဒိုင်အလှည့်ကို မထိပါ — ဒိုင် ၅ လှည့်ပြီး နောက်ဒိုင်မှ အသက်ဝင်မည်',
+      );
       if (next == null || !mounted) return;
       setState(() => _busy = true);
       await Api.instance.patch('/shan/rooms/${widget.roomId}', next);
       if (!mounted) return;
       GameMessages.of(context).showSnackBar(
-        const SnackBar(content: Text('အဆ သိမ်းပြီး — နောက်ဒိုင်အလှည့်မှ အသက်ဝင်')),
+        const SnackBar(content: Text('အဆ သိမ်းပြီး — ဒိုင် ၅ လှည့်ပြီး နောက်ဒိုင်အလှည့်မှ အသက်ဝင်ပါမည်')),
       );
       setState(() { _revision++; _room = _load(); _game = _loadGame(); });
     } catch (e) {
@@ -702,25 +710,37 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
   }
 
   Future<void> _showRules(Map game) async {
-    final turn = game['turn'] as Map?;
     Map rates;
-    try { rates = turn ?? await Api.instance.get('/shan/fees') as Map; }
+    try { rates = await Api.instance.get('/shan/fees') as Map; }
     catch (e) {
       if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
       return;
     }
+    Map? room;
+    try {
+      final loaded = await _room;
+      if (loaded is Map) room = loaded;
+    } catch (_) {}
+    final payout = room?['payout_rates'] as Map?;
+    final canEdit = room != null && _ownsPrivateRoom(room);
     if (!mounted) return;
-    await _showRoomDialog<void>((ctx) => AlertDialog(
+    final edit = await _showRoomDialog<bool>((ctx) => AlertDialog(
       title: const Text('ကစားပွဲ စည်းကမ်းများ'),
       content: SingleChildScrollView(child: Text(
         'ဒိုင်တစ်ဦး အများဆုံး ၅ လက် ကစားမည်။ ၅ လက် မပြည့်ခင် ဒိုင်၏ မတည်ကျန် ၀ ဖြစ်သွားပါက ဒိုင်အလှည့် ပြောင်းမည်။ '
         'အနိုင်ငွေကို ဒိုင်၏ လက်ရှိမတည်ငွေ လောက်သလောက်သာ လျော်ပါမည်။\n\n'
+        '${payout == null ? '' : 'လျော်ငွေ အဆ — ကပ် ${payout['pair_times']} · အပွင့်တူ ${payout['three_suit_times']} · တူဂဏန်း ${payout['trips_times']}။ '
+            'Room ရှင်က ကစားနေစဉ် ပြင်နိုင်သည်။ ပြင်ထားသော အဆသည် ဒိုင် ၅ လှည့်ပြီး နောက်ဒိုင်မှ အသက်ဝင်မည်။\n\n'}'
         '${localTest || widget.onlinePublic ? 'ထိုးသား အားလုံး လောင်းကြေး ထည့်ပြီး ၂ စက္ကန့်အကြာ ဖဲဝေမည်။ မထည့်သူ ရှိပါက လောင်းချိန် ကုန်သည်အထိ စောင့်ပြီး ချန်လွတ်မည်။ ဖဲသိမ်းပြီး ၂ စက္ကန့်အကြာ နောက်လက် စမည်။\n\nဖဲဝေပြီး ထိုးသား offline ဖြစ်ကြောင်း သိရှိပါက ၁၅ စက္ကန့်စောင့်မည်။ ပြန်မလာပါက ရပ်ခွင့်ရှိလျှင် ရပ်ပြီး၊ မဖြစ်မနေ ဆွဲရမည့်ဖဲကို ဆွဲမည်။\n\n' : ''}'
         'Player အနိုင်ငွေ၏ ${rates['player_win_fee_percent']}% နှင့် ဒိုင်အလှည့်ပြီး အမြတ်၏ ${rates['banker_profit_fee_percent']}% ကောက်မည်။'
         '${localTest || widget.onlinePublic ? '\n\nလူဒိုင် offline ဖြစ်ကြောင်း သိပြီး ၁၅ စက္ကန့်အတွင်း ပြန်မလာပါက လက်ရှိပွဲကို အလိုအလျောက် ရှင်းပြီး ဒိုင်အလှည့် အဆုံးသတ်မည်။ ကျန်မတည်ငွေကို သတ်မှတ်ထားသော အမြတ်ခ နုတ်ပြီး ပြန်ပေးမည်။' : ''}',
       )),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်'))],
+      actions: [
+        if (canEdit) FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('စည်းမျဉ်း / အဆ ပြင်မည်')),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ပိတ်မည်')),
+      ],
     ));
+    if (edit == true && mounted && room != null) await _editPayoutRates(room);
   }
 
   Future<void> _startBanker() async {
@@ -975,10 +995,19 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         onPressed: disabled ? null : action,
       ),
     );
+    void addRules() {
+      if (room['kind'] == 'public' || widget.onlinePublic || !owner) return;
+      button.add(ShanActionButton(
+        label: 'စည်းမျဉ်း / အဆ',
+        primary: false,
+        onPressed: () => _editPayoutRates(room),
+      ));
+    }
     if (turn == null) {
       final next = game['next_banker'] as Map?;
       if (next == null || (next['is_bot'] != true && next['user_id'] == userId)) add('ဒိုင်လုပ်မည်', _startBanker);
       if (localTest && owner && (next == null || next['is_bot'] == true)) add('Bot ဒိုင်', () => _perform('/shan/local/rooms/${widget.roomId}/bot'), primary: false);
+      addRules();
       return button;
     }
     final isBanker = turn['banker_is_bot'] != true && turn['banker_user_id'] == userId;
@@ -1004,6 +1033,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         add('လက်ရှင်းမည်', () => _perform('$base/hands/$handId/finish'), danger: true);
       }
     }
+    addRules();
     return button;
   }
 
@@ -1161,6 +1191,15 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
                   icon: const Icon(Icons.info_outline, color: Colors.white, size: 22),
                   tooltip: 'ကစားပွဲ စည်းကမ်းများ',
                 ),
+                if (room['owner_id'] == session.user?['id'] && room['kind'] != 'public' && !widget.onlinePublic)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    onPressed: _busy ? null : () => _editPayoutRates(room),
+                    icon: const Icon(Icons.tune, color: Colors.white, size: 22),
+                    tooltip: 'အဆ ပြင်မည်',
+                  ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
@@ -1269,6 +1308,8 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
             ListTile(dense: true, title: Text('ဒိုင်: ${shanPlayerName(members, turn['banker_user_id'], isBot: turn['banker_is_bot'] == true, userId: myId)}'),
               subtitle: Text('လက် ${hand?['number'] ?? '-'}  •  ပြီးသောလက် ${turn['hands_played']} / ၅'
                 '${turn['banker_is_bot'] != true && shanPlayerPoints(members, turn['banker_user_id']) != null ? '  •  ${shanPointLabel(shanPlayerPoints(members, turn['banker_user_id'])!)} point' : ''}')),
+            if (isOwner && room['kind'] != 'public' && !widget.onlinePublic)
+              TextButton(onPressed: _busy ? null : () => _editPayoutRates(room), child: const Text('လျော်ငွေ အဆ ပြင်မည်')),
             if (turn['player_win_target'] != null) ListTile(dense: true, title: Text('Bot နိုင်နှုန်းရည်မှန်းချက်: player ${turn['player_win_target']}%'), subtitle: const Text('Bot ၏ ဆွဲ/ရပ်ပုံကို ချိန်ညှိထားသည်။ အမှန်တကယ်နိုင်နှုန်း အာမမခံပါ။')),
             if (turn['remaining_bankroll'] is num)
               ListTile(dense: true, title: Text('ဒိုင် မတည်ကျန်: ${shanPointLabel(turn['remaining_bankroll'] as num)} point'),
