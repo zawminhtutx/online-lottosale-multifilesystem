@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRummyDeck } from '../src/games/myanmar-rummy/cards.js';
-import { newRummyRound, drawRummyCard, discardRummyCard, declareRummy, advanceRummyTimeout, viewRummyRound } from '../src/games/myanmar-rummy/engine.js';
+import { newRummyRound, drawRummyCard, discardRummyCard, declareRummy, playRummyDiscard, advanceRummyTimeout, viewRummyRound } from '../src/games/myanmar-rummy/engine.js';
+import { rememberRummyEat } from '../src/games/myanmar-rummy/discard-rules.js';
 
 const rules = { requirePure: true, allowAllJokers: false, maxJokersPerMeld: 2, allowDiscardDrawn: true };
 const create = () => newRummyRound({ players: [1, 2, 3], rules, turnMs: 10000, deck: createRummyDeck(), now: 1000 });
@@ -140,6 +141,39 @@ test('valid declaration moves the face-down discard to private muck and waits fo
   const opponentView = viewRummyRound(result, 2);
   assert.equal('winningGroups' in opponentView, false);
   assert.equal('muck' in opponentView, false);
+});
+
+test('a winning throw may discard the eaten card', () => {
+  const state = create();
+  state.rules = { ...state.rules, specialDiscardVersion: 1 };
+  const id = (suit, rank) => `d0:${suit}:${rank}`;
+  const groups = [
+    [id('clubs', '3'), id('clubs', '4'), id('clubs', '5')],
+    [id('diamonds', '8'), id('hearts', '8'), id('spades', '8')],
+    [id('hearts', '9'), id('hearts', '10'), id('hearts', 'J')],
+    [id('spades', '4'), id('spades', '5'), 'joker:0', id('spades', '7')],
+  ];
+  const discardId = id('diamonds', 'K');
+  const all = allCards(state);
+  const byId = new Map(all.map((card) => [card.id, card]));
+  const owned = [...groups.flat(), discardId];
+  const pool = all.filter((card) => !owned.includes(card.id) && card.id !== state.lowerIndicator.id);
+  state.hands = { 1: owned.map((key) => byId.get(key)), 2: pool.splice(0, 13), 3: pool.splice(0, 13) };
+  state.discard = [pool.shift()];
+  state.stock = pool;
+  state.phase = 'turn_discard';
+  rememberRummyEat(state, 1, byId.get(discardId));
+  assert.throws(() => discardRummyCard(state, { userId: 1, cardId: discardId, revision: 0, now: 2000 }), /cannot_return_eaten_card/);
+  const won = playRummyDiscard(state, { userId: 1, cardId: discardId, revision: 0, now: 2000 });
+  assert.equal(won.phase, 'scoring_pending');
+  assert.equal(won.winnerId, 1);
+  assert.equal(won.muck[0].id, discardId);
+  const ordinary = create();
+  ordinary.rules = { ...ordinary.rules, specialDiscardVersion: 1 };
+  const drawn = drawRummyCard(ordinary, { userId: 1, source: 'stock', revision: 0, now: 2000 });
+  const eaten = drawn.hands[1][0];
+  rememberRummyEat(drawn, 1, eaten);
+  assert.throws(() => playRummyDiscard(drawn, { userId: 1, cardId: eaten.id, revision: 1, now: 3000 }), /cannot_return_eaten_card/);
 });
 
 test('empty stock recycles the discard under the top card on the next draw', () => {

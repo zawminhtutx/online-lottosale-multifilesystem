@@ -18,6 +18,8 @@ class BoogyiArrangePanel extends StatelessWidget {
     required this.onAuto,
     required this.onDone,
     required this.seconds,
+    this.faceDownKey,
+    this.onReveal,
     this.poke,
     this.handLabel,
     this.doubled = false,
@@ -38,6 +40,9 @@ class BoogyiArrangePanel extends StatelessWidget {
   final VoidCallback onAuto;
   final VoidCallback onDone;
   final int seconds;
+  /// The last dealt card stays face down until [onReveal].
+  final String? faceDownKey;
+  final VoidCallback? onReveal;
   final int? poke;
   final String? handLabel;
   final bool doubled;
@@ -63,7 +68,11 @@ class BoogyiArrangePanel extends StatelessWidget {
             width: size.width * .72,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(
-                hasSelection ? 'ရွေးထားသောဖဲကို အပေါ် သို့မဟုတ် အောက် ရွှေ့ပါ' : 'ဖဲဆွဲ၍ အပေါ် ၂ချပ်၊ အောက် ၃ချပ် စီပါ',
+                faceDownKey != null
+                    ? 'နောက်ဆုံးဖဲကို နှိပ်၍ လှန်ပါ'
+                    : hasSelection
+                        ? 'ရွေးထားသောဖဲကို အပေါ် သို့မဟုတ် အောက် ရွှေ့ပါ'
+                        : 'ဖဲဆွဲ၍ အပေါ် ၂ချပ်၊ အောက် ၃ချပ် စီပါ',
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
               const SizedBox(height: 8),
@@ -247,6 +256,13 @@ class BoogyiArrangePanel extends StatelessWidget {
 
   Widget _card(Map card, double height) {
     final key = keyOf(card);
+    if (faceDownKey != null && key == faceDownKey) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onReveal,
+        child: PlayingCardView(card: null, height: height),
+      );
+    }
     final selected = selectedKeys.contains(key);
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 140),

@@ -1,5 +1,5 @@
 import { forbidden, notFound } from '../../errors.js';
-import { declareRummy, discardRummyCard, discardRummyPair, drawRummyCard, viewRummyRound } from './engine.js';
+import { declareRummy, discardRummyPair, drawRummyCard, playRummyDiscard, viewRummyRound } from './engine.js';
 import { arrangeRummyHand, findCompleteRummyHand, suggestRummyDeclaration } from './melds.js';
 import { rummyDiscardRestriction } from './discard-rules.js';
 import { settleRummyNormalWin, settleRummyWrongShow, settleRummyNoWinner } from './settle-round.js';
@@ -48,7 +48,7 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
   }
   let next;
   if (action?.type === 'draw') next = drawRummyCard(round.state, { userId, source: action.source, discardId: action.discardId, revision, now });
-  else if (action?.type === 'discard') next = discardRummyCard(round.state, { userId, cardId: action.cardId, revision, now });
+  else if (action?.type === 'discard') next = playRummyDiscard(round.state, { userId, cardId: action.cardId, revision, now });
   else if (action?.type === 'discard_pair') next = discardRummyPair(round.state, { userId, cardIds: action.cardIds, revision, now });
   else if (action?.type === 'declare') next = declareRummy(round.state, { userId, discardId: action.discardId, groups: action.groups, revision, now });
   else throw new RangeError('Invalid rummy action');
@@ -69,8 +69,13 @@ export async function applyRummyAction(tx, { roundId, userId, action, revision, 
     const hand = next.hands[userId].map(card => card.id);
     const forbiddenDiscard = !next.rules.allowDiscardDrawn && next.lastDraw?.source === 'discard' ? next.lastDraw.id : null;
     let suggestion = suggestRummyDeclaration(hand, next.rules);
-    const disallowed = id => next.rules.specialDiscardVersion === 1
-      ? !!rummyDiscardRestriction(next, userId, next.hands[userId].find(card => card.id === id)) : id === forbiddenDiscard;
+    const disallowed = id => {
+      if (next.rules.specialDiscardVersion !== 1) return id === forbiddenDiscard;
+      const card = next.hands[userId].find(item => item.id === id);
+      const restriction = rummyDiscardRestriction(next, userId, card);
+      // စားဖဲ may be the winning discard. Feeding the seat below still may not.
+      return restriction != null && restriction !== 'cannot_return_eaten_card';
+    };
     if (suggestion.status === 'found' && disallowed(suggestion.discardId)) {
       suggestion = { status: 'not_found' };
       for (const discardId of hand.filter(id => !disallowed(id))) {

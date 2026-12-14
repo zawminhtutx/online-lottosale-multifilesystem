@@ -115,13 +115,13 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
     final count = tier == 0 ? 3 : 5;
     final step = math.min(34.0, width * .07);
     final x = width * .5 + (index - (count - 1) / 2) * step;
-    final y = height * (.50 + tier * .08);
+    final y = height * (.56 + tier * .06);
     return Offset(x, y);
   }
 
   Offset _opponentTarget(int index, int count, double width, double height) {
     final rim = tableOpponentSeat(index, count);
-    final felt = Alignment(rim.x * .55, rim.y * .46);
+    final felt = Alignment(rim.x * .36, rim.y * .24);
     return Offset((felt.x + 1) * width / 2, (felt.y + 1) * height / 2);
   }
 

@@ -32,13 +32,14 @@ List<Object> rummyOpponentOrder(List players, Object userId) {
 Alignment rummyOpponentPosition(int index, int count, {bool cards = false}) =>
     tableOpponentSeat(index, count, cards: cards);
 
-/// ပစ်ဖဲတန်း sits on the felt beside that seat. The viewer's row is just above the hand.
+/// ပစ်ဖဲတန်း sits on the open felt, inside the avatar and points chips.
+/// The viewer's row is above the points chip and clear of the arranged hand.
 Alignment rummyDiscardFan(Object? id, Object userId, List opponents) {
-  if ('$id' == '$userId') return const Alignment(0, .56);
+  if ('$id' == '$userId') return const Alignment(0, .16);
   final index = opponents.indexOf(id);
   if (index < 0) return Alignment.center;
   final seat = rummyOpponentPosition(index, opponents.length);
-  return Alignment(seat.x * .55, seat.y * .46);
+  return Alignment(seat.x * .40, seat.y * .22);
 }
 
 /// Renders the server's private player view. Actions are supplied by the screen;
@@ -47,7 +48,7 @@ class MyanmarRummyTable extends StatefulWidget {
   const MyanmarRummyTable({super.key, required this.game, required this.members,
     required this.userId, required this.selectedId, required this.onSelect,
     required this.onDraw, required this.onReorder, this.seconds, this.gameFee, this.loneRate,
-    this.groupStarts = const {}});
+    this.groupStarts = const {}, this.leaving = const [], this.outgoingFrom = const Alignment(0, .92)});
 
   final Map game;
   final List members;
@@ -58,6 +59,10 @@ class MyanmarRummyTable extends StatefulWidget {
   final void Function(String from, String to) onReorder;
   final int? seconds, gameFee, loneRate;
   final Set<String> groupStarts;
+  /// Cards the player just threw. They leave the arranged hand immediately
+  /// and fly to the discard fan without waiting for the server.
+  final List<Map> leaving;
+  final Alignment outgoingFrom;
 
   @override
   State<MyanmarRummyTable> createState() => _MyanmarRummyTableState();
@@ -76,6 +81,9 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
   String? _hiddenCardId;
   /// Opponent whose hand count waits until their draw arrives.
   Object? _arriveSeat;
+  /// Local throw already in the air, so the later server snapshot does not
+  /// send the same card back through the hand.
+  String? _localThrowId;
 
   @override
   void initState() {
@@ -111,7 +119,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       _arriveSeat = arriveSeat;
     });
     _flight
-      ..duration = Duration(milliseconds: kind == _FlightKind.discard ? 700 : 560)
+      ..duration = Duration(milliseconds: kind == _FlightKind.discard ? 320 : 480)
       ..forward(from: 0);
   }
 
@@ -119,10 +127,25 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
   void didUpdateWidget(covariant MyanmarRummyTable oldWidget) {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget.game, next = widget.game;
+    final opponents = rummyOpponentOrder(
+      (next['players'] as List?) ?? (old['players'] as List?) ?? const [],
+      widget.userId,
+    );
+    if (widget.leaving.isNotEmpty && oldWidget.leaving.isEmpty) {
+      final card = widget.leaving.last;
+      _localThrowId = '${card['id']}';
+      _startFlight(
+        card: card,
+        from: widget.outgoingFrom,
+        to: rummyDiscardFan(widget.userId, widget.userId, opponents),
+        kind: _FlightKind.discard,
+      );
+    } else if (widget.leaving.isEmpty && !_flight.isAnimating) {
+      _localThrowId = null;
+    }
     if (old['id'] == null || old['id'] != next['id'] || old['revision'] == next['revision']) return;
     final oldIds = (old['myHand'] as List? ?? const []).whereType<Map>().map((card) => card['id']).toSet();
     final added = (next['myHand'] as List? ?? const []).whereType<Map>().where((card) => !oldIds.contains(card['id'])).toList();
-    final opponents = rummyOpponentOrder(next['players'] as List? ?? const [], widget.userId);
     Alignment discardPosition(Object? id) => rummyDiscardFan(id, widget.userId, opponents);
     if (added.length == 1) {
       final ate = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true;
@@ -142,9 +165,11 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       final card = pairCards is List && pairCards.isNotEmpty
           ? pairCards.last as Map?
           : next['discardTop'] as Map?;
+      final throwId = '${card?['id']}';
+      if (_localThrowId != null && _localThrowId == throwId) return;
       _startFlight(
         card: card,
-        from: owner == widget.userId ? const Alignment(0, .9)
+        from: owner == widget.userId ? widget.outgoingFrom
           : index < 0 ? Alignment.center : rummyOpponentPosition(index, opponents.length),
         to: discardPosition(owner),
         kind: _FlightKind.discard,
@@ -188,9 +213,11 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final onDraw = widget.onDraw, onSelect = widget.onSelect, onReorder = widget.onReorder;
     final selectedId = widget.selectedId, groupStarts = widget.groupStarts;
     final seconds = widget.seconds;
-    bool concealed(Map? card) =>
-        _hasFlight && _hiddenCardId != null && card != null && '${card['id']}' == _hiddenCardId;
-    final mine = (game['myHand'] as List? ?? const []).whereType<Map>().where((card) => !concealed(card)).toList();
+    final leavingIds = {for (final card in widget.leaving) '${card['id']}'};
+    bool concealed(Map? card) => card != null && _hasFlight &&
+        ('${card['id']}' == _hiddenCardId || leavingIds.contains('${card['id']}'));
+    final mine = (game['myHand'] as List? ?? const []).whereType<Map>()
+        .where((card) => !leavingIds.contains('${card['id']}') && !concealed(card)).toList();
     final waiting = game['phase'] == null || game['phase'] == 'settled';
     final memberIds = members.whereType<Map>().map((member) => member['id']).where((id) => id != null).toList();
     final players = waiting ? memberIds : (game['players'] as List? ?? memberIds);
@@ -209,10 +236,27 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final counts = game['handCounts'] as Map? ?? const {};
     final indicators = game['indicators'] as Map?;
     List<Map> cardsForSeat(Object? id) {
+      final events = game['discardEvents'];
+      final trackEvents = events is List;
+      bool thrown(Map card) {
+        if (!trackEvents) return true;
+        return events.whereType<Map>().any((event) =>
+            '${event['userId']}' == '$id' && '${(event['card'] as Map?)?['id']}' == '${card['id']}');
+      }
       final raw = seatDiscards['$id'];
-      if (raw is List) return raw.whereType<Map>().where((card) => !concealed(card)).toList();
-      final single = discards['$id'];
-      return single is Map && !concealed(single) ? [single] : const [];
+      final cards = <Map>[];
+      if (raw is List) {
+        cards.addAll(raw.whereType<Map>().where(thrown));
+      } else {
+        final single = discards['$id'];
+        if (single is Map && thrown(single)) cards.add(single);
+      }
+      if ('$id' == '$userId') {
+        for (final card in widget.leaving) {
+          if (!cards.any((held) => '${held['id']}' == '${card['id']}')) cards.add(card);
+        }
+      }
+      return cards.where((card) => !concealed(card)).toList();
     }
     List<Map> eatenForSeat(Object? id) {
       final raw = eatenBySeat['$id'];
@@ -300,19 +344,6 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                   border: Border.all(color: const Color(0xffffd783), width: 2),
                   boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)]),
                 child: ClipOval(child: gameAsset('assets/shan/dealer.png', fit: BoxFit.cover))))),
-            for (final id in players.whereType<Object>())
-              if (cardsForSeat(id).isNotEmpty || eatenForSeat(id).isNotEmpty)
-                Align(
-                  alignment: rummyDiscardFan(id, userId, opponents),
-                  child: _DiscardFan(
-                    discarded: cardsForSeat(id),
-                    eaten: eatenForSeat(id),
-                    height: boardCardH * .72,
-                    take: canTakeDiscard && '${game['lastDiscardBy']}' == '$id',
-                    onTake: () => onDraw('discard'),
-                    ownerKey: 'discard-owner-$id',
-                  ),
-                ),
             for (var i = 0; i < opponents.length && i < 4; i++)
               Align(alignment: rummyOpponentPosition(i, opponents.length), child: _Seat(
                 userId: opponents[i],
@@ -326,11 +357,24 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 active: turn == opponents[i],
               )),
             Align(
-              alignment: const Alignment(0, .42),
+              alignment: const Alignment(.86, .20),
               child: players.contains(userId)
                   ? _PointsChip(points: shanPlayerPoints(members, userId) ?? 0)
                   : const SizedBox.shrink(),
             ),
+            for (final id in players.whereType<Object>())
+              if (cardsForSeat(id).isNotEmpty || eatenForSeat(id).isNotEmpty)
+                Align(
+                  alignment: rummyDiscardFan(id, userId, opponents),
+                  child: _DiscardFan(
+                    discarded: cardsForSeat(id),
+                    eaten: eatenForSeat(id),
+                    height: boardCardH * .72,
+                    take: canTakeDiscard && '${game['lastDiscardBy']}' == '$id',
+                    onTake: () => onDraw('discard'),
+                    ownerKey: 'discard-owner-$id',
+                  ),
+                ),
             if (waiting && players.contains(userId))
               Align(alignment: Alignment.bottomCenter, child: _Seat(
                 userId: userId,

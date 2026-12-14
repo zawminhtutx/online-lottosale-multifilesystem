@@ -254,6 +254,63 @@ void main() {
     expect(card.card, isNull);
     await tester.pumpAndSettle();
   });
+  testWidgets('a thrown card leaves the arranged hand before the server answers', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const a = {'id': 'a', 'rank': 'A', 'suit': 'spades'};
+    const b = {'id': 'b', 'rank': '2', 'suit': 'hearts'};
+    var leaving = const <Map>[];
+    late StateSetter update;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
+      update = setState;
+      return MyanmarRummyTable(
+        game: const {'id': 1, 'revision': 3, 'phase': 'turn_discard', 'players': [1, 2], 'myHand': [a, b]},
+        members: const [], userId: 1, selectedId: null, onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {},
+        leaving: leaving, outgoingFrom: const Alignment(-.4, .92),
+      );
+    }))));
+    expect(find.byKey(const ValueKey('card-a')), findsOneWidget);
+    update(() => leaving = const [a]);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('card-a')), findsNothing);
+    expect(find.byKey(const ValueKey('card-b')), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-flight')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 120));
+    final flying = tester.widget<PlayingCardView>(
+      find.descendant(of: find.byKey(const ValueKey('card-flight')), matching: find.byType(PlayingCardView)),
+    );
+    expect(flying.card?['id'], 'a');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discard-owner-1')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening indicator cards are not shown as a bot discard', (tester) async {
+    tester.view.physicalSize = const Size(2400, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const upper = {'id': 'u', 'rank': '7', 'suit': 'spades'};
+    const lower = {'id': 'l', 'rank': '9', 'suit': 'hearts'};
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: MyanmarRummyTable(
+      game: const {
+        'players': [1, 2], 'turnUserId': 1, 'phase': 'turn_draw', 'revision': 0,
+        'myHand': [], 'stockCount': 67, 'discardEvents': [],
+        'seatDiscards': {'2': [upper, lower]},
+        'indicators': {'upper': upper, 'lower': lower},
+        'discardTop': upper,
+      },
+      members: const [{'id': 2, 'name': 'Bot'}], userId: 1, selectedId: null,
+      onSelect: (_) {}, onDraw: (_) {}, onReorder: (_, _) {},
+    ))));
+    expect(find.byKey(const ValueKey('discard-owner-2')), findsNothing);
+    expect(find.text('အထက်ဖဲ'), findsOneWidget);
+    expect(find.text('အောက်ဖဲ'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('five-player table fits a small landscape screen', (tester) async {
     tester.view.physicalSize = const Size(640, 320);
     tester.view.devicePixelRatio = 1;

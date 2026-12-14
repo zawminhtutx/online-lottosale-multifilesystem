@@ -35,6 +35,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   bool _arrangeOpen = false;
   bool _dealing = false;
   int _dealPerSeat = 4;
+  int _clockOffsetMs = 0;
+  int _shownSeconds = -1;
+  String? _fifthHiddenKey;
   bool _showResult = false;
   Map? _result;
   Map? _inspectSeat;
@@ -57,8 +60,10 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     GameRoomsShell.enterTable();
     _load();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _load(quiet: true));
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+    _tick = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      final next = _secondsLeft();
+      if (!mounted || next == _shownSeconds) return;
+      setState(() => _shownSeconds = next);
     });
   }
 
@@ -116,12 +121,10 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         _arrangeOpen = false;
         _dealing = true;
         _dealPerSeat = 4;
-        // ဖဲဝေ — opening deal of 4.
+        _fifthHiddenKey = null;
+        // ဖဲဝေ — opening deal of 4. One short flight, one sound.
         if (seen) unawaited(SoundService.instance.dealCards());
-        Future.delayed(const Duration(milliseconds: 350), () {
-          if (mounted) unawaited(SoundService.instance.dealCards());
-        });
-        Future.delayed(const Duration(milliseconds: 1400), () {
+        Future.delayed(const Duration(milliseconds: 480), () {
           if (mounted) setState(() => _dealing = false);
         });
         // Initial 4-card layout for banker_ask / betting.
@@ -139,21 +142,21 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       if (status == 'arranging' && _seenStatus != 'arranging') {
         // ဖဲဆွဲ — 5th card dealt after bets.
         if (_seenStatus == 'betting') {
-          if (seen) unawaited(SoundService.instance.flipCard());
-          Future.delayed(const Duration(milliseconds: 160), () {
-            if (mounted) unawaited(SoundService.instance.cardDrop());
-          });
+          if (seen) unawaited(SoundService.instance.cardDrop());
           _dealing = true;
           _dealPerSeat = 1;
-          Future.delayed(const Duration(milliseconds: 900), () {
+          Future.delayed(const Duration(milliseconds: 280), () {
             if (mounted) setState(() => _dealing = false);
           });
         }
-        _syncDraftFromSeat(game);
         Map? mine;
         for (final s in (game?['seats'] as List?) ?? const []) {
           if (s is Map && asInt(s['user_id']) == _me) mine = s;
         }
+        if (mine?['my_fifth_hidden'] == true && mine?['my_fifth'] is Map) {
+          _fifthHiddenKey = BoogyiArrangePanel.keyOf(Map<String, dynamic>.from(mine!['my_fifth'] as Map));
+        }
+        _syncDraftFromSeat(game);
         if (mine?['my_submitted'] != true && asInt(mine?['submitted']) != 1) {
           _arrangeOpen = true;
         }
@@ -175,8 +178,11 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         _bottom = [];
         _selected.clear();
         _arrangeOpen = false;
+        _fifthHiddenKey = null;
       }
       _seenStatus = status;
+      final serverNow = asInt(game?['server_now_ms']);
+      if (serverNow > 0) _clockOffsetMs = DateTime.now().millisecondsSinceEpoch - serverNow;
       setState(() { table = data; error = null; });
     } catch (e) {
       if (!mounted) return;
@@ -355,11 +361,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     final game = _game;
     if (game == null) return 0;
     final deadline = asInt(game['phase_deadline_ms']);
-    final now = asInt(game['server_now_ms']);
-    if (deadline <= 0 || now <= 0) return 0;
-    final localSkew = DateTime.now().millisecondsSinceEpoch - now;
-    final left = deadline - (DateTime.now().millisecondsSinceEpoch - localSkew);
-    return (left / 1000).ceil().clamp(0, 999);
+    if (deadline <= 0) return 0;
+    final serverNow = DateTime.now().millisecondsSinceEpoch - _clockOffsetMs;
+    return ((deadline - serverNow) / 1000).ceil().clamp(0, 999);
   }
 
   Future<void> _submitArrange({required bool submit}) async {
@@ -540,12 +544,17 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                             },
                             onDone: () => _submitArrange(submit: true),
                             seconds: seconds,
-                            poke: _top.length == 2 ? _poke(_top) : null,
-                            handLabel: _top.length == 2 && _bottom.length == 3 ? _handLabel(_top, _bottom) : null,
-                            doubled: _top.length == 2 && _bottom.length == 3 && _handMult(_top, _bottom) >= 2,
-                            mult: _top.length == 2 && _bottom.length == 3 ? _handMult(_top, _bottom) : 1,
+                            poke: _fifthHiddenKey == null && _top.length == 2 ? _poke(_top) : null,
+                            handLabel: _fifthHiddenKey == null && _top.length == 2 && _bottom.length == 3 ? _handLabel(_top, _bottom) : null,
+                            doubled: _fifthHiddenKey == null && _top.length == 2 && _bottom.length == 3 && _handMult(_top, _bottom) >= 2,
+                            mult: _fifthHiddenKey == null && _top.length == 2 && _bottom.length == 3 ? _handMult(_top, _bottom) : 1,
                             validBottom: _bottom.length == 3 ? _bottomSum(_bottom) % 10 == 0 : null,
                             busy: busy,
+                            faceDownKey: _fifthHiddenKey,
+                            onReveal: () {
+                              unawaited(SoundService.instance.flipCard());
+                              setState(() => _fifthHiddenKey = null);
+                            },
                           ),
                         ),
                       if (_showResult && _result != null) _resultOverlay(),
@@ -597,9 +606,9 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       child: LayoutBuilder(builder: (context, box) {
         final others = _opponentSeats();
         Alignment cardsAt(Alignment rim, {required bool mine}) =>
-            mine ? const Alignment(0, .70) : Alignment(rim.x * .60, rim.y * .50);
+            mine ? const Alignment(0, .22) : Alignment(rim.x * .38, rim.y * .26);
         Alignment chipsAt(Alignment rim, {required bool mine}) =>
-            mine ? const Alignment(.28, .48) : Alignment(rim.x * .34, rim.y * .26);
+            mine ? const Alignment(.34, .22) : Alignment(rim.x * .22, rim.y * .12);
         return Stack(children: [
           Positioned.fill(
             left: box.maxWidth * .10,
@@ -611,15 +620,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
               child: Center(child: _centerPrompt(status)),
             ),
           ),
-          for (var i = 0; i < others.length; i++) ...[
-            Align(
-              alignment: cardsAt(boogyiSeatPosition(i, others.length), mine: false),
-              child: _feltHand(seat: others[i], isMe: false, status: status),
-            ),
-            Align(
-              alignment: chipsAt(boogyiSeatPosition(i, others.length), mine: false),
-              child: _feltBet(others[i]),
-            ),
+          for (var i = 0; i < others.length; i++)
             Align(
               alignment: boogyiSeatPosition(i, others.length),
               child: _seatChip(
@@ -637,15 +638,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                 points: shanPlayerPoints(_members, others[i]['user_id'] ?? others[i]['id']),
               ),
             ),
-          ],
-          Align(
-            alignment: cardsAt(Alignment.bottomCenter, mine: true),
-            child: _feltHand(seat: _mySeat, isMe: true, status: status),
-          ),
-          Align(
-            alignment: chipsAt(Alignment.bottomCenter, mine: true),
-            child: _feltBet(_mySeat),
-          ),
           Align(
             alignment: const Alignment(0, .96),
             child: _seatChip(
@@ -657,6 +649,24 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
               status: status,
               points: asInt(table?['my_points']),
             ),
+          ),
+          for (var i = 0; i < others.length; i++) ...[
+            Align(
+              alignment: chipsAt(boogyiSeatPosition(i, others.length), mine: false),
+              child: _feltBet(others[i]),
+            ),
+            Align(
+              alignment: cardsAt(boogyiSeatPosition(i, others.length), mine: false),
+              child: _feltHand(seat: others[i], isMe: false, status: status),
+            ),
+          ],
+          Align(
+            alignment: chipsAt(Alignment.bottomCenter, mine: true),
+            child: _feltBet(_mySeat),
+          ),
+          Align(
+            alignment: cardsAt(Alignment.bottomCenter, mine: true),
+            child: _feltHand(seat: _mySeat, isMe: true, status: status),
           ),
         ]);
       }),
@@ -945,11 +955,11 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   Widget _dealOverlay() {
     final others = _opponentSeats();
     final targets = <Alignment>[
-      const Alignment(0, .70),
+      const Alignment(0, .22),
       for (var i = 0; i < others.length; i++)
         () {
           final rim = boogyiSeatPosition(i, others.length);
-          return Alignment(rim.x * .60, rim.y * .50);
+          return Alignment(rim.x * .38, rim.y * .26);
         }(),
     ];
     final perSeat = _dealPerSeat.clamp(1, 4);
@@ -957,13 +967,14 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       child: IgnorePointer(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: Duration(milliseconds: perSeat == 1 ? 700 : 1400),
+          duration: Duration(milliseconds: perSeat == 1 ? 260 : 460),
           builder: (context, t, _) {
             return Stack(children: [
               for (var i = 0; i < targets.length; i++)
                 for (var c = 0; c < perSeat; c++)
                   () {
-                    final start = (i * perSeat + c) * (perSeat == 1 ? .08 : .03);
+                    final slots = targets.length * perSeat;
+                    final start = slots <= 1 ? 0.0 : (i * perSeat + c) * (0.42 / slots);
                     final local = ((t - start) / (1 - start)).clamp(0.0, 1.0);
                     final fly = Curves.easeOutCubic.transform(local);
                     final dest = Alignment.lerp(Alignment.center, targets[i], fly)!;

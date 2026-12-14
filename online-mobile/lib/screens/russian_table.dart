@@ -133,19 +133,14 @@ class RussianTable extends StatelessWidget {
                 ),
               ),
 
-              // The other players around the oval — one opponent faces across; more sit round the rim.
+              // Avatars and point chips stay on the rim. Cards are drawn after them,
+              // further in on the felt, so a win/loss chip or a portrait cannot cover a hand.
               if (!_revealed)
-                for (var i = 0; i < _others.length && i < 6; i += 1) ...[
-                  if (game != null)
-                    Align(
-                      alignment: _feltSpot(tableOpponentSeat(i, _others.length)),
-                      child: _backStack((railCard * .42).clamp(22.0, 30.0)),
-                    ),
+                for (var i = 0; i < _others.length && i < 6; i += 1)
                   Align(
                     alignment: tableOpponentSeat(i, _others.length),
                     child: _seat(_others[i]),
                   ),
-                ],
 
               if (game == null)
                 for (final seat in _waitingSeats)
@@ -155,8 +150,35 @@ class RussianTable extends StatelessWidget {
                       child: _seat(seat),
                     ),
 
+              if (game != null && !_revealed && !arrangeOpen)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: _seat(<String, dynamic>{'user_id': userId}),
+                ),
+
               if (_revealed) ...[
-                for (var i = 0; i < _others.length && i < 6; i += 1) ...[
+                for (var i = 0; i < _others.length && i < 6; i += 1)
+                  Align(
+                    alignment: tableOpponentSeat(i, _others.length),
+                    child: _showdownSeat(_others[i]),
+                  ),
+                for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
+                  if (seat['user_id'] == userId)
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: _showdownSeat(seat),
+                    ),
+              ],
+
+              if (!_revealed && game != null)
+                for (var i = 0; i < _others.length && i < 6; i += 1)
+                  Align(
+                    alignment: _feltSpot(tableOpponentSeat(i, _others.length)),
+                    child: _backStack((railCard * .42).clamp(22.0, 30.0)),
+                  ),
+
+              if (_revealed)
+                for (var i = 0; i < _others.length && i < 6; i += 1)
                   Align(
                     alignment: _feltSpot(tableOpponentSeat(i, _others.length)),
                     child: GestureDetector(
@@ -164,38 +186,24 @@ class RussianTable extends StatelessWidget {
                       child: _compareStack(_others[i], (constraints.maxHeight * .09).clamp(20.0, 28.0)),
                     ),
                   ),
-                  Align(
-                    alignment: tableOpponentSeat(i, _others.length),
-                    child: _showdownSeat(_others[i]),
-                  ),
-                ],
+
+              if (_revealed)
                 for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
-                  if (seat['user_id'] == userId) ...[
+                  if (seat['user_id'] == userId)
                     Align(
-                      alignment: const Alignment(0, .58),
+                      alignment: const Alignment(0, .26),
                       child: GestureDetector(
                         onTap: () => onShowSeat?.call(seat),
                         child: _compareStack(seat, (constraints.maxHeight * .11).clamp(24.0, 34.0)),
                       ),
                     ),
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: _showdownSeat(seat),
-                    ),
-                  ],
-              ],
 
-              // ၃ + ၅ + ၅ on the felt, just above the player's seat. The center stays open.
-              if (game != null && !_revealed && !arrangeOpen) ...[
+              // ၃ + ၅ + ၅ on the felt, above the player's portrait. The center stays open.
+              if (game != null && !_revealed && !arrangeOpen)
                 Align(
-                  alignment: const Alignment(0, .58),
+                  alignment: const Alignment(0, .26),
                   child: _dealPreview((constraints.maxHeight * .12).clamp(30.0, 42.0)),
                 ),
-                Align(
-                  alignment: const Alignment(0, .94),
-                  child: _seat(<String, dynamic>{'user_id': userId}),
-                ),
-              ],
 
               // Card arrangement gets its own dimmed panel, like the game this table is based on.
               // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
@@ -235,7 +243,7 @@ class RussianTable extends StatelessWidget {
     );
   }
 
-  Alignment _feltSpot(Alignment rim) => Alignment(rim.x * .55, rim.y * .46);
+  Alignment _feltSpot(Alignment rim) => Alignment(rim.x * .36, rim.y * .24);
 
   // Each tier is a small fan; the three tiers overlap vertically, back to front.
   Widget _stackedHands(Map<String, List<RussianCard>> hands, double card) {
@@ -999,7 +1007,8 @@ class RussianTable extends StatelessWidget {
     final fouled = seat['fouled'] == true;
     return Container(
       key: ValueKey('revealed-seat-${seat['user_id']}'),
-      padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
+      width: 76,
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

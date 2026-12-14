@@ -34,6 +34,10 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   StreamSubscription<String>? _live;
   final List<String> order = [];
   final Set<String> groupStarts = {};
+  /// Cards already lifted out of the arranged hand. They fly to the discard
+  /// fan immediately and are not put back into the groups while the server answers.
+  List<Map> leaving = const [];
+  Alignment outgoingFrom = const Alignment(0, .92);
   int? seenRound;
   int? announcedResult;
   final cardVoice = RummyCardVoice();
@@ -159,10 +163,15 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         }
       }
       final ids = (game?['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
-      if (seenRound != round) { order.clear(); groupStarts.clear(); selected = null; seenRound = round; }
-      if (order.length != ids.length || !order.toSet().containsAll(ids)) { groupStarts.clear(); }
-      order.removeWhere((id) => !ids.contains(id));
-      order.addAll(ids.where((id) => !order.contains(id)));
+      if (seenRound != round) {
+        order.clear();
+        groupStarts.clear();
+        selected = null;
+        leaving = const [];
+        seenRound = round;
+      }
+      _keepArrangedOrder(ids);
+      leaving = [for (final card in leaving) if (ids.contains('${card['id']}')) card];
       if (selected != null && !ids.contains(selected)) selected = null;
       setState(() { table = data; error = null; });
       final result = data['lastResult'] as Map?;
@@ -215,7 +224,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     if (busy) return;
     setState(() => busy = true);
     try { await Api.instance.post(path, body); }
-    catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text(_playError(e)))); }
     finally { if (mounted) { setState(() => busy = false); await _load(); } }
   }
 
@@ -223,10 +232,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final rawGame = table?['game'] as Map?;
     final game = rawGame?['phase'] == 'settled' ? null : rawGame;
     if (game == null) return;
-    if (action['type'] == 'discard' && (game['restrictedDiscardIds'] as List? ?? const []).contains(action['cardId'])) {
-      GameMessages.of(context).showSnackBar(const SnackBar(content: Text('စားဖဲ သို့မဟုတ် အောက်အိမ်စားထားသော ဖဲနှင့်တူသောကြောင့် တစ်ချပ်တည်း မပစ်နိုင်ပါ')));
-      return;
-    }
     if (action['type'] == 'draw' && action['source'] == 'discard' && game['fourCardRaiseWinOnly'] == true) {
       GameMessages.of(context).showSnackBar(const SnackBar(
         content: Text('လေးချပ်မြှောက် စားဖဲ — နိုင်မှသာ စားနိုင်ပါသည်'),
@@ -268,7 +273,91 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       }
       return;
     }
+    if (action['type'] == 'discard' || action['type'] == 'discard_pair') {
+      await _throw(game, action);
+      return;
+    }
     await _request('/myanmar-rummy/rounds/${game['id']}/actions', {'revision': game['revision'], 'action': action});
+  }
+
+  /// Drop thrown cards out of the arranged hand at once, then tell the server.
+  /// The flight does not wait on bot turns, and a failed throw puts the cards back.
+  Future<void> _throw(Map game, Map action) async {
+    if (busy) return;
+    final ids = action['type'] == 'discard'
+        ? <String>['${action['cardId']}']
+        : (action['cardIds'] as List? ?? const []).map((id) => '$id').toList();
+    final handNow = (game['myHand'] as List? ?? const []).whereType<Map>().toList();
+    final thrown = [for (final id in ids) ...handNow.where((card) => '${card['id']}' == id)];
+    if (thrown.isEmpty) {
+      await _request('/myanmar-rummy/rounds/${game['id']}/actions', {'revision': game['revision'], 'action': action});
+      return;
+    }
+    final slots = {for (final id in ids) id: order.indexOf(id)};
+    final count = order.length;
+    final slot = slots[ids.last] ?? 0;
+    final x = count <= 1 ? 0.0 : ((slot.clamp(0, count - 1)) / (count - 1)) * 1.4 - .7;
+    setState(() {
+      busy = true;
+      selected = null;
+      leaving = thrown;
+      outgoingFrom = Alignment(x, .92);
+      for (final id in ids) {
+        order.remove(id);
+        groupStarts.remove(id);
+      }
+    });
+    try {
+      final result = await Api.instance.post('/myanmar-rummy/rounds/${game['id']}/actions',
+          {'revision': game['revision'], 'action': action}) as Map;
+      if (!mounted) return;
+      final view = result['view'] as Map?;
+      if (view != null) {
+        final nextIds = (view['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
+        _keepArrangedOrder(nextIds);
+        setState(() {
+          table = {...?table, 'game': {'id': game['id'], ...view}};
+          leaving = [for (final card in leaving) if (nextIds.contains('${card['id']}')) card];
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        leaving = const [];
+        for (final id in ids.reversed) {
+          if (order.contains(id)) continue;
+          final at = slots[id] ?? order.length;
+          final index = at < 0 ? order.length : at.clamp(0, order.length);
+          order.insert(index, id);
+        }
+      });
+      GameMessages.of(context).showSnackBar(SnackBar(content: Text(_playError(e))));
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        await _load();
+      }
+    }
+  }
+
+  String _playError(Object error) {
+    final text = '$error';
+    if (text.contains('cannot_return_eaten_card') || text.contains('cannot_feed_below')) {
+      return 'စားဖဲ သို့မဟုတ် အောက်အိမ်စားထားသော ဖဲနှင့်တူသောကြောင့် တစ်ချပ်တည်း မပစ်နိုင်ပါ';
+    }
+    return text;
+  }
+
+  /// Keep the player's groups. A thrown card leaves; it is not sorted back in.
+  void _keepArrangedOrder(List<String> ids) {
+    final incoming = ids.where((id) => !order.contains(id)).toList();
+    final outgoing = order.where((id) => !ids.contains(id)).toList();
+    if (incoming.isNotEmpty && outgoing.isNotEmpty) groupStarts.clear();
+    for (final id in outgoing) {
+      groupStarts.remove(id);
+    }
+    order.removeWhere((id) => !ids.contains(id));
+    order.addAll(incoming.where((id) => !leaving.any((card) => '${card['id']}' == id)));
   }
 
   Future<void> _autoArrange({bool automatic = false}) async {
@@ -548,8 +637,14 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final settings = room?['settings'] as Map?;
     final myId = context.watch<Session>().user?['id'];
     final myTurn = game?['turnUserId'] == myId;
-    final hand = (game?['myHand'] as List? ?? const []).whereType<Map>().toList()
-      ..sort((a, b) => order.indexOf('${a['id']}').compareTo(order.indexOf('${b['id']}')));
+    int arrangedAt(Map card) {
+      final index = order.indexOf('${card['id']}');
+      return index < 0 ? 1 << 20 : index;
+    }
+    final hand = (game?['myHand'] as List? ?? const []).whereType<Map>()
+        .where((card) => !leaving.any((thrown) => '${thrown['id']}' == '${card['id']}'))
+        .toList()
+      ..sort((a, b) => arrangedAt(a).compareTo(arrangedAt(b)));
     final pairChoices = (game?['pairChoices'] as List? ?? const []).whereType<Map>().where((item) => item['available'] == true).toList();
     final deadline = (game?['deadlineMs'] as num?)?.toInt();
     final serverNow = (game?['serverNowMs'] as num?)?.toInt();
@@ -563,6 +658,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         game: {...?game, 'myHand': dealing ? const <Map>[] : hand},
         members: table?['members'] as List? ?? const [],
         userId: myId ?? 0, selectedId: dealing ? null : selected, seconds: seconds, groupStarts: groupStarts,
+        leaving: dealing ? const [] : leaving, outgoingFrom: outgoingFrom,
         gameFee: (settings?['gameFee'] as num?)?.toInt(), loneRate: (settings?['loneRate'] as num?)?.toInt(),
         onSelect: _selectCard,
         onDraw: _draw,

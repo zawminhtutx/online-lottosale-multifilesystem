@@ -844,64 +844,41 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     final pendingRetry = _pendingBetId != null && _pendingBetHand == handId;
     final stake = pendingRetry ? (_pendingBetStake ?? _draftStake) : _draftStake;
     final disabled = _busy || _activeCatch != null;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(
-        color: const Color(0xee06140c),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ShanPalette.gold.withValues(alpha: .45)),
-        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3))],
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          ShanChipStack(stake: stake > 0 ? stake : minimum, size: 22),
-          const SizedBox(width: 8),
-          Text(stake > 0 ? shanPointLabel(stake) : '—',
-            style: TextStyle(color: stake > 0 ? ShanPalette.gold : ShanPalette.cream.withValues(alpha: .5),
-              fontWeight: FontWeight.w900, fontSize: 20)),
-          const SizedBox(width: 8),
-          Text('အနည်းဆုံး ${shanPointLabel(minimum)}',
-            style: TextStyle(color: ShanPalette.cream.withValues(alpha: .65), fontSize: 11)),
-          const Spacer(),
-          Text('Wallet ${shanPointLabel(balance)}',
-            style: const TextStyle(color: ShanPalette.goldSoft, fontSize: 11, fontWeight: FontWeight.w700)),
-        ]),
-        const SizedBox(height: 6),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final step in _betSteps) ...[
-              _QuickChip(label: '+${shanPointLabel(step)}', stake: step,
-                onTap: disabled ? () {} : () => _adjustDraftStake(step, balance)),
-              const SizedBox(width: 6),
-            ],
-          ]),
-        ),
-        const SizedBox(height: 6),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final step in _betSteps) ...[
-              _QuickChip(label: '−${shanPointLabel(step)}', stake: step, subtract: true,
-                onTap: disabled ? () {} : () => _adjustDraftStake(-step, balance)),
-              const SizedBox(width: 6),
-            ],
-          ]),
-        ),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(child: ShanActionButton(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ShanChipStack(stake: stake > 0 ? stake : minimum, size: 30),
+              Text(stake > 0 ? shanPointLabel(stake) : '—',
+                style: TextStyle(color: stake > 0 ? ShanPalette.gold : ShanPalette.cream.withValues(alpha: .5),
+                  fontWeight: FontWeight.w800, fontSize: 11)),
+            ]),
+          ),
+          for (final step in _betSteps) ...[
+            _QuickChip(label: '+${shanPointLabel(step)}', stake: step,
+              onTap: disabled ? () {} : () => _adjustDraftStake(step, balance)),
+            const SizedBox(width: 6),
+          ],
+          for (final step in _betSteps) ...[
+            _QuickChip(label: '−${shanPointLabel(step)}', stake: step, subtract: true,
+              onTap: disabled ? () {} : () => _adjustDraftStake(-step, balance)),
+            const SizedBox(width: 6),
+          ],
+          ShanActionButton(
             label: 'Clear',
             primary: false,
             onPressed: disabled ? null : () => setState(() => _draftStake = 0),
-          )),
-          Expanded(child: ShanActionButton(
+          ),
+          ShanActionButton(
             label: pendingRetry ? 'ပြန်ပို့မည်' : 'အတည်ပြု',
             onPressed: disabled ? null : () => _bet(handId, minimum, balance),
-          )),
+          ),
         ]),
-      ]),
+      ),
     );
   }
 

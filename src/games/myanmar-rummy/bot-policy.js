@@ -66,8 +66,9 @@ export function chooseRummyBotAction(state, userId) {
   const suggestion = suggestRummyDeclaration(hand.map((card) => card.id), state.rules);
   const forbidden = !state.rules.allowDiscardDrawn && state.lastDraw?.source === 'discard' ? state.lastDraw.id : null;
   const suggestionCard = hand.find(item => item.id === suggestion.discardId);
+  const restriction = suggestionCard ? rummyDiscardRestriction(state, userId, suggestionCard) : 'missing';
   const canDeclare = state.rules.specialDiscardVersion === 1
-    ? suggestionCard && !rummyDiscardRestriction(state, userId, suggestionCard)
+    ? suggestion.status === 'found' && (restriction == null || restriction === 'cannot_return_eaten_card')
     : suggestion.discardId !== forbidden;
   if (suggestion.status === 'found' && canDeclare) {
     return { type: 'declare', discardId: suggestion.discardId, groups: suggestion.groups };

@@ -234,6 +234,26 @@ export function discardRummyCard(previous, { userId, cardId, revision, now = Dat
   return state;
 }
 
+// A normal throw still cannot return a စားဖဲ. If that exact card is the winning discard, the
+// throw is the win: the eaten card leaves and the other thirteen cards are the shown hand.
+export function playRummyDiscard(previous, { userId, cardId, revision, now = Date.now() }) {
+  try {
+    return discardRummyCard(previous, { userId, cardId, revision, now });
+  } catch (error) {
+    if (error.message !== 'cannot_return_eaten_card') throw error;
+    let suggestion;
+    try {
+      suggestion = suggestRummyDeclaration(previous.hands[userId].map(card => card.id), previous.rules, { onlyDiscardId: cardId });
+    } catch (searchError) {
+      if (searchError instanceof RangeError) throw error;
+      throw searchError;
+    }
+    if (suggestion.status === 'search_limit') throw new Error('rummy_auto_win_search_limit');
+    if (suggestion.status !== 'found' || suggestion.discardId !== cardId) throw error;
+    return declareRummy(previous, { userId, discardId: cardId, groups: suggestion.groups, revision, now });
+  }
+}
+
 export function discardRummyPair(previous, { userId, cardIds, revision, now = Date.now() }) {
   requireTurn(previous, userId, 'turn_discard', revision, now);
   if (previous.rules.specialDiscardVersion !== 1 || !Array.isArray(cardIds) || cardIds.length !== 2 || cardIds[0] === cardIds[1]) throw new Error('invalid_discard_pair');
