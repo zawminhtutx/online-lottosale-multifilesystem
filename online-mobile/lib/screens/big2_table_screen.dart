@@ -42,6 +42,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
   String? error;
   bool busy = false;
   bool _closed = false;
+  bool _confirmingLeave = false;
   // The cards the player has lifted out of their hand, by value so the set survives a reload.
   final Set<int> picked = {};
   // How many plays this trick had when the table was last read: one more of them means a card has
@@ -185,8 +186,14 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
   // and nothing waits on them. A game being played is finished by a bot standing in for them, and
   // their own stake and result are still theirs (services/big2-rooms.js).
   Future<void> _leave() async {
+    if (_closed) {
+      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      return;
+    }
     final playing = (table?['game'] as Map?) != null;
     if (playing) {
+      if (_confirmingLeave) return;
+      _confirmingLeave = true;
       final go = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -199,19 +206,18 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
           ],
         ),
       );
-      if (go != true || !mounted) return;
+      _confirmingLeave = false;
+      if (go != true || !mounted || _closed) return;
     }
+    _closed = true;
+    _poll?.cancel();
+    _tick?.cancel();
     final navigator = Navigator.of(context);
-    final messenger = GameMessages.of(context);
-    setState(() => busy = true);
-    try {
-      await Api.instance.post('/big2/rooms/${widget.roomId}/leave', {});
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-    _closed = true; // the table is behind us: no polling it, no leaving it twice
+    final roomId = widget.roomId;
+    unawaited(() async {
+      try { await Api.instance.post('/big2/rooms/$roomId/leave', {}); } catch (_) {}
+    }());
+    GameRoomsShell.leaveTable();
     if (navigator.canPop()) navigator.pop();
   }
 
@@ -319,7 +325,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
               padding: const EdgeInsets.fromLTRB(8, 2, 4, 0),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 OutlinedButton.icon(
-                  onPressed: busy ? null : _leave,
+                  onPressed: _leave,
                   icon: const Icon(Icons.logout, size: 16),
                   label: const Text('ထွက်မည်'),
                   style: OutlinedButton.styleFrom(
@@ -530,11 +536,9 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
       ListTile(
         leading: const Icon(Icons.logout),
         title: const Text('စားပွဲမှ ထွက်မည်'),
-        onTap: busy ? null : () async {
-          final navigator = Navigator.of(context);
-          navigator.pop();
-          await _act(() => Api.instance.post('/big2/rooms/${widget.roomId}/leave', {}));
-          if (mounted) navigator.maybePop();
+        onTap: () {
+          Navigator.of(context).pop();
+          unawaited(_leave());
         },
       ),
       if (room['owner_id'] == me && room['kind'] != 'public')

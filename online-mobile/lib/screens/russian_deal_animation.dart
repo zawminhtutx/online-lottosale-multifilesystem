@@ -30,8 +30,8 @@ class RussianDealAnimation extends StatefulWidget {
 class _RussianDealAnimationState extends State<RussianDealAnimation>
     with SingleTickerProviderStateMixin {
   static const _cardsPerSeat = 13;
-  static const _gap = 55.0;
-  static const _flight = 320.0;
+  static const _gap = 18.0;
+  static const _flight = 160.0;
   late final int _seatCount = math.max(1, widget.seatUserIds.length).toInt();
   late final AnimationController _controller = AnimationController(
     vsync: this,
@@ -113,15 +113,16 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
     final tier = ordinal < 3 ? 0 : ordinal < 8 ? 1 : 2;
     final index = tier == 0 ? ordinal : tier == 1 ? ordinal - 3 : ordinal - 8;
     final count = tier == 0 ? 3 : 5;
-    final step = math.min(34.0, width * .07);
-    final x = width * .5 + (index - (count - 1) / 2) * step;
-    final y = height * (.56 + tier * .06);
+    final step = math.min(28.0, width * .055);
+    // Same spot as the seated preview: beside the bottom portrait, Alignment(.52, .58).
+    final x = width * .76 + (index - (count - 1) / 2) * step;
+    final y = height * (.74 + tier * .04);
     return Offset(x, y);
   }
 
   Offset _opponentTarget(int index, int count, double width, double height) {
     final rim = tableOpponentSeat(index, count);
-    final felt = Alignment(rim.x * .36, rim.y * .24);
+    final felt = cardsBesideAvatar(rim);
     return Offset((felt.x + 1) * width / 2, (felt.y + 1) * height / 2);
   }
 

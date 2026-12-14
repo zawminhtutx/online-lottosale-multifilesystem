@@ -43,6 +43,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   final cardVoice = RummyCardVoice();
   bool voiceEnabled = true, voiceUnavailableReported = false;
   bool roomClosed = false;
+  bool _left = false;
+  bool _confirmingLeave = false;
   /// Winning melds painted on the felt for ~8s before the settlement sheet opens.
   Map? revealingWin;
   String? revealingWinner;
@@ -52,7 +54,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   bool shuffling = true;
   bool matchOpening = false;
   int? _matchOpenRound;
-  int _matchGen = 0;
 
   @override
   void initState() {
@@ -101,13 +102,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     }
   }
 
-  Future<void> _openMatch(int? round) async {
-    final gen = ++_matchGen;
-    await SoundService.instance.playMatchOpen();
-    if (!mounted || gen != _matchGen || _matchOpenRound != round) return;
-    setState(() => matchOpening = false);
-  }
-
   void _draw(String source) {
     if (busy || shuffling || dealing || matchOpening) return;
     unawaited(source == 'stock' ? SoundService.instance.rummyWillDraw() : SoundService.instance.rummyWillEat());
@@ -143,10 +137,10 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         } else if (current == null || game['id'] != current['id']) {
           shuffling = false;
           dealing = true;
+          matchOpening = false;
           if (_matchOpenRound != round) {
             _matchOpenRound = round;
-            matchOpening = true;
-            unawaited(_openMatch(round));
+            unawaited(SoundService.instance.playMatchOpen());
           }
         } else if (game['revision'] != current['revision']) {
           // The card flight plays the flick as it leaves and the slap as it lands.
@@ -471,16 +465,31 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     await _action({'type': 'draw', 'source': 'discard', 'discardId': (choice['card'] as Map)['id']});
   }
 
-  Future<bool> _leave() async {
+  Future<void> _leave() async {
+    if (_left) {
+      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      return;
+    }
+    if (_confirmingLeave) return;
+    _confirmingLeave = true;
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('စားပွဲမှ ထွက်မလား။'),
       content: const Text('ပွဲကစားနေစဉ် ထွက်လျှင် ၃ မိနစ်အတွင်း ပြန်ဝင်နိုင်သည်။ ပြန်မဝင်လျှင် ပွဲဆုံးပြီး အခြားကစားသူများကို လျော်ရမည်။'), actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('မထွက်သေးပါ')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('ထွက်မည်')),
       ]));
-    if (yes != true) return false;
-    try { await Api.instance.post('/myanmar-rummy/rooms/${widget.roomId}/leave'); return true; }
-    catch (e) { if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e'))); return false; }
+    _confirmingLeave = false;
+    if (yes != true || !mounted || _left) return;
+    _left = true;
+    timer?.cancel();
+    revealTimer?.cancel();
+    final navigator = Navigator.of(context);
+    final roomId = widget.roomId;
+    unawaited(() async {
+      try { await Api.instance.post('/myanmar-rummy/rooms/$roomId/leave'); } catch (_) {}
+    }());
+    GameRoomsShell.leaveTable();
+    if (navigator.canPop()) navigator.pop();
   }
 
   String _username(Object? id, Map result) {
@@ -649,9 +658,9 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final deadline = (game?['deadlineMs'] as num?)?.toInt();
     final serverNow = (game?['serverNowMs'] as num?)?.toInt();
     final seconds = deadline == null || serverNow == null ? null : ((deadline - serverNow) / 1000).ceil().clamp(0, 300);
-    final ceremony = shuffling || dealing || matchOpening;
+    final ceremony = dealing || matchOpening;
     return PopScope(canPop: false, onPopInvokedWithResult: (didPop, _) async {
-      if (!didPop && await _leave() && context.mounted) Navigator.pop(context);
+      if (!didPop) unawaited(_leave());
     }, child: Scaffold(backgroundColor: GameTableStyle.rummy.nightBg, body: Stack(children: [
       if (table == null) Center(child: error == null ? const CircularProgressIndicator() : Text(error!))
       else MyanmarRummyTable(
@@ -668,7 +677,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
           key: ValueKey('shuffle-${game?['id']}'),
           onDone: () { if (mounted) setState(() => shuffling = false); },
         ),
-      if (dealing && !shuffling && !matchOpening && game != null)
+      if (dealing && !shuffling && game != null)
         MyanmarRummyDealAnimation(
           key: ValueKey('deal-${game['id']}'),
           seatUserIds: game['players'] as List? ?? const [],
@@ -718,9 +727,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
                       label: 'ထွက်မည်',
                       primary: false,
                       danger: true,
-                      onPressed: () async {
-                        if (await _leave() && context.mounted) Navigator.pop(context);
-                      },
+                      onPressed: () { unawaited(_leave()); },
                     ),
                     IconButton(
                       tooltip: 'စည်းမျဉ်း / အဆ',

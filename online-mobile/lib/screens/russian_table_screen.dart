@@ -68,6 +68,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   RussianArrangement? _sent;
   Map? _check;
   Map? _suggested;
+  int? _suggestedFor;
+  Future<Map?>? _suggestInflight;
+  bool _suggesting = false;
+  /// Bumped on every local edit so a table read that started earlier cannot put the old layout back.
+  int _draftEpoch = 0;
   List<RussianCard>? _railOrder;
   int? _orderGame;
   final Set<String> _lifted = {};
@@ -143,6 +148,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   Future<void> _load({bool quiet = false}) async {
     if (busy || (quiet && ModalRoute.of(context)?.isCurrent != true)) return;
     final request = ++_loadsIssued;
+    final epochAtStart = _draftEpoch;
     try {
       final data = widget.loadTableForTest != null
           ? await widget.loadTableForTest!()
@@ -179,6 +185,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
           _railOrder = null;
           _orderGame = null;
           _suggested = null;
+          _suggestedFor = null;
+          _suggestInflight = null;
           _draft = null;
           _sent = null;
           _check = null;
@@ -195,6 +203,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
             _arrangeOpen = false;
             _railOrder = [...hand];
             _suggested = null;
+            _suggestedFor = null;
+            _suggestInflight = null;
             _draft = null;
             _sent = null;
             _check = null;
@@ -207,7 +217,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
             hand,
             game['my_draft'] as Map?,
           );
-          if (_draft == null || _sent == null || _draft!.sameAs(_sent!)) {
+          // A read that started before the player moved a card, or before this arrange was
+          // confirmed, must not paint the previous layout back over the one on screen.
+          final untouched = _draft == null || (_sent != null && _draft!.sameAs(_sent!));
+          if (epochAtStart == _draftEpoch && untouched) {
             _draft = theirs;
             _sent = theirs.copy();
             _check = game['my_check'] as Map?;
@@ -217,6 +230,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
           }
         }
       });
+      final arrangingId = game?['status'] == 'arranging' ? currentId : null;
+      if (arrangingId != null) _prefetchSuggest(arrangingId);
     } catch (e) {
       if (!mounted || request < _loadsApplied) return;
       if (e is ApiException && e.status == 404) {
@@ -490,6 +505,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   void _openArrange() {
     final draft = _draft;
     if (draft == null || _seconds == 0 || _dealing) return;
+    _draftEpoch++;
     setState(() {
       if (draft.placedCount == 0 && draft.hand.length == russianHandSize) {
         draft.place('top', draft.hand.take(3));
@@ -498,7 +514,6 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       }
       _arrangeOpen = true;
       _lifted.clear();
-      _suggested = null;
     });
     _sendDraft();
   }
@@ -579,6 +594,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   // a handful of cards rather than a call each. What comes back is the server's reading of it —
   // the labels and the ဖဲပျက် verdict the felt shows.
   void _sendDraft({bool submit = false}) {
+    _draftEpoch++;
     _debounce?.cancel();
     if (submit) {
       unawaited(_postDraft(submit: true));
@@ -636,43 +652,80 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     }
   }
 
-  // Apply the suggested 3+5+5 arrangement; the player still has to submit it.
+  List<RussianCard> _cardsOf(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final card in raw)
+        if (card is Map) Map<String, dynamic>.from(card),
+    ];
+  }
+
+  bool _arrangedAs(Map best) {
+    final draft = _draft;
+    if (draft == null) return false;
+    return draft.sameAs(RussianArrangement(hand: draft.hand, tiers: {
+      for (final row in russianTiers) row.tier: _cardsOf(best[row.tier]),
+    }));
+  }
+
+  void _applySuggestion(Map best) {
+    final draft = _draft;
+    if (draft == null) return;
+    _debounce?.cancel();
+    _draftEpoch++;
+    setState(() {
+      draft.clear();
+      for (final row in russianTiers) {
+        draft.place(row.tier, _cardsOf(best[row.tier]));
+      }
+      _lifted.clear();
+      _check = best['check'] as Map?;
+    });
+  }
+
+  /// Fetches the house arrangement once per hand and keeps it, so ဖဲစီ does not wait on the network.
+  Future<Map?> _loadSuggest(int gameId) {
+    if (_suggested != null && _suggestedFor == gameId) return Future.value(_suggested);
+    if (_suggestInflight != null && _suggestedFor == gameId) return _suggestInflight!;
+    _suggestedFor = gameId;
+    late final Future<Map?> future;
+    future = Api.instance.get('/russian/games/$gameId/suggest').then((value) async {
+      final best = value as Map;
+      if (mounted && (_game?['id'] as num?)?.toInt() == gameId) _suggested = best;
+      return best;
+    }).whenComplete(() {
+      if (identical(_suggestInflight, future)) _suggestInflight = null;
+    });
+    _suggestInflight = future;
+    return future;
+  }
+
+  void _prefetchSuggest(int gameId) {
+    if (widget.loadTableForTest != null) return;
+    if (_suggested != null && _suggestedFor == gameId) return;
+    unawaited(_loadSuggest(gameId).catchError((_) => null));
+  }
+
+  // One tap lays the house arrangement down. A second tap does not lay it again.
   Future<void> _suggest() async {
     final game = _game;
-    final draft = _draft;
-    if (game == null || draft == null) return;
-    if (_suggested != null) {
-      final best = _suggested!;
-      setState(() {
-        draft.clear();
-        for (final row in russianTiers) {
-          draft.place(
-            row.tier,
-            ((best[row.tier] as List?) ?? const []).cast<RussianCard>(),
-          );
-        }
-        _suggested = null;
-        _lifted.clear();
-        _check = best['check'] as Map?;
-      });
+    if (game == null || _draft == null || _suggesting) return;
+    final gameId = (game['id'] as num).toInt();
+    if (_suggested != null && _arrangedAs(_suggested!)) return;
+    _debounce?.cancel();
+    _suggesting = true;
+    try {
+      final best = _suggested ?? await _loadSuggest(gameId);
+      if (!mounted || best == null || _draft == null || (_game?['id'] as num?)?.toInt() != gameId) return;
+      if (_arrangedAs(best)) return;
+      _applySuggestion(best);
+      if (_soundEnabled) unawaited(SoundService.instance.cardDrop());
       await _postDraft();
-      return;
+    } catch (e) {
+      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      _suggesting = false;
     }
-    await _act(() async {
-      final best =
-          await Api.instance.get('/russian/games/${game['id']}/suggest') as Map;
-      if (!mounted) return;
-      setState(() {
-        draft.clear();
-        for (final row in russianTiers) {
-          draft.place(row.tier, ((best[row.tier] as List?) ?? const []).cast<RussianCard>());
-        }
-        _suggested = null;
-        _lifted.clear();
-        _check = best['check'] as Map?;
-      });
-      await _postDraft();
-    });
   }
 
   Future<void> _submit() async {
@@ -727,7 +780,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   }
 
   Future<void> _leave() async {
-    if (busy || _confirmingLeave) return;
+    if (_closed) {
+      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      return;
+    }
+    if (_confirmingLeave) return;
     _confirmingLeave = true;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -747,19 +804,17 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       ),
     );
     _confirmingLeave = false;
-    if (confirmed != true || !mounted) return;
-    final navigator = Navigator.of(context);
-    final messenger = GameMessages.of(context);
-    setState(() => busy = true);
-    try {
-      await Api.instance.post('/russian/rooms/${widget.roomId}/leave', {});
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-      return;
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+    if (confirmed != true || !mounted || _closed) return;
     _closed = true;
+    _poll?.cancel();
+    _tick?.cancel();
+    _debounce?.cancel();
+    final navigator = Navigator.of(context);
+    final roomId = widget.roomId;
+    unawaited(() async {
+      try { await Api.instance.post('/russian/rooms/$roomId/leave', {}); } catch (_) {}
+    }());
+    GameRoomsShell.leaveTable();
     if (navigator.canPop()) navigator.pop();
   }
 
@@ -789,7 +844,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !busy) _leave();
+        if (!didPop) _leave();
       },
       child: Scaffold(
         backgroundColor: GameTableStyle.russian.nightBg,
@@ -806,7 +861,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                       arrangeOpen: _arrangeOpen,
                       onOpenArrange: _dealing ? null : _openArrange,
                       onDone: _submit,
-                      onSuggest: busy || _dealing ? null : _suggest,
+                      onSuggest: _dealing ? null : _suggest,
                       canSubmit: !busy && !_dealing && (_draft?.complete ?? false),
                       myPoints: (table?['my_points'] as num?)?.toInt(),
                       onCloseArrange: () => setState(() => _arrangeOpen = false),
@@ -839,7 +894,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               OutlinedButton.icon(
-                                onPressed: busy ? null : _leave,
+                                onPressed: _leave,
                                 icon: const Icon(Icons.logout, size: 15),
                                 label: const Text('ထွက်မည်'),
                                 style: OutlinedButton.styleFrom(
@@ -1009,9 +1064,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                 ),
               if (arranging && _arrangeOpen) ...[
                 ShanActionButton(
-                  label: _suggested == null ? 'ဖဲစီပေး' : 'စားပွဲပေါ်တင်',
+                  label: 'ဖဲစီပေး',
                   primary: false,
-                  onPressed: busy || _dealing ? null : _suggest,
+                  onPressed: _dealing ? null : _suggest,
                 ),
                 if (selectedRail == 3 || selectedRail == 5)
                   ShanActionButton(
@@ -1210,9 +1265,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
           ListTile(
             leading: const Icon(Icons.logout),
             title: const Text('စားပွဲမှ ထွက်မည်'),
-            onTap: busy
-                ? null
-                : () {
+            onTap: () {
                     Navigator.of(context).pop();
                     _leave();
                   },

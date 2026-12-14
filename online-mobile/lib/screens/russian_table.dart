@@ -12,8 +12,8 @@ import 'table_seat_layout.dart';
 // the three games look like three tables of one house: an oval of felt inside a brass rail, the
 // other players sitting round it, with all seats compared against one another.
 //
-// The table center stays open for the clock and stakes. The player's three card rows sit near their
-// seat along the bottom edge, while opponents sit around the sides and far edge.
+// The table center stays open for the clock and stakes. Each hand sits beside that player's
+// portrait, clear of the avatar and the points chip under it.
 //
 // Nothing here talks to the server, and nothing here knows a rule of poker: every label and every
 // ဖဲပျက် verdict it draws was handed to it (russian_table_screen.dart).
@@ -191,17 +191,17 @@ class RussianTable extends StatelessWidget {
                 for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
                   if (seat['user_id'] == userId)
                     Align(
-                      alignment: const Alignment(0, .26),
+                      alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true),
                       child: GestureDetector(
                         onTap: () => onShowSeat?.call(seat),
                         child: _compareStack(seat, (constraints.maxHeight * .11).clamp(24.0, 34.0)),
                       ),
                     ),
 
-              // ၃ + ၅ + ၅ on the felt, above the player's portrait. The center stays open.
+              // ၃ + ၅ + ၅ beside the player's portrait. The center stays open.
               if (game != null && !_revealed && !arrangeOpen)
                 Align(
-                  alignment: const Alignment(0, .26),
+                  alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true),
                   child: _dealPreview((constraints.maxHeight * .12).clamp(30.0, 42.0)),
                 ),
 
@@ -243,7 +243,7 @@ class RussianTable extends StatelessWidget {
     );
   }
 
-  Alignment _feltSpot(Alignment rim) => Alignment(rim.x * .36, rim.y * .24);
+  Alignment _feltSpot(Alignment rim) => cardsBesideAvatar(rim);
 
   // Each tier is a small fan; the three tiers overlap vertically, back to front.
   Widget _stackedHands(Map<String, List<RussianCard>> hands, double card) {

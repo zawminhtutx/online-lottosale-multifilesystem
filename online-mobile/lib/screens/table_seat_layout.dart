@@ -8,7 +8,16 @@ Alignment tableOpponentSeat(int index, int count, {bool cards = false}) {
   if (count <= 0) return Alignment.center;
   final spots = _spots(count);
   final point = spots[index.clamp(0, spots.length - 1)];
-  return cards ? Alignment(point.x * .62, point.y * .55) : point;
+  return cards ? cardsBesideAvatar(point) : point;
+}
+
+/// Hand sits beside the portrait, on the open side of the felt.
+/// Points stay under the avatar, so a sideways shift keeps the cards clear of both.
+Alignment cardsBesideAvatar(Alignment rim, {bool viewer = false}) {
+  if (viewer) return const Alignment(.52, .58);
+  if (rim.x.abs() < 0.22) return Alignment(.46, rim.y);
+  final open = rim.x < 0 ? 0.42 : -0.42;
+  return Alignment((rim.x + open).clamp(-0.78, 0.78), rim.y);
 }
 
 List<Alignment> _spots(int count) {

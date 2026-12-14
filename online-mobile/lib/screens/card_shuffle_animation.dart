@@ -33,9 +33,9 @@ class CardShuffleAnimation extends StatefulWidget {
   /// What the felt says under the deck while the dealer works.
   final String label;
 
-  /// How long the whole shuffle lasts: the length of assets/sounds/card-shuffle.mp3, so the deck
-  /// squares up as the sound of it ends rather than either one outlasting the other.
-  static const duration = Duration(milliseconds: 4300);
+  /// The deck riffles and clears. It used to run the full length of card-shuffle.mp3, which
+  /// left the table looking unstarted after ပွဲစမည်. The clip is stopped with the overlay.
+  static const duration = Duration(milliseconds: 900);
 
   @override
   State<CardShuffleAnimation> createState() => _CardShuffleAnimationState();
@@ -61,8 +61,7 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
 
   @override
   void dispose() {
-    // Gone before the deck was done: the sound goes with the animation, not on without it.
-    if (widget.sound && !_run.isCompleted) unawaited(SoundService.instance.stopShuffle());
+    if (widget.sound) unawaited(SoundService.instance.stopShuffle());
     _run.dispose();
     super.dispose();
   }

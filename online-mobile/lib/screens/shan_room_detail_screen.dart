@@ -45,7 +45,10 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
   static const localTest = bool.fromEnvironment('SHAN_LOCAL_GAME');
   late Future<dynamic> _room;
   late Future<dynamic> _game;
+  Map? _latestGame;
   bool _busy = false;
+  bool _left = false;
+  bool _confirmingLeave = false;
   String? _pendingBetId;
   int? _pendingBetHand, _pendingBetStake;
   /// On-table draft stake while betting (no dialog). Reset when the hand changes.
@@ -104,7 +107,6 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _poll());
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      setState(() {});
       _checkRoomRenewal();
       // The room's own clock has run down: ask at once rather than on the five-second tick, so that
       // a room closing itself takes its players out of the table within the second.
@@ -113,8 +115,9 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         _poll();
         return;
       }
-      // Only the table, once a second: see _poll(). It skips while busy, off screen or backgrounded.
-      if (_tableLive) _poll(full: false);
+      // The hand, every second — including the gap before the next one starts. A five-second
+      // tick left the table looking unstarted after the server had already dealt.
+      _poll(full: false);
     });
   }
 
@@ -534,6 +537,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     // A settlement is judged against the bankroll from before it: once the hand is settled the
     // figure has already moved, and the next hand brings its own.
     if (status != 'settled') _cueBankroll = bankroll;
+    _latestGame = game;
   }
 
   void _speakSettledOdds(Map? settled) {
@@ -626,19 +630,60 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
 
   Future<void> _perform(String path, [Map<String, dynamic> body = const {}]) async {
     if (_busy || _activeCatch != null) return;
+    final drawing = path.endsWith('/draw') || path.endsWith('/banker-draw');
     _revision++;
+    if (drawing && _soundEnabled) unawaited(SoundService.instance.rummyWillDraw());
     setState(() => _busy = true);
+    if (drawing) _peekDrawnCard();
     try {
-      await Api.instance.post(path, body);
+      final result = await Api.instance.post(path, body);
       if (!mounted) return;
+      if (drawing) _applyDrawnCards(result);
       final game = await _loadGame();
-      if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
       if (mounted) setState(() { _game = Future.value(game); });
+      if (mounted && _activeCatch == null && _catchQueue.isEmpty) unawaited(context.read<Session>().refresh());
     } catch (e) {
-      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) {
+        GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        if (drawing) setState(() { _game = _loadGame(); });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // The drawn card is on the felt before the request returns, face down, so one
+  // tap is enough and a second tap is not what makes the card appear.
+  void _peekDrawnCard() {
+    final game = _latestGame;
+    final hand = game?['hand'];
+    if (game == null || hand is! Map) return;
+    final cards = [for (final card in (hand['own_cards'] as List? ?? const [])) card];
+    if (cards.isNotEmpty && cards.last is Map && (cards.last as Map)['pending'] == true) return;
+    cards.add(const {'pending': true});
+    _replaceHand(game, hand, {'own_cards': cards});
+  }
+
+  void _applyDrawnCards(dynamic result) {
+    if (result is! Map || result['cards'] is! List) return;
+    final game = _latestGame;
+    final hand = game?['hand'];
+    if (game == null || hand is! Map) return;
+    final actions = [for (final action in (hand['available_actions'] as List? ?? const [])) action];
+    actions.remove('draw');
+    _replaceHand(game, hand, {
+      'own_cards': result['cards'],
+      'available_actions': actions,
+      'banker_can_draw': false,
+    });
+  }
+
+  void _replaceHand(Map game, Map hand, Map<String, dynamic> patch) {
+    final nextHand = Map<String, dynamic>.from(hand)..addAll(patch);
+    final next = Map<String, dynamic>.from(game);
+    next['hand'] = nextHand;
+    _latestGame = next;
+    setState(() { _game = Future.value(next); });
   }
 
   Future<T?> _showRoomDialog<T>(WidgetBuilder builder) async {
@@ -734,7 +779,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     }
   }
 
-  static const _betSteps = [5, 10, 50, 100, 200, 500];
+  static const _betSteps = [5, 10, 50, 100];
 
   void _syncDraftHand(int? handId) {
     if (handId != _draftStakeHandId) {
@@ -792,39 +837,72 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
       _pendingBetHand = handId;
       _pendingBetStake = stake;
     }
+    _showStakeNow(handId, stake);
     setState(() => _busy = true);
     try {
       await Api.instance.post('${_gameBase()}/hands/$handId/bets', {'stake': stake, 'request_id': _pendingBetId});
-      // The chips are heard off the table's own count of held stakes, in the read that follows this
-      // one, so that a bot's stake and another player's sound exactly as this player's does (_cue).
       final game = await _loadGame();
-      if (mounted && _activeCatch == null && _catchQueue.isEmpty) await context.read<Session>().refresh();
       _pendingBetId = null;
       _draftStake = 0;
       if (mounted) setState(() { _game = Future.value(game); });
+      if (mounted && _activeCatch == null && _catchQueue.isEmpty) unawaited(context.read<Session>().refresh());
     } catch (e) {
       // Preserve the same request ID on uncertain network errors so retry cannot double debit.
       if (e is ApiException && e.status >= 400 && e.status < 500) _pendingBetId = null;
-      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted) {
+        GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        setState(() { _game = _loadGame(); });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  // The chip leaves the seat as အတည်ပြု is pressed. Waiting for the wallet
+  // refresh left it sitting in the air.
+  void _showStakeNow(int handId, int stake) {
+    final game = _latestGame;
+    final hand = game?['hand'];
+    if (game == null || hand is! Map || hand['id'] != handId) return;
+    final me = context.read<Session>().user?['id'];
+    final bets = [for (final bet in (hand['bets'] as List? ?? const [])) if (bet is Map) Map<String, dynamic>.from(bet)];
+    if (bets.any((bet) => bet['user_id'] == me && bet['status'] == 'held')) return;
+    bets.add({'user_id': me, 'stake': stake, 'status': 'held', 'is_bot': false});
+    final held = bets.where((bet) => bet['status'] == 'held').length;
+    _cueBets = held;
+    if (_soundEnabled) unawaited(SoundService.instance.chips());
+    _replaceHand(game, hand, {
+      'bets': bets,
+      'my_bet': {'user_id': me, 'stake': stake, 'status': 'held'},
+    });
+  }
+
   Future<void> _leave() async {
+    if (_left) {
+      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      return;
+    }
+    if (_confirmingLeave) return;
+    _confirmingLeave = true;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Room မှ ထွက်မည်လား?'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မထွက်ပါ')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထွက်မည်'))],
     ));
-    if (confirmed != true || !mounted) return;
+    _confirmingLeave = false;
+    if (confirmed != true || !mounted || _left) return;
+    _left = true;
     _revision++;
-    try {
-      await Api.instance.post('/shan/rooms/${widget.roomId}/leave', {});
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    }
+    _timer?.cancel();
+    _countdownTimer?.cancel();
+    _catchTimer?.cancel();
+    final navigator = Navigator.of(context);
+    final roomId = widget.roomId;
+    unawaited(() async {
+      try { await Api.instance.post('/shan/rooms/$roomId/leave', {}); } catch (_) {}
+    }());
+    GameRoomsShell.leaveTable();
+    if (navigator.canPop()) navigator.pop();
   }
 
   String _gameBase() => localTest ? '/shan/local' : '/shan';
@@ -982,8 +1060,6 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         final session = context.watch<Session>();
         final name = session.name;
         final result = bet?['status'] == 'settled' ? bet : null;
-        final deadline = (hand?['action_deadline_ms'] as num?)?.toInt();
-        final remaining = deadline == null ? null : max(0, ((deadline - DateTime.now().millisecondsSinceEpoch - _serverOffsetMs) / 1000).ceil());
         return Stack(fit: StackFit.expand, children: [
           Positioned.fill(child: ShanTable(game: game, userId: session.user?['id'], members: room['members'] as List? ?? const [],
             hideSettlementCards: _activeCatch?['batch'] is List,
@@ -1016,7 +1092,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
                 if (_roomEndsAtMs != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Builder(builder: (_) {
+                    child: _EachSecond(builder: () {
                       final left = _roomEndsAtMs! - DateTime.now().millisecondsSinceEpoch;
                       final ending = left <= 5 * 60 * 1000;
                       return Container(
@@ -1035,11 +1111,15 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
                       );
                     }),
                   ),
-                if (remaining != null && hand?['action_turn_user_id'] == session.user?['id'])
+                if (hand?['action_deadline_ms'] != null && hand?['action_turn_user_id'] == session.user?['id'])
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('ဖဲရွေးချိန် $remaining စက္ကန့်',
-                      style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold, fontSize: 12)),
+                    child: _EachSecond(builder: () {
+                      final deadline = (hand?['action_deadline_ms'] as num?)?.toInt();
+                      final seconds = deadline == null ? 0 : max(0, ((deadline - DateTime.now().millisecondsSinceEpoch - _serverOffsetMs) / 1000).ceil());
+                      return Text('ဖဲရွေးချိန် $seconds စက္ကန့်',
+                        style: const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.bold, fontSize: 12));
+                    }),
                   ),
                 if (result != null)
                   Padding(
@@ -1535,4 +1615,35 @@ class _QuickChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ticks once a second without rebuilding the table, so a tap on ဖဲဆွဲ is not
+/// dropped by the clock.
+class _EachSecond extends StatefulWidget {
+  const _EachSecond({required this.builder});
+  final Widget Function() builder;
+
+  @override
+  State<_EachSecond> createState() => _EachSecondState();
+}
+
+class _EachSecondState extends State<_EachSecond> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder();
 }

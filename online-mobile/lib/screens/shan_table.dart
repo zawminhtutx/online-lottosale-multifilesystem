@@ -473,13 +473,13 @@ class _PotChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 780),
+        duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
         builder: (context, t, child) {
           final ease = Curves.easeOutBack.transform(t);
           final dy = (from.y.clamp(-1.0, 1.0)) * 56 * (1 - ease);
           final dx = (from.x.clamp(-1.0, 1.0)) * 72 * (1 - ease);
-          final lift = (1 - (2 * t - 1).abs()) * 24;
+          final lift = (1 - (2 * t - 1).abs()) * 8;
           return Transform.translate(
             offset: Offset(dx, dy - lift),
             child: Opacity(opacity: .3 + .7 * t, child: Transform.scale(scale: .55 + .45 * ease, child: child)),
@@ -508,6 +508,14 @@ class _PotChip extends StatelessWidget {
           ),
         ),
       );
+}
+
+String _cardSlot(List cards, int index) {
+  if (index >= cards.length) return 'back-$index';
+  final card = cards[index];
+  if (card is! Map) return 'back-$index';
+  if (card['pending'] == true) return 'pending-$index';
+  return '$index-${card['rank']}-${card['suit']}';
 }
 
 class _CardRow extends StatelessWidget {
@@ -546,9 +554,7 @@ class _CardRow extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
               child: ShanDealCard(
-                key: ValueKey(
-                  '$handId-$label-$i-${cards.isEmpty ? 'back' : cards[i]}',
-                ),
+                key: ValueKey('$handId-$label-${_cardSlot(cards, i)}'),
                 card: cards.isEmpty ? null : cards[i] as Map,
                 height: height,
                 delayIndex: i + dealOffset,

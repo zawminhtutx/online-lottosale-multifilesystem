@@ -227,9 +227,10 @@ class ShanDealCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Longer staggered flight from the table center (deck), then flip to face.
-    final totalMs = 780 + delayIndex * 220;
-    final stagger = delayIndex * 220;
+    // A short flick off the deck, then the face. A long stagger left the drawn
+    // card invisible after the tap, so the same button had to be pressed again.
+    final totalMs = 240 + delayIndex * 30;
+    final stagger = delayIndex * 30;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: totalMs),
@@ -238,7 +239,9 @@ class ShanDealCard extends StatelessWidget {
         final start = stagger / totalMs;
         final local = ((value - start) / (1 - start)).clamp(0.0, 1.0);
         final fly = Curves.easeOutBack.transform(local);
-        final flipT = flipToFace && card != null
+        final flipT = card?['pending'] == true
+            ? 0.0
+            : flipToFace && card != null
             ? Curves.easeInOutCubic.transform(((local - .58) / .42).clamp(0.0, 1.0))
             : 1.0;
         final showFace = flipT >= .5;

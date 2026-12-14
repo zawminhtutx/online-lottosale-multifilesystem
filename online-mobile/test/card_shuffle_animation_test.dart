@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_lotto_mobile/screens/card_shuffle_animation.dart';
+import 'package:online_lotto_mobile/widgets/playing_card.dart';
 
 // The shuffle the dealer works as a player comes to either table (screens/card_shuffle_animation.dart).
 // It is played with sound: false here, so the test never reaches for an audio backend it has not got.
@@ -11,8 +12,7 @@ void main() {
     ))));
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('ဒိုင် ဖဲဝှေ့နေသည်'), findsOneWidget);
-    // A deck of backs, each one the diamond of the other tables' hidden cards.
-    expect(find.byIcon(Icons.diamond_outlined), findsNWidgets(16));
+    expect(find.byType(PlayingCardBack), findsNWidgets(16));
     // Cards are peeling off both sides of the stack rather than sitting square on it.
     final offsets = tester.widgetList<Transform>(find.byType(Transform))
         .map((card) => card.transform.getTranslation().x).toList();

@@ -52,6 +52,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   bool _tableSeen = false;
   Timer? _poll;
   Timer? _tick;
+  Timer? _arrangeTimer;
 
   @override
   void initState() {
@@ -72,6 +73,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
+    _arrangeTimer?.cancel();
     GameRoomsShell.leaveTable();
     super.dispose();
   }
@@ -119,16 +121,20 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         _soundedResultId = null;
         _spokenGameId = null;
         _arrangeOpen = false;
-        _dealing = true;
-        _dealPerSeat = 4;
+        _arrangeTimer?.cancel();
         _fifthHiddenKey = null;
-        // ဖဲဝေ — opening deal of 4. One short flight, one sound.
-        if (seen) unawaited(SoundService.instance.dealCards());
-        Future.delayed(const Duration(milliseconds: 480), () {
-          if (mounted) setState(() => _dealing = false);
-        });
-        // Initial 4-card layout for banker_ask / betting.
-        _syncDraftFromSeat(game);
+        // A finished hand that is merely being looked at must not deal again.
+        // Only a game that has just started (ဒိုင်မေး / လောင်း) plays the opening 4.
+        final opening = status == 'banker_ask' || status == 'betting';
+        _dealing = opening;
+        _dealPerSeat = 4;
+        if (opening) {
+          if (seen) unawaited(SoundService.instance.dealCards());
+          Future.delayed(const Duration(milliseconds: 280), () {
+            if (mounted && _seenGameId == gameId) setState(() => _dealing = false);
+          });
+          _syncDraftFromSeat(game);
+        }
       } else if (status == 'banker_ask' || status == 'betting') {
         if (_top.isEmpty && _bottom.isEmpty) _syncDraftFromSeat(game);
       }
@@ -140,15 +146,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       _betsSeen = bets;
 
       if (status == 'arranging' && _seenStatus != 'arranging') {
-        // ဖဲဆွဲ — 5th card dealt after bets.
-        if (_seenStatus == 'betting') {
-          if (seen) unawaited(SoundService.instance.cardDrop());
-          _dealing = true;
-          _dealPerSeat = 1;
-          Future.delayed(const Duration(milliseconds: 280), () {
-            if (mounted) setState(() => _dealing = false);
-          });
-        }
         Map? mine;
         for (final s in (game?['seats'] as List?) ?? const []) {
           if (s is Map && asInt(s['user_id']) == _me) mine = s;
@@ -157,11 +154,32 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
           _fifthHiddenKey = BoogyiArrangePanel.keyOf(Map<String, dynamic>.from(mine!['my_fifth'] as Map));
         }
         _syncDraftFromSeat(game);
-        if (mine?['my_submitted'] != true && asInt(mine?['submitted']) != 1) {
+        final pending = mine?['my_submitted'] != true && asInt(mine?['submitted']) != 1;
+        // Last card lands on the seat first. Arrange opens about 2s after that flight.
+        if (pending && _seenStatus == 'betting') {
+          if (seen) unawaited(SoundService.instance.cardDrop());
+          _dealing = true;
+          _dealPerSeat = 1;
+          _arrangeOpen = false;
+          final arrangingGame = gameId;
+          Future.delayed(const Duration(milliseconds: 900), () {
+            if (mounted && _seenGameId == arrangingGame) setState(() => _dealing = false);
+          });
+          _arrangeTimer?.cancel();
+          _arrangeTimer = Timer(const Duration(milliseconds: 2900), () {
+            if (!mounted || _seenGameId != arrangingGame || _seenStatus != 'arranging') return;
+            final seat = _mySeat;
+            if (seat?['my_submitted'] == true || asInt(seat?['submitted']) == 1) return;
+            setState(() => _arrangeOpen = true);
+          });
+        } else if (pending) {
           _arrangeOpen = true;
         }
       }
-      if (status != null && status != 'arranging') _arrangeOpen = false;
+      if (status != null && status != 'arranging') {
+        _arrangeOpen = false;
+        _arrangeTimer?.cancel();
+      }
       if (status == 'showdown' && _seenStatus != 'showdown') {
         final seats = (game?['seats'] as List?) ?? const [];
         if (seats.whereType<Map>().any((seat) => seat['delta'] != null)) {
@@ -178,6 +196,8 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         _bottom = [];
         _selected.clear();
         _arrangeOpen = false;
+        _dealing = false;
+        _arrangeTimer?.cancel();
         _fifthHiddenKey = null;
       }
       _seenStatus = status;
@@ -323,8 +343,15 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     }
   }
 
+  bool _confirmingLeave = false;
+
   Future<void> _leave() async {
-    if (busy || _closed) return;
+    if (_closed) {
+      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      return;
+    }
+    if (_confirmingLeave) return;
+    _confirmingLeave = true;
     final playing = _game != null;
     final ok = await showDialog<bool>(
       context: context,
@@ -339,20 +366,17 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    final navigator = Navigator.of(context);
-    setState(() => busy = true);
-    try {
-      // Always drop membership like ရာရှင် / ဘစ်ဂျူး so public seats do not keep ghosts.
-      await Api.instance.post('/boogyi/rooms/${widget.roomId}/leave', {});
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+    _confirmingLeave = false;
+    if (ok != true || !mounted || _closed) return;
     _closed = true;
     _poll?.cancel();
     _tick?.cancel();
+    _arrangeTimer?.cancel();
+    final navigator = Navigator.of(context);
+    final roomId = widget.roomId;
+    unawaited(() async {
+      try { await Api.instance.post('/boogyi/rooms/$roomId/leave', {}); } catch (_) {}
+    }());
     GameRoomsShell.leaveTable();
     if (navigator.canPop()) navigator.pop();
   }
@@ -967,7 +991,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       child: IgnorePointer(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: Duration(milliseconds: perSeat == 1 ? 260 : 460),
+          duration: Duration(milliseconds: perSeat == 1 ? 900 : 260),
           builder: (context, t, _) {
             return Stack(children: [
               for (var i = 0; i < targets.length; i++)
