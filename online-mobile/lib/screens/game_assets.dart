@@ -1,3 +1,4 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 /// Assets live in this package (`online_lotto_mobile`).
@@ -9,8 +10,20 @@ import 'package:flutter/material.dart';
 ///   `packages/online_lotto_mobile/assets/...`.
 String? gameAssetPackage;
 
+/// Where `assets/...` is loaded from. The user app uses the root bundle.
+/// The admin app embeds these screens, so sounds and pictures come from this package.
+String gameAssetPrefix(String? package) =>
+    package == null ? 'assets/' : 'packages/$package/assets/';
+
 void configureGameAssets({String? package}) {
   gameAssetPackage = package;
+  final cache = AudioCache.instance;
+  final prefix = gameAssetPrefix(package);
+  if (cache.prefix == prefix) return;
+  cache.prefix = prefix;
+  // The cache key is only the file name, so a clip already copied out of the
+  // admin app's own sounds folder is fetched again from this package.
+  cache.loadedFiles.clear();
 }
 
 ImageProvider gameAssetImage(String path) => AssetImage(path, package: gameAssetPackage);

@@ -1,4 +1,40 @@
+import 'dart:async';
+
 import 'package:audioplayers/audioplayers.dart';
+
+/// ၂ဆ / ၃ဆ for a ရှမ်းကိုးမီး hand. Same suit or a pair is 2; three of one suit is 3.
+/// Three of a kind is ၅ဆ and has no clip, so it stays silent.
+int? shanSpokenTimes(List cards) {
+  final faces = cards.whereType<Map>().toList();
+  if (faces.length < 2) return null;
+  final ranks = faces.map((card) => '${card['rank']}').toList();
+  final suits = faces.map((card) => '${card['suit']}').toList();
+  final oneRank = ranks.every((rank) => rank == ranks.first);
+  if (oneRank && faces.length == 3) return null;
+  if (oneRank) return 2;
+  final oneSuit = suits.every((suit) => suit == suits.first);
+  if (oneSuit) return faces.length >= 3 ? 3 : 2;
+  if (faces.length == 3) {
+    final counts = <String, int>{};
+    for (final rank in ranks) {
+      counts[rank] = (counts[rank] ?? 0) + 1;
+    }
+    if (counts.values.any((count) => count >= 2)) return 2;
+  }
+  return null;
+}
+
+const _myanmarDigits = ['၀', '၁', '၂', '၃', '၄', '၅', '၆', '၇', '၈', '၉'];
+
+/// Spoken ဘူကြီး call once အောက်ဖဲ is ဆယ်ပြည့်. ဘူကြီး and ဘူးလေး name themselves;
+/// otherwise the upper pair's ပေါက် (1–9).
+String? boogyiSpokenFile({required bool valid, required bool boogyi, required bool buLay, int? poke}) {
+  if (boogyi || (valid && poke == 0)) return 'ဘူကြီး.wav';
+  if (!valid) return null;
+  if (buLay) return 'ဘူလေး.wav';
+  if (poke != null && poke >= 1 && poke <= 9) return '${_myanmarDigits[poke]}ပေါက်.wav';
+  return null;
+}
 
 // The app's sound effects: the Sale screen's pattern keypad drawer (see pattern_keypad_sheet.dart)
 // and the card tables — ရှမ်းကိုးမီး (shan_room_detail_screen.dart) and ဘစ်ဂျူး
@@ -67,6 +103,13 @@ class SoundService {
   final AudioPlayer _horn = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
+  // Spoken calls (ပေါက်, ၂ဆ, ဆွဲမယ်). MediaPlayer so matchOpen can report when it ends.
+  final AudioPlayer _voice = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.mediaPlayer);
+  final AudioPlayer _matchOpen = AudioPlayer()
+    ..setReleaseMode(ReleaseMode.stop)
+    ..setPlayerMode(PlayerMode.mediaPlayer);
 
   Future<void> _play(AudioPlayer player, String asset) async {
     try {
@@ -135,5 +178,40 @@ class SoundService {
     await flipCard();
     await Future<void>.delayed(const Duration(milliseconds: 160));
     await cardDrop();
+  }
+
+  Future<void> speak(String file) => _play(_voice, 'sounds/$file');
+
+  // ပိုကာ: said as the draw / eat button is pressed.
+  Future<void> rummyWillDraw() => speak('ဆွဲမယ်.wav');
+  Future<void> rummyWillEat() => speak('စားမယ်.wav');
+
+  // ရှမ်းကိုးမီး: ၂ဆ or ၃ဆ.
+  Future<void> shanTimes(int times) => speak(times == 3 ? '၃ဆ.wav' : '၂ဆ.wav');
+
+  // ဘူကြီး: ဒိုင် ဖမ်းမယ်.
+  Future<void> boogyiCatch() => speak('catch.wav');
+
+  /// Plays matchOpen.wav and resolves when it finishes, so the deal can start after it.
+  Future<void> playMatchOpen() async {
+    try {
+      await _matchOpen.stop();
+      final done = Completer<void>();
+      final sub = _matchOpen.onPlayerComplete.listen((_) {
+        if (!done.isCompleted) done.complete();
+      });
+      try {
+        await _matchOpen.play(AssetSource('sounds/matchOpen.wav'));
+        await done.future.timeout(const Duration(milliseconds: 2200));
+      } finally {
+        await sub.cancel();
+      }
+    } catch (_) {
+      // A missing clip or a player that never completes must not hold the deal.
+    }
+  }
+
+  Future<void> stopMatchOpen() async {
+    try { await _matchOpen.stop(); } catch (_) { /* nothing was playing */ }
   }
 }

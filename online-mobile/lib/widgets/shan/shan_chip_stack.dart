@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../screens/game_assets.dart';
 import 'shan_assets.dart';
 import 'shan_palette.dart';
 
@@ -84,6 +85,7 @@ class _ChipDisc extends StatelessWidget {
             ClipOval(
               child: Image.asset(
                 asset,
+                package: gameAssetPackage,
                 width: size,
                 height: size,
                 fit: BoxFit.cover,
@@ -127,7 +129,7 @@ class ShanTransferChips extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 1),
               child: ClipOval(
-                child: Image.asset(asset, width: size, height: size, fit: BoxFit.cover,
+                child: Image.asset(asset, package: gameAssetPackage, width: size, height: size, fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => Container(
                     width: size, height: size,
                     decoration: const BoxDecoration(shape: BoxShape.circle, color: ShanPalette.chipGold),

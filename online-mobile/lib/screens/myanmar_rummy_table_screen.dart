@@ -9,6 +9,7 @@ import '../services/rummy_card_voice.dart';
 import '../widgets/game_message.dart';
 import '../widgets/room_title_block.dart';
 import '../widgets/shan/shan_action_button.dart';
+import 'card_shuffle_animation.dart';
 import 'game_rooms_shell.dart';
 import 'game_table_style.dart';
 import 'myanmar_rummy_deal_animation.dart';
@@ -43,6 +44,11 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   String? revealingWinner;
   Timer? revealTimer;
   bool dealing = false;
+  /// Dealer riffles once as the player sits. A new round waits on matchOpen instead.
+  bool shuffling = true;
+  bool matchOpening = false;
+  int? _matchOpenRound;
+  int _matchGen = 0;
 
   @override
   void initState() {
@@ -66,6 +72,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     unawaited(_live?.cancel() ?? Future<void>.value());
     _presence.dispose();
     unawaited(cardVoice.stop());
+    unawaited(SoundService.instance.stopMatchOpen());
     GameRoomsShell.lockLandscape();
     super.dispose();
   }
@@ -90,6 +97,19 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     }
   }
 
+  Future<void> _openMatch(int? round) async {
+    final gen = ++_matchGen;
+    await SoundService.instance.playMatchOpen();
+    if (!mounted || gen != _matchGen || _matchOpenRound != round) return;
+    setState(() => matchOpening = false);
+  }
+
+  void _draw(String source) {
+    if (busy || shuffling || dealing || matchOpening) return;
+    unawaited(source == 'stock' ? SoundService.instance.rummyWillDraw() : SoundService.instance.rummyWillEat());
+    _action({'type': 'draw', 'source': source});
+  }
+
   Future<void> _heartbeat() async {
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
     try { await Api.instance.post('/myanmar-rummy/rooms/${widget.roomId}/presence'); }
@@ -109,8 +129,21 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
           (game!['revision'] as num) < (current!['revision'] as num)) { return; }
       final round = (game?['id'] as num?)?.toInt();
       if (table != null && game != null) {
-        if (current == null || game['id'] != current['id']) {
+        if (game['phase'] == null || game['phase'] == 'settled') {
+          shuffling = false;
+          dealing = false;
+          if (matchOpening) {
+            matchOpening = false;
+            unawaited(SoundService.instance.stopMatchOpen());
+          }
+        } else if (current == null || game['id'] != current['id']) {
+          shuffling = false;
           dealing = true;
+          if (_matchOpenRound != round) {
+            _matchOpenRound = round;
+            matchOpening = true;
+            unawaited(_openMatch(round));
+          }
         } else if (game['revision'] != current['revision']) {
           if ((game['stockCount'] as num? ?? 0) < (current['stockCount'] as num? ?? 0) ||
               (current['hasPlayerDiscard'] == true && game['hasPlayerDiscard'] != true)) {
@@ -354,6 +387,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         child: Text('${_faceName(item['card'] as Map)} • ${shanPlayerName(members, item['owner'])}'
             '${item['fourCardRaise'] == true ? ' • လေးချပ်မြှောက် — နိုင်မှ စားရ' : (item['winningOnly'] == true ? ' • နိုင်မှ ချက်ချင်းစားနိုင်' : '')}'))]));
     if (!mounted || choice == null) return;
+    unawaited(SoundService.instance.rummyWillEat());
     await _action({'type': 'draw', 'source': 'discard', 'discardId': (choice['card'] as Map)['id']});
   }
 
@@ -382,6 +416,18 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   }
 
   void _announceResult(Map result) {
+    final me = context.read<Session>().user?['id'];
+    if (result['kind'] == 'normal_win') {
+      final won = result['winnerId'] == me;
+      if (won) {
+        unawaited(SoundService.instance.winnerFanfare());
+        unawaited(SoundService.instance.crowdCheer());
+        unawaited(SoundService.instance.returnChips());
+      } else {
+        unawaited(SoundService.instance.losingHorn());
+        unawaited(SoundService.instance.loseChips());
+      }
+    }
     final hand = result['winningHand'];
     if (result['kind'] == 'normal_win' && hand is Map && MyanmarRummyWinHand.groupsOf(hand).isNotEmpty) {
       unawaited(SoundService.instance.success());
@@ -517,6 +563,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final deadline = (game?['deadlineMs'] as num?)?.toInt();
     final serverNow = (game?['serverNowMs'] as num?)?.toInt();
     final seconds = deadline == null || serverNow == null ? null : ((deadline - serverNow) / 1000).ceil().clamp(0, 300);
+    final ceremony = shuffling || dealing || matchOpening;
     return PopScope(canPop: false, onPopInvokedWithResult: (didPop, _) async {
       if (!didPop && await _leave() && context.mounted) Navigator.pop(context);
     }, child: Scaffold(backgroundColor: GameTableStyle.rummy.nightBg, body: Stack(children: [
@@ -527,12 +574,19 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         userId: myId ?? 0, selectedId: dealing ? null : selected, seconds: seconds, groupStarts: groupStarts,
         gameFee: (settings?['gameFee'] as num?)?.toInt(), loneRate: (settings?['loneRate'] as num?)?.toInt(),
         onSelect: _selectCard,
-        onDraw: (source) { if (!busy && !dealing) _action({'type': 'draw', 'source': source}); },
+        onDraw: _draw,
         onReorder: _moveCard),
-      if (dealing && game != null)
+      if (table != null && shuffling)
+        CardShuffleAnimation(
+          key: ValueKey('shuffle-${game?['id']}'),
+          onDone: () { if (mounted) setState(() => shuffling = false); },
+        ),
+      if (dealing && !shuffling && !matchOpening && game != null)
         MyanmarRummyDealAnimation(
+          key: ValueKey('deal-${game['id']}'),
           seatUserIds: game['players'] as List? ?? const [],
           userId: myId,
+          myHand: hand,
           onDone: () { if (mounted) setState(() => dealing = false); },
         ),
       if (revealingWin != null)
@@ -598,8 +652,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
                       },
                       icon: Icon(voiceEnabled ? Icons.record_voice_over : Icons.voice_over_off),
                     ),
-                    if (hand.isNotEmpty) ShanActionButton(label: 'Auto ဖဲစီမည်', primary: false, onPressed: busy ? null : () => _autoArrange()),
-                    if (hand.isNotEmpty) PopupMenuButton<String>(
+                    if (hand.isNotEmpty) ShanActionButton(label: 'Auto ဖဲစီမည်', primary: false, onPressed: busy || ceremony ? null : () => _autoArrange()),
+                    if (hand.isNotEmpty && !ceremony) PopupMenuButton<String>(
                       tooltip: 'ဖဲစီရန်',
                       iconColor: Colors.white,
                       onSelected: (value) => _sortHand(hand, bySuit: value == 'suit'),
@@ -615,12 +669,12 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
                         room?['owner_id'] == myId)
                       ShanActionButton(label: 'စည်းမျဉ်း', primary: false, onPressed: busy ? null : _editRules),
                     if (game == null || game['phase'] == 'settled')
-                      ShanActionButton(label: 'ပွဲစမည်', onPressed: busy ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start')),
-                    if (myTurn && game?['phase'] == 'turn_draw') ...[
-                      ShanActionButton(label: 'ဖဲဆွဲ', onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'stock'})),
+                      ShanActionButton(label: 'ပွဲစမည်', onPressed: busy || ceremony ? null : () => _request('/myanmar-rummy/rooms/${widget.roomId}/start')),
+                    if (myTurn && game?['phase'] == 'turn_draw' && !ceremony) ...[
+                      ShanActionButton(label: 'ဖဲဆွဲ', onPressed: busy ? null : () => _draw('stock')),
                       if (game?['canTakeDiscard'] == true) ShanActionButton(
                         label: game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်',
-                        onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
+                        onPressed: busy ? null : () => _draw('discard'),
                       ),
                       if (game?['fourCardRaiseWinOnly'] == true)
                         const Padding(
@@ -631,7 +685,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
                       if (pairChoices.isNotEmpty)
                         ShanActionButton(label: 'တွဲဖဲစားမည်', onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const [])),
                     ],
-                    if (myTurn && game?['phase'] == 'turn_discard') ...[
+                    if (myTurn && game?['phase'] == 'turn_discard' && !ceremony) ...[
                       ShanActionButton(label: 'ပစ်မည်', danger: true, onPressed: busy || selected == null ? null : () => _action({'type': 'discard', 'cardId': selected})),
                       if (game?.containsKey('pairChoices') == true)
                         ShanActionButton(label: 'တွဲပစ်မည်', primary: false, onPressed: busy ? null : () => _discardPair(hand)),

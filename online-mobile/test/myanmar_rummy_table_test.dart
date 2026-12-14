@@ -208,9 +208,14 @@ void main() {
     update(() => game = {...game, 'revision': 1, 'myHand': [a, b]});
     await tester.pump();
     expect(find.byKey(const ValueKey('card-flight')), findsOneWidget);
+    expect(find.byKey(const ValueKey('card-b')), findsNothing);
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'b'), findsNWidgets(2));
+    final flying = tester.widget<PlayingCardView>(
+      find.descendant(of: find.byKey(const ValueKey('card-flight')), matching: find.byType(PlayingCardView)),
+    );
+    expect(flying.card, isNull);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('card-b')), findsOneWidget);
     final before = tester.getTopLeft(find.byKey(const ValueKey('card-a'))).dx;
     update(() => game = {...game, 'myHand': [b, a]});
     await tester.pump();

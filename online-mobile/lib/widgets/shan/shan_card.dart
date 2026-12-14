@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../screens/game_assets.dart';
 import 'shan_assets.dart';
 import 'shan_palette.dart';
 
@@ -36,7 +37,7 @@ class ShanCardFace extends StatelessWidget {
     }
     if (assetPath != null) {
       return _framed(
-        child: Image.asset(assetPath!, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paintedFace()),
+        child: Image.asset(assetPath!, package: gameAssetPackage, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paintedFace()),
       );
     }
     return _framed(child: _paintedFace());
@@ -163,7 +164,7 @@ class ShanCardBack extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: Image.asset(path, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paint(width, height, radius)),
+        child: Image.asset(path, package: gameAssetPackage, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paint(width, height, radius)),
       ),
     );
   }

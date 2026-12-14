@@ -62,6 +62,11 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
   bool _hasFlight = false;
   _FlightKind _flightKind = _FlightKind.drawStock;
   Alignment _flightFrom = Alignment.center, _flightTo = Alignment.center;
+  /// Card id kept off the felt until the flight lands, so it is not in the hand
+  /// and on the pile at the same time.
+  String? _hiddenCardId;
+  /// Opponent whose hand count waits until their draw arrives.
+  Object? _arriveSeat;
 
   @override
   void initState() {
@@ -70,7 +75,11 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
           unawaited(SoundService.instance.cardDrop());
-          setState(() => _hasFlight = false);
+          setState(() {
+            _hasFlight = false;
+            _hiddenCardId = null;
+            _arriveSeat = null;
+          });
         }
       });
   }
@@ -80,6 +89,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     required Alignment from,
     required Alignment to,
     required _FlightKind kind,
+    Object? arriveSeat,
   }) {
     unawaited(SoundService.instance.flipCard());
     setState(() {
@@ -88,6 +98,8 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
       _flightTo = to;
       _flightKind = kind;
       _hasFlight = true;
+      _hiddenCardId = card == null ? null : '${card['id']}';
+      _arriveSeat = arriveSeat;
     });
     _flight
       ..duration = Duration(milliseconds: kind == _FlightKind.discard ? 700 : 560)
@@ -156,6 +168,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
           from: ate ? discardPosition(fromOwner) : Alignment.center,
           to: rummyOpponentPosition(opponents.indexOf(eater), opponents.length),
           kind: ate ? _FlightKind.eatDiscard : _FlightKind.opponentDraw,
+          arriveSeat: eater,
         );
       }
     }
@@ -170,7 +183,9 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final onDraw = widget.onDraw, onSelect = widget.onSelect, onReorder = widget.onReorder;
     final selectedId = widget.selectedId, groupStarts = widget.groupStarts;
     final seconds = widget.seconds;
-    final mine = (game['myHand'] as List? ?? const []).whereType<Map>().toList();
+    bool concealed(Map? card) =>
+        _hasFlight && _hiddenCardId != null && card != null && '${card['id']}' == _hiddenCardId;
+    final mine = (game['myHand'] as List? ?? const []).whereType<Map>().where((card) => !concealed(card)).toList();
     final waiting = game['phase'] == null || game['phase'] == 'settled';
     final memberIds = members.whereType<Map>().map((member) => member['id']).where((id) => id != null).toList();
     final players = waiting ? memberIds : (game['players'] as List? ?? memberIds);
@@ -190,13 +205,13 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final indicators = game['indicators'] as Map?;
     List<Map> cardsForSeat(Object? id) {
       final raw = seatDiscards['$id'];
-      if (raw is List) return raw.whereType<Map>().toList();
+      if (raw is List) return raw.whereType<Map>().where((card) => !concealed(card)).toList();
       final single = discards['$id'];
-      return single is Map ? [single] : const [];
+      return single is Map && !concealed(single) ? [single] : const [];
     }
     List<Map> eatenForSeat(Object? id) {
       final raw = eatenBySeat['$id'];
-      return raw is List ? raw.whereType<Map>().toList() : const [];
+      return raw is List ? raw.whereType<Map>().where((card) => !concealed(card)).toList() : const [];
     }
     return Container(
       decoration: GameTableStyle.backgroundFor(GameTableKind.rummy),
@@ -253,7 +268,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                       const SizedBox(width: 14),
                       _Pile(
                         label: showDiscard ? 'ပစ်ဖဲ' : 'ပစ်ဖဲ —',
-                        card: showDiscard ? game['discardTop'] as Map? : null,
+                        card: showDiscard && !concealed(game['discardTop'] as Map?) ? game['discardTop'] as Map? : null,
                         enabled: canTakeDiscard && showDiscard && game['discardTop'] != null,
                         onTap: () => onDraw('discard'),
                         height: boardCardH,
@@ -288,7 +303,11 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 userId: opponents[i],
                 name: shanPlayerName(members, opponents[i], userId: userId),
                 points: shanPlayerPoints(members, opponents[i]),
-                count: (counts['${opponents[i]}'] as num?)?.toInt(),
+                count: () {
+                  final count = (counts['${opponents[i]}'] as num?)?.toInt();
+                  if (_hasFlight && _arriveSeat == opponents[i] && count != null && count > 0) return count - 1;
+                  return count;
+                }(),
                 active: turn == opponents[i],
               )),
             Align(
@@ -329,22 +348,28 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 final land = _flightKind == _FlightKind.discard
                     ? 1 + .12 * math.sin(math.pi * ((raw - .72) / .28).clamp(0.0, 1.0))
                     : .88 + .12 * t;
-                final fade = raw < .9 ? 1.0 : (1 - raw) / .1;
+                final reveal = _flightKind == _FlightKind.drawStock || _flightKind == _FlightKind.eatDiscard;
+                final flip = reveal ? ((t - .58) / .42).clamp(0.0, 1.0) : 1.0;
+                final showFace = _flightKind != _FlightKind.opponentDraw && (!reveal || flip >= .5);
+                final scaleX = reveal ? ((flip - .5).abs() * 2).clamp(0.06, 1.0) : 1.0;
                 return Align(
                   alignment: point,
                   child: Transform.rotate(
                     angle: spin,
                     child: Transform.scale(
                       scale: land,
-                      child: Opacity(opacity: fade.clamp(0.0, 1.0), child: child),
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.diagonal3Values(scaleX, 1, 1),
+                        child: _Card(
+                          card: showFace ? _flightCard : null,
+                          height: boardCardH * (_flightKind == _FlightKind.eatDiscard ? 1.08 : 1),
+                        ),
+                      ),
                     ),
                   ),
                 );
               },
-              child: _Card(
-                card: _flightKind == _FlightKind.opponentDraw && _flightCard == null ? null : _flightCard,
-                height: boardCardH * (_flightKind == _FlightKind.eatDiscard ? 1.08 : 1),
-              ),
             )),
           ]);
         },

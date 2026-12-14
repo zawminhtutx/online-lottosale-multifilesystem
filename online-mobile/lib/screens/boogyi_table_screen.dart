@@ -276,6 +276,34 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     } else {
       unawaited(SoundService.instance.chips());
     }
+    _announceHands(result);
+  }
+
+  void _announceHands(Map result) {
+    final seats = (result['seats'] as List? ?? const []).whereType<Map>().toList()
+      ..sort((a, b) {
+        final bankerFirst = (a['is_banker'] == true ? 0 : 1) - (b['is_banker'] == true ? 0 : 1);
+        return bankerFirst != 0 ? bankerFirst : asInt(a['seat']) - asInt(b['seat']);
+      });
+    final files = <String>[];
+    for (final seat in seats) {
+      final file = boogyiSpokenFile(
+        valid: seat['valid_bottom'] == true,
+        boogyi: seat['boogyi'] == true,
+        buLay: seat['bu_lay'] == true,
+        poke: seat['poke'] is num ? (seat['poke'] as num).toInt() : null,
+      );
+      if (file != null) files.add(file);
+    }
+    if (seats.any((seat) => seat['is_banker'] != true && asInt(seat['delta']) < 0)) {
+      files.add('catch.wav');
+    }
+    for (var i = 0; i < files.length; i++) {
+      final file = files[i];
+      Future.delayed(Duration(milliseconds: 1100 * i), () {
+        if (mounted) unawaited(SoundService.instance.speak(file));
+      });
+    }
   }
 
   Future<void> _act(Future<dynamic> Function() action) async {

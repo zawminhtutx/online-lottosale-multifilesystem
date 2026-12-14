@@ -68,6 +68,8 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
   Object? _cueSettled;
   bool _settleSeen = false;
   int? _cueBankroll;
+  /// ၂ဆ / ၃ဆ already called for this hand, so settlement does not say it again.
+  int? _spokenOdds;
   // The dealer is working the deck: shown once, as the player comes to the table.
   bool _shuffling = true;
   final Set<Object> _seenCatches = {};
@@ -478,6 +480,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         && turn['banker_user_id'] == context.read<Session>().user?['id'];
     final fresh = _cueHand != handId;
 
+    if (fresh) _spokenOdds = null;
     if (_soundEnabled && !fresh) {
       // Chips on the felt: one more stake than there was, this reader's own or anybody else's — a
       // player's or a bot's, which is why it is counted off the table rather than off the tap.
@@ -490,6 +493,11 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
         unawaited(SoundService.instance.flipCard());
       }
       if (prompt && !_cuePrompt) unawaited(SoundService.instance.shanPrompt());
+      final times = shanSpokenTimes(hand?['own_cards'] as List? ?? const []);
+      if (times != null && times != _spokenOdds) {
+        _spokenOdds = times;
+        unawaited(SoundService.instance.shanTimes(times));
+      }
       if (showingDo && !_cueDo) {
         unawaited(SoundService.instance.success());
         unawaited(SoundService.instance.crowdCheer());
@@ -504,12 +512,14 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
           unawaited(won ? SoundService.instance.returnChips() : SoundService.instance.loseChips());
           unawaited(won ? SoundService.instance.winnerFanfare() : SoundService.instance.losingHorn());
           if (won) unawaited(SoundService.instance.crowdCheer());
+          _speakSettledOdds(lastResult);
         }
       } else if (_settleSeen && settled != null && settledHand != null && settledHand != _cueSettled) {
         final won = settled['outcome'] == 'win';
         unawaited(won ? SoundService.instance.returnChips() : SoundService.instance.loseChips());
         unawaited(won ? SoundService.instance.winnerFanfare() : SoundService.instance.losingHorn());
         if (won) unawaited(SoundService.instance.crowdCheer());
+        _speakSettledOdds(settled);
       }
     }
 
@@ -524,6 +534,13 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     // A settlement is judged against the bankroll from before it: once the hand is settled the
     // figure has already moved, and the next hand brings its own.
     if (status != 'settled') _cueBankroll = bankroll;
+  }
+
+  void _speakSettledOdds(Map? settled) {
+    final mult = (settled?['multiplier'] as num?)?.toInt();
+    if ((mult != 2 && mult != 3) || _spokenOdds == mult) return;
+    _spokenOdds = mult;
+    unawaited(SoundService.instance.shanTimes(mult!));
   }
 
   void _observeCatches(List events) {

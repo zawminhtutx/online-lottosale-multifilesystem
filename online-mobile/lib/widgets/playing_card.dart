@@ -210,6 +210,7 @@ class PlayingCardBack extends StatelessWidget {
         borderRadius: radius,
         child: Image.asset(
           ShanAssets.cardBack,
+          package: gameAssetPackage,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => ColoredBox(
             color: ShanPalette.backRedDark,

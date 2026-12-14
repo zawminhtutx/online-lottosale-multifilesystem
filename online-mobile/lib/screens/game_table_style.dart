@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/shan/shan_assets.dart';
+import 'game_assets.dart';
 
 /// Which house table this screen belongs to — each gets its own night plate + felt tint.
 enum GameTableKind { shan, big2, boogyi, russian, rummy }
@@ -104,7 +105,7 @@ abstract final class GameTableStyle {
     final t = theme(kind);
     return BoxDecoration(
       image: DecorationImage(
-        image: const AssetImage(ShanAssets.felt),
+        image: AssetImage(ShanAssets.felt, package: gameAssetPackage),
         fit: BoxFit.contain,
         alignment: Alignment.center,
         colorFilter: t.feltFilter,
