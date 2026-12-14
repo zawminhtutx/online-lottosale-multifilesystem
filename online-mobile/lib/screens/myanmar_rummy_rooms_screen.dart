@@ -9,6 +9,7 @@ import '../services/presence.dart';
 import '../services/session.dart';
 import 'game_rooms_shell.dart';
 import 'myanmar_rummy_table_screen.dart';
+import 'private_room_actions.dart';
 import 'private_room_rules_sheet.dart';
 
 class MyanmarRummyRoomsScreen extends StatefulWidget {
@@ -91,6 +92,47 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
     if (id == null || id <= 0) return;
     await _open({'id': id, 'joined': false, 'kind': 'private'});
     if (mounted) _roomId.clear();
+  }
+
+  Future<void> _closeRoom(Map room) async {
+    if (!await confirmDeletePrivateRoom(context, room) || !mounted) return;
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      // Owner leave closes an empty private rummy table (no dedicated /close route).
+      if (room['joined'] != true) {
+        await Api.instance.post('/myanmar-rummy/rooms/${room['id']}/join');
+      }
+      await Api.instance.post('/myanmar-rummy/rooms/${room['id']}/leave');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+        await _load();
+      }
+    }
+  }
+
+  Future<void> _onPrivateRoomTap(Map room, Object? me) async {
+    final mine = room['owner_id'] == me;
+    if (mine) {
+      final choice = await showOwnedPrivateRoomActions(
+        context,
+        canDelete: privateRoomPeopleCount(room) <= 1,
+      );
+      if (!mounted) return;
+      if (choice == 'invite') {
+        await invitePrivateRoomBySharingId(context, roomId: room['id']);
+        return;
+      }
+      if (choice == 'close') {
+        await _closeRoom(room);
+        return;
+      }
+      if (choice != 'enter') return;
+    }
+    await _open(room);
   }
 
   Future<void> _open(Map room) async {
@@ -225,7 +267,9 @@ class _MyanmarRummyRoomsScreenState extends State<MyanmarRummyRoomsScreen> {
               },
             )
           : null,
-      onTap: busy ? null : () => _open(room),
+      onTap: busy
+          ? null
+          : () => public ? _open(room) : _onPrivateRoomTap(room, me),
     );
   }
 }

@@ -28,6 +28,11 @@ function minPureRuns(rules) {
   return rules.requirePure ? (rules.minPureRuns ?? 1) : 0;
 }
 
+// 3–5 players still need a pure sequence. A full 6-player table may win without one.
+export function rummyRequirePure(playerCount) {
+  return playerCount < 6;
+}
+
 function enoughPure(pureCount, rules) {
   return pureCount >= minPureRuns(rules);
 }

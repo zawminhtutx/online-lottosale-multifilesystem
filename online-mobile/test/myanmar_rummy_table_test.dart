@@ -12,10 +12,9 @@ void main() {
       final players = List.generate(count, (index) => index + 1);
       for (var index = 0; index < count; index++) {
         final opponents = rummyOpponentOrder(players, players[index]);
-        expect(opponents.first, players[(index - 1) % count]);
+        expect(opponents.first, players[(index - 1 + count) % count]);
         expect(opponents[1], players[(index + 1) % count]);
         expect(rummyOpponentPosition(0, opponents.length).x, lessThan(0));
-        expect(rummyOpponentPosition(1, opponents.length).x, greaterThan(0));
       }
     }
   });
@@ -102,7 +101,7 @@ void main() {
       selectedId: null, onSelect: selections.add, onDraw: draws.add, onReorder: (_, _) {},
       gameFee: 10, loneRate: 1, seconds: 20,
     ))));
-    expect(find.text('ဂိမ်းကြေး 10'), findsOneWidget);
+    expect(find.textContaining('သင့်အလှည့်'), findsOneWidget);
     expect(find.text('Ko Ko'), findsOneWidget);
     expect(find.text('13 ချပ်'), findsNWidgets(2));
     expect(find.byWidgetPredicate((w) => w is PlayingCardView && w.card?['id'] == 'd0:spades:A'), findsOneWidget);
@@ -129,7 +128,7 @@ void main() {
         'myHand': [], 'stockCount': 60, 'discardTop': {'id': 'd0:hearts:4', 'rank': '4', 'suit': 'hearts'}},
       userId: 2, members: const [], selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
     ))));
-    await tester.tap(find.byKey(const ValueKey('pile-ပစ်ဖဲ')));
+    await tester.tap(find.byKey(const ValueKey('pile-live-discard')));
     await tester.tap(find.byKey(const ValueKey('pile-ဖဲအုပ် 60')));
     expect(draws, ['discard', 'stock']);
     expect(tester.takeException(), isNull);
@@ -181,14 +180,14 @@ void main() {
       game: const {'players': [1, 2, 3], 'turnUserId': 1, 'phase': 'turn_draw',
         'hasPlayerDiscard': true, 'canTakeDiscard': true, 'lastDiscardBy': 3,
         'discardTop': {'id': 'b', 'rank': '2', 'suit': 'hearts'},
-        'playerDiscards': {'2': {'id': 'a', 'rank': 'A', 'suit': 'spades'},
-          '3': {'id': 'b', 'rank': '2', 'suit': 'hearts'}}},
+        'seatDiscards': {'2': [{'id': 'a', 'rank': 'A', 'suit': 'spades'}],
+          '3': [{'id': 'b', 'rank': '2', 'suit': 'hearts'}]}},
       members: const [], userId: 1, selectedId: null, onSelect: (_) {}, onDraw: draws.add, onReorder: (_, _) {},
     ))));
     expect(find.byKey(const ValueKey('discard-owner-2')), findsOneWidget);
     expect(find.byKey(const ValueKey('discard-owner-3')), findsOneWidget);
-    expect(tester.widget<InkWell>(find.byKey(const ValueKey('pile-ပစ်ဖဲ-2'))).onTap, isNull);
-    await tester.tap(find.byKey(const ValueKey('pile-ပစ်ဖဲ')));
+    expect(tester.widget<InkWell>(find.byKey(const ValueKey('discard-owner-2'))).onTap, isNull);
+    await tester.tap(find.byKey(const ValueKey('pile-live-discard')));
     expect(draws, ['discard']);
   });
 

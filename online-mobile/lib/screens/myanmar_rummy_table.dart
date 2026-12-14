@@ -18,10 +18,12 @@ List<Object> rummyOpponentOrder(List players, Object userId) {
   final index = seats.indexOf(userId);
   if (index < 0) return seats.where((id) => id != userId).toList();
   final result = <Object>[];
-  for (var offset = 1; result.length < seats.length - 1; offset++) {
-    final left = seats[(index - offset) % seats.length];
+  final n = seats.length;
+  for (var offset = 1; result.length < n - 1; offset++) {
+    // Dart `%` keeps the sign of the dividend, so a left-hand seat must wrap positively.
+    final left = seats[(index - offset + n * offset) % n];
     if (left != userId && !result.contains(left)) result.add(left);
-    final right = seats[(index + offset) % seats.length];
+    final right = seats[(index + offset) % n];
     if (right != userId && !result.contains(right)) result.add(right);
   }
   return result;
@@ -167,7 +169,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final game = widget.game, userId = widget.userId, members = widget.members;
     final onDraw = widget.onDraw, onSelect = widget.onSelect, onReorder = widget.onReorder;
     final selectedId = widget.selectedId, groupStarts = widget.groupStarts;
-    final seconds = widget.seconds, gameFee = widget.gameFee, loneRate = widget.loneRate;
+    final seconds = widget.seconds;
     final mine = (game['myHand'] as List? ?? const []).whereType<Map>().toList();
     final waiting = game['phase'] == null || game['phase'] == 'settled';
     final memberIds = members.whereType<Map>().map((member) => member['id']).where((id) => id != null).toList();
@@ -202,47 +204,76 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
         builder: (context, constraints) {
           final cardHeight = math.min(constraints.maxHeight * .30,
             constraints.maxWidth * .74 / 13 / .69).clamp(48.0, 94.0).toDouble();
-          final pileHeight = (constraints.maxHeight * .23).clamp(48.0, 70.0).toDouble();
+          // Stock / indicators / discard share one size so the deck matches open cards.
+          final boardCardH = (constraints.maxHeight * .22).clamp(46.0, 72.0).toDouble();
           final cardWidth = cardHeight * .72 + 3;
           final gaps = mine.where((card) => groupStarts.contains(card['id'])).length * 12.0;
           final handWidth = math.max(constraints.maxWidth, mine.length * cardWidth + gaps);
           final start = (handWidth - mine.length * cardWidth - gaps) / 2;
           return Stack(children: [
-            Positioned.fill(left: constraints.maxWidth * .12, right: constraints.maxWidth * .12,
-              top: 5, bottom: cardHeight * .62,
-              child: Container(decoration: GameTableStyle.felt(GameTableKind.rummy, constraints.maxWidth * .68, constraints.maxHeight * .64),
-                child: Padding(padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+            Positioned.fill(left: constraints.maxWidth * .10, right: constraints.maxWidth * .10,
+              top: 2, bottom: cardHeight * .55,
+              child: Container(decoration: GameTableStyle.felt(GameTableKind.rummy, constraints.maxWidth * .72, constraints.maxHeight * .70),
+                child: Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                  Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
-                    const _Chip('♠  ပိုကာ • ၁၃ ချပ်  ♥'),
-                    if (gameFee != null) _Chip('ဂိမ်းကြေး ${shanPointLabel(gameFee)}'),
-                    if (loneRate != null) _Chip('လုံးဖဲ ${shanPointLabel(loneRate)}'),
-                    if (seconds != null) _Chip('${turn == userId ? 'သင့်အလှည့်' : 'အချိန်'} ${seconds}s'),
-                  ]),
-                  const SizedBox(height: 6),
-                  if (indicators != null) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _Indicator(label: 'အထက်ဖဲ', card: indicators['upper'] as Map?, height: pileHeight * .48,
-                      onTap: opening && canTakeDiscard && game['discardTop'] != null ? () => onDraw('discard') : null),
-                    const SizedBox(width: 10),
-                    _Indicator(label: 'အောက်ဖဲ', card: indicators['lower'] as Map?, height: pileHeight * .48),
-                  ]),
-                  const SizedBox(height: 5),
+                  if (seconds != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: _Chip('${turn == userId ? 'သင့်အလှည့်' : 'အချိန်'} ${seconds}s'),
+                    ),
                   if (game['phase'] == null)
                     const Text('ပွဲစရန် စောင့်နေသည်', style: TextStyle(color: Colors.white70))
                   else ...[
-                  Container(
-                    width: math.min(230.0, constraints.maxWidth * .46).toDouble(),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(color: const Color(0x66112146), borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0x66b4c8eb))),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                      _Pile(label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}', card: null, enabled: canDraw &&
-                        (game['stockCount'] as num? ?? 0) > 0,
-                        onTap: () => onDraw('stock'), height: pileHeight),
-                    ]),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (indicators != null) ...[
+                        _Indicator(
+                          label: 'အထက်ဖဲ',
+                          card: indicators['upper'] as Map?,
+                          height: boardCardH,
+                          onTap: opening && canTakeDiscard && game['discardTop'] != null ? () => onDraw('discard') : null,
+                        ),
+                        const SizedBox(width: 8),
+                        _Indicator(
+                          label: 'အောက်ဖဲ',
+                          card: indicators['lower'] as Map?,
+                          height: boardCardH,
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      _Pile(
+                        label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}',
+                        card: null,
+                        enabled: canDraw && (game['stockCount'] as num? ?? 0) > 0,
+                        onTap: () => onDraw('stock'),
+                        height: boardCardH,
+                      ),
+                      const SizedBox(width: 14),
+                      _Pile(
+                        label: showDiscard ? 'ပစ်ဖဲ' : 'ပစ်ဖဲ —',
+                        card: showDiscard ? game['discardTop'] as Map? : null,
+                        enabled: canTakeDiscard && showDiscard && game['discardTop'] != null,
+                        onTap: () => onDraw('discard'),
+                        height: boardCardH,
+                        keyId: 'live-discard',
+                      ),
+                    ],
                   ),
-                  Text(opening ? 'ပွဲစသူသည် အထက်ဖဲကို နှိပ်၍ ယူနိုင်သည်' : 'ကိုယ့်အလှည့်တွင် နောက်ဆုံးပစ်ဖဲကို နှိပ်၍ စားနိုင်သည်',
-                    textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 9)),
+                  const SizedBox(height: 6),
+                  _TableOpenCards(
+                    players: players.whereType<Object>().toList(),
+                    members: members,
+                    userId: userId,
+                    cardsForSeat: cardsForSeat,
+                    eatenForSeat: eatenForSeat,
+                    lastDiscardBy: game['lastDiscardBy'],
+                    canTakeDiscard: canTakeDiscard,
+                    onTakeDiscard: () => onDraw('discard'),
+                    cardHeight: boardCardH,
+                    maxWidth: constraints.maxWidth * .72,
+                  ),
                   ],
                 ])),
               )),
@@ -259,25 +290,12 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 points: shanPlayerPoints(members, opponents[i]),
                 count: (counts['${opponents[i]}'] as num?)?.toInt(),
                 active: turn == opponents[i],
-                discarded: cardsForSeat(opponents[i]),
-                eaten: eatenForSeat(opponents[i]),
-                canTakeDiscard: canTakeDiscard &&
-                    '${game['lastDiscardBy']}' == '${opponents[i]}',
-                onTakeDiscard: () => onDraw('discard'),
               )),
             Align(
               alignment: const Alignment(0, .42),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (players.contains(userId))
-                  _PointsChip(points: shanPlayerPoints(members, userId) ?? 0),
-                _SeatExtras(
-                  discarded: cardsForSeat(userId),
-                  eaten: eatenForSeat(userId),
-                  canTakeDiscard: canTakeDiscard && '${game['lastDiscardBy']}' == '$userId',
-                  onTakeDiscard: () => onDraw('discard'),
-                  compact: true,
-                ),
-              ]),
+              child: players.contains(userId)
+                  ? _PointsChip(points: shanPlayerPoints(members, userId) ?? 0)
+                  : const SizedBox.shrink(),
             ),
             if (waiting && players.contains(userId))
               Align(alignment: Alignment.bottomCenter, child: _Seat(
@@ -285,11 +303,6 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 name: shanPlayerName(members, userId, userId: userId),
                 points: shanPlayerPoints(members, userId),
                 count: null, active: false)),
-            if (showDiscard && cardsForSeat(game['lastDiscardBy'] ?? game['lastPairDiscardBy']).isEmpty &&
-                discards.isEmpty && game['discardTop'] != null)
-              Align(alignment: const Alignment(.58, .45), child: _Pile(label: 'ပစ်ဖဲ',
-                card: game['discardTop'] as Map?, enabled: canTakeDiscard,
-                onTap: () => onDraw('discard'), height: pileHeight)),
             Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 14,
               child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: handWidth, height: cardHeight + 14,
                 child: Stack(clipBehavior: Clip.none, children: [
@@ -330,7 +343,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
               },
               child: _Card(
                 card: _flightKind == _FlightKind.opponentDraw && _flightCard == null ? null : _flightCard,
-                height: pileHeight * (_flightKind == _FlightKind.eatDiscard ? 1.08 : 1),
+                height: boardCardH * (_flightKind == _FlightKind.eatDiscard ? 1.08 : 1),
               ),
             )),
           ]);
@@ -347,10 +360,14 @@ class _Indicator extends StatelessWidget {
   final double height;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: [
-    Text(label, style: const TextStyle(color: Color(0xffffdc91), fontSize: 10, fontWeight: FontWeight.bold)),
-    const SizedBox(width: 4), InkWell(key: ValueKey('indicator-$label'), onTap: onTap, child: _Card(card: card, height: height)),
-  ]));
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      InkWell(key: ValueKey('indicator-$label'), onTap: onTap, child: _Card(card: card, height: height)),
+      const SizedBox(height: 2),
+      Text(label, style: const TextStyle(color: Color(0xffffdc91), fontSize: 10, fontWeight: FontWeight.bold)),
+    ],
+  );
 }
 
 class _Chip extends StatelessWidget {
@@ -389,24 +406,16 @@ class _Seat extends StatelessWidget {
     required this.active,
     this.userId,
     this.points,
-    this.discarded = const [],
-    this.eaten = const [],
-    this.canTakeDiscard = false,
-    this.onTakeDiscard,
   });
   final Object? userId;
   final String name;
   final int? points;
   final int? count;
   final bool active;
-  final List<Map> discarded;
-  final List<Map> eaten;
-  final bool canTakeDiscard;
-  final VoidCallback? onTakeDiscard;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 110,
+    width: 96,
     child: Column(mainAxisSize: MainAxisSize.min, children: [
       if (count != null && count! > 0)
         SizedBox(width: 42, height: 23, child: Stack(alignment: Alignment.center, children: [
@@ -432,67 +441,123 @@ class _Seat extends StatelessWidget {
       ),
       _PointsChip(points: points ?? 0),
       if (count != null) Text('$count ချပ်', style: const TextStyle(color: Color(0xffffdfa5), fontSize: 10)),
-      _SeatExtras(
-        discarded: discarded,
-        eaten: eaten,
-        canTakeDiscard: canTakeDiscard,
-        onTakeDiscard: onTakeDiscard,
-      ),
     ]),
   );
 }
 
-class _SeatExtras extends StatelessWidget {
-  const _SeatExtras({
-    required this.discarded,
-    required this.eaten,
-    this.canTakeDiscard = false,
-    this.onTakeDiscard,
-    this.compact = false,
+/// ပစ်ဖဲ / စားဖဲ on the felt so every seat's open cards stay readable.
+class _TableOpenCards extends StatelessWidget {
+  const _TableOpenCards({
+    required this.players,
+    required this.members,
+    required this.userId,
+    required this.cardsForSeat,
+    required this.eatenForSeat,
+    required this.lastDiscardBy,
+    required this.canTakeDiscard,
+    required this.onTakeDiscard,
+    required this.cardHeight,
+    required this.maxWidth,
   });
 
-  final List<Map> discarded;
-  final List<Map> eaten;
+  final List<Object> players;
+  final List members;
+  final Object userId;
+  final List<Map> Function(Object? id) cardsForSeat;
+  final List<Map> Function(Object? id) eatenForSeat;
+  final Object? lastDiscardBy;
   final bool canTakeDiscard;
-  final VoidCallback? onTakeDiscard;
-  final bool compact;
+  final VoidCallback onTakeDiscard;
+  final double cardHeight;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
-    if (discarded.isEmpty && eaten.isEmpty) return const SizedBox.shrink();
-    final cardH = compact ? 34.0 : 30.0;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (discarded.isNotEmpty) ...[
-          Text('ပစ်ဖဲ', style: TextStyle(color: canTakeDiscard ? const Color(0xffffdc91) : Colors.white70, fontSize: 9)),
-          const SizedBox(height: 2),
-          GestureDetector(
-            onTap: canTakeDiscard ? onTakeDiscard : null,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              for (var i = 0; i < discarded.length && i < 2; i++)
-                Padding(
-                  padding: EdgeInsets.only(left: i == 0 ? 0 : 3),
-                  child: PlayingCardView(card: discarded[i], height: cardH, rummyJokerArtwork: true),
-                ),
-            ]),
+    final rows = <Widget>[];
+    for (final id in players) {
+      final discarded = cardsForSeat(id);
+      final eaten = eatenForSeat(id);
+      if (discarded.isEmpty && eaten.isEmpty) continue;
+      final mine = '$id' == '$userId';
+      final takeHere = canTakeDiscard && '$lastDiscardBy' == '$id';
+      final name = shanPlayerName(members, id, userId: userId);
+      rows.add(Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Container(
+          width: maxWidth,
+          padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+          decoration: BoxDecoration(
+            color: const Color(0x66101830),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: takeHere ? const Color(0xffffdc91) : const Color(0x44ffffff)),
           ),
-        ],
-        if (eaten.isNotEmpty) ...[
-          const SizedBox(height: 3),
-          const Text('စားဖဲ', style: TextStyle(color: Color(0xff9de7c2), fontSize: 9)),
-          const SizedBox(height: 2),
-          Wrap(
-            spacing: 2,
-            runSpacing: 2,
-            alignment: WrapAlignment.center,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              for (final card in eaten.take(6))
-                PlayingCardView(card: card, height: cardH * .85, rummyJokerArtwork: true),
+              SizedBox(
+                width: 56,
+                child: Text(
+                  mine ? 'သင်' : name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: mine ? const Color(0xffffdc91) : Colors.white70,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (discarded.isNotEmpty) ...[
+                        const Text('ပစ် ', style: TextStyle(color: Color(0xffffdc91), fontSize: 10, fontWeight: FontWeight.w800)),
+                        InkWell(
+                          key: ValueKey('discard-owner-$id'),
+                          onTap: takeHere ? onTakeDiscard : null,
+                          child: Row(children: [
+                            for (var i = 0; i < discarded.length && i < 3; i++)
+                              Padding(
+                                padding: EdgeInsets.only(left: i == 0 ? 0 : 4),
+                                child: PlayingCardView(
+                                  card: discarded[i],
+                                  height: cardHeight,
+                                  rummyJokerArtwork: true,
+                                ),
+                              ),
+                          ]),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      if (eaten.isNotEmpty) ...[
+                        const Text('စား ', style: TextStyle(color: Color(0xff9de7c2), fontSize: 10, fontWeight: FontWeight.w800)),
+                        for (var i = 0; i < eaten.length && i < 8; i++)
+                          Padding(
+                            padding: EdgeInsets.only(left: i == 0 ? 0 : 3),
+                            child: PlayingCardView(
+                              card: eaten[i],
+                              height: cardHeight * .92,
+                              rummyJokerArtwork: true,
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
-        ],
-      ]),
+        ),
+      ));
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: cardHeight * 2.8 + 28),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+      ),
     );
   }
 }

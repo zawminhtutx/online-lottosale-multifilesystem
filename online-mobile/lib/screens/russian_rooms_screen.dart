@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import 'game_rooms_shell.dart';
+import 'private_room_actions.dart';
 import 'private_room_rules_sheet.dart';
 import 'russian_table_screen.dart';
 
@@ -128,6 +129,32 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     if (mounted) _roomId.clear();
   }
 
+  Future<void> _closeRoom(Map room) async {
+    if (!await confirmDeletePrivateRoom(context, room) || !mounted) return;
+    await _act(() => Api.instance.post('/russian/rooms/${room['id']}/close', {}));
+  }
+
+  Future<void> _onPrivateRoomTap(Map room, Object? me) async {
+    final mine = room['owner_id'] == me;
+    if (mine) {
+      final choice = await showOwnedPrivateRoomActions(
+        context,
+        canDelete: privateRoomPeopleCount(room) <= 1 && room['playing'] != true,
+      );
+      if (!mounted) return;
+      if (choice == 'invite') {
+        await invitePrivateRoomBySharingId(context, roomId: room['id']);
+        return;
+      }
+      if (choice == 'close') {
+        await _closeRoom(room);
+        return;
+      }
+      if (choice != 'enter') return;
+    }
+    await _open(room);
+  }
+
   Future<void> _open(Map room) async {
     if (room['joined'] != true) {
       try {
@@ -232,7 +259,9 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
               },
             )
           : null,
-      onTap: canOpen ? () => _open(room) : null,
+      onTap: canOpen
+          ? () => public ? _open(room) : _onPrivateRoomTap(room, me)
+          : null,
     );
   }
 }

@@ -45,7 +45,22 @@ export function canTakeRummyDiscard(state, userId) {
   if (state.phase !== 'turn_draw' || state.turnUserId !== userId || !state.discard.length) return false;
   if (state.revision === 0 && state.players[0] === userId) return true;
   const owner = state.lastDiscardBy === undefined ? state.discardOwners?.at(-1) : state.lastDiscardBy;
-  return owner != null && state.players.includes(owner) && nextPlayer(state, owner) === userId;
+  if (!(owner != null && state.players.includes(owner) && nextPlayer(state, owner) === userId)) return false;
+  // လေးချပ်မြှောက် — eating the 4th of a rank from the seat above is win-only.
+  const top = state.discard.at(-1);
+  if (isFourCardRaiseTake(state, userId, top) && !pairCanWin(state, userId, top)) return false;
+  return true;
+}
+
+/** Already holding 3 of this rank; taking the discard would make a 4-set (လေးချပ်မြှောက်). */
+export function isFourCardRaiseTake(state, userId, card) {
+  if (!card || card.joker !== false || !card.rank) return false;
+  const hand = state.hands[userId] ?? [];
+  let same = 0;
+  for (const item of hand) {
+    if (item && item.joker === false && item.rank === card.rank) same += 1;
+  }
+  return same >= 3;
 }
 
 function pairCanWin(state, userId, card) {
@@ -79,8 +94,18 @@ export function rummyPairChoices(state, userId) {
   if (state.phase !== 'turn_draw' || state.turnUserId !== userId) return [];
   return (state.pairDiscards ?? []).filter(pair => pair.recipient === userId).flatMap(pair => {
     const cards = pair.ids.map(id => state.discard.find(card => card.id === id)).filter(Boolean);
-    const available = !!cards.length && (pair.ready || pairCanWin(state, userId, cards[0]));
-    return cards.map(card => ({ card: structuredClone(card), owner: pair.owner, available, winningOnly: !pair.ready }));
+    if (!cards.length) return [];
+    // လေးချပ်မြှောက် စားဖဲ — နိုင်မှသာ။ အခြားတွဲဖဲက တစ်ပတ်လည် / နိုင်မှ။
+    const raise = isFourCardRaiseTake(state, userId, cards[0]);
+    const canWin = pairCanWin(state, userId, cards[0]);
+    const available = raise ? canWin : (pair.ready || canWin);
+    return cards.map(card => ({
+      card: structuredClone(card),
+      owner: pair.owner,
+      available,
+      winningOnly: raise || !pair.ready,
+      fourCardRaise: raise,
+    }));
   });
 }
 
@@ -129,6 +154,10 @@ export function drawRummyCard(previous, { userId, source, discardId, revision, n
   const pair = special && discardId ? rummyPairChoices(previous, userId).find(item => item.card.id === discardId && item.available) : null;
   if (source === 'discard' && discardId && !pair && discardId !== previous.discard.at(-1)?.id) throw new Error('discard_not_available');
   if (source === 'discard' && !pair && !canTakeRummyDiscard(previous, userId)) {
+    const top = previous.discard.at(-1);
+    if (top && isFourCardRaiseTake(previous, userId, top) && !pairCanWin(previous, userId, top)) {
+      throw new Error('four_card_raise_win_only');
+    }
     throw new Error('discard_not_available');
   }
   if (source === 'discard' && discardId && !pair && (previous.pairDiscards ?? []).some(item => item.ids.includes(discardId))) throw new Error('discard_not_available');
@@ -349,6 +378,14 @@ export function viewRummyRound(state, userId, now = Date.now()) {
       ? state.revision > 0 && state.discard.length > 0
       : state.lastDiscardBy !== null || hasOpenPair,
     canTakeDiscard: canTakeRummyDiscard(state, userId),
+    fourCardRaiseWinOnly: (() => {
+      const top = state.discard.at(-1);
+      if (!top || state.phase !== 'turn_draw' || state.turnUserId !== userId) return false;
+      if (state.revision === 0 && state.players[0] === userId) return false;
+      const owner = state.lastDiscardBy === undefined ? state.discardOwners?.at(-1) : state.lastDiscardBy;
+      if (!(owner != null && nextPlayer(state, owner) === userId)) return false;
+      return isFourCardRaiseTake(state, userId, top) && !pairCanWin(state, userId, top);
+    })(),
     handCounts: Object.fromEntries(state.players.map((id) => [id, state.hands[id].length])),
     eliminated: [...state.eliminated], winnerId: state.winnerId,
     indicators: state.upperIndicator && state.lowerIndicator

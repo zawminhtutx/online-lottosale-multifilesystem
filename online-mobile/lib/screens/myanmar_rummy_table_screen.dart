@@ -15,7 +15,7 @@ import 'myanmar_rummy_deal_animation.dart';
 import 'myanmar_rummy_table.dart';
 import 'myanmar_rummy_win_hand.dart';
 import 'private_room_rules_sheet.dart';
-import 'shan_seats.dart' show shanPlayerName;
+import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 
 class MyanmarRummyTableScreen extends StatefulWidget {
   const MyanmarRummyTableScreen({super.key, required this.roomId});
@@ -202,6 +202,12 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
       GameMessages.of(context).showSnackBar(const SnackBar(content: Text('စားဖဲ သို့မဟုတ် အောက်အိမ်စားထားသော ဖဲနှင့်တူသောကြောင့် တစ်ချပ်တည်း မပစ်နိုင်ပါ')));
       return;
     }
+    if (action['type'] == 'draw' && action['source'] == 'discard' && game['fourCardRaiseWinOnly'] == true) {
+      GameMessages.of(context).showSnackBar(const SnackBar(
+        content: Text('လေးချပ်မြှောက် စားဖဲ — နိုင်မှသာ စားနိုင်ပါသည်'),
+      ));
+      return;
+    }
     if (action['type'] == 'draw') {
       if (busy) return;
       setState(() => busy = true);
@@ -345,7 +351,8 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     final choice = await showDialog<Map>(context: context, builder: (context) => SimpleDialog(
       title: const Text('စားမည့် တွဲပစ်ဖဲ ရွေးပါ'),
       children: [for (final item in available) SimpleDialogOption(onPressed: () => Navigator.pop(context, item),
-        child: Text('${_faceName(item['card'] as Map)} • ${shanPlayerName(members, item['owner'])}${item['winningOnly'] == true ? ' • နိုင်မှ ချက်ချင်းစားနိုင်' : ''}'))]));
+        child: Text('${_faceName(item['card'] as Map)} • ${shanPlayerName(members, item['owner'])}'
+            '${item['fourCardRaise'] == true ? ' • လေးချပ်မြှောက် — နိုင်မှ စားရ' : (item['winningOnly'] == true ? ' • နိုင်မှ ချက်ချင်းစားနိုင်' : '')}'))]));
     if (!mounted || choice == null) return;
     await _action({'type': 'draw', 'source': 'discard', 'discardId': (choice['card'] as Map)['id']});
   }
@@ -446,6 +453,56 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     ));
   }
 
+  Future<void> _showAbout(Map? settings) async {
+    final fee = (settings?['gameFee'] as num?)?.toInt();
+    final lone = (settings?['loneRate'] as num?)?.toInt();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xff143326),
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('ပိုကာ စည်းမျဉ်း / အဆ',
+                    style: TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.w800, fontSize: 16)),
+                const SizedBox(height: 10),
+                Text('ဂိမ်းကြေး ${shanPointLabel(fee ?? 0)}',
+                    style: const TextStyle(color: Colors.white, fontSize: 13.5)),
+                Text('လုံးဖဲ ${shanPointLabel(lone ?? 0)}',
+                    style: const TextStyle(color: Colors.white, fontSize: 13.5)),
+                const SizedBox(height: 12),
+                const Text(
+                  '• ကစားသူ ၃–၆ ဦး၊ တစ်ဦး ၁၃ ချပ်။\n'
+                  '• ပစ်ဖဲကို ပစ်သူ၏ နောက်အိမ်တစ်ဦးတည်းသာ စားနိုင်သည်။\n'
+                  '• တွဲပစ်ဖဲကို တစ်ပတ်လည်ပြီးမှ (သို့) နိုင်မှ စားနိုင်သည်။\n'
+                  '• လေးချပ်မြှောက် စားဖဲကို နိုင်မှသာ စားရသည်။\n'
+                  '• စားထားသော ဖဲအစစ်ကို ချက်ချင်းပြန်မပစ်ရ။\n'
+                  '• ကစားသူ ၃–၅ ဦး — pure အစဉ် (Joker မပါ) မှ နိုင်သည်။\n'
+                  '• ကစားသူ ၆ ဦး — ဖဲအားလုံး အုပ်စုဖြစ်လျှင် pure မပါဘဲ နိုင်သည်။',
+                  style: TextStyle(color: Colors.white70, height: 1.45, fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('ပိတ်မည်', style: TextStyle(color: Colors.white70)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rawGame = table?['game'] as Map?;
@@ -502,11 +559,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
           child: Padding(
             padding: const EdgeInsets.fromLTRB(4, 2, 8, 0),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              IconButton(
-                color: Colors.white,
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () async { if (await _leave() && context.mounted) Navigator.pop(context); },
-              ),
               Expanded(
                 child: RoomTitleBlock(
                   title: '${room?['name'] ?? 'ပိုကာ #${widget.roomId}'}',
@@ -521,6 +573,21 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
                   spacing: 5,
                   runSpacing: 4,
                   children: [
+                    ShanActionButton(
+                      label: 'ထွက်မည်',
+                      primary: false,
+                      danger: true,
+                      onPressed: () async {
+                        if (await _leave() && context.mounted) Navigator.pop(context);
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'စည်းမျဉ်း / အဆ',
+                      color: Colors.white,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _showAbout(settings),
+                      icon: const Icon(Icons.info_outline),
+                    ),
                     IconButton(
                       tooltip: voiceEnabled ? 'ဖဲအသံ ပိတ်မည်' : 'ဖဲအသံ ဖွင့်မည်',
                       color: Colors.white,
@@ -555,6 +622,12 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
                         label: game?['revision'] == 0 ? 'အထက်ဖဲယူမည်' : 'စားမည်',
                         onPressed: busy ? null : () => _action({'type': 'draw', 'source': 'discard'}),
                       ),
+                      if (game?['fourCardRaiseWinOnly'] == true)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Text('လေးချပ်မြှောက် — နိုင်မှ စားရ',
+                              style: TextStyle(color: Color(0xffffdc91), fontSize: 11, fontWeight: FontWeight.w700)),
+                        ),
                       if (pairChoices.isNotEmpty)
                         ShanActionButton(label: 'တွဲဖဲစားမည်', onPressed: busy ? null : () => _takePair(pairChoices, table?['members'] as List? ?? const [])),
                     ],

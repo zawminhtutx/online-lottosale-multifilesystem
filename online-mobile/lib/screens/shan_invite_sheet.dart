@@ -28,18 +28,20 @@ Future<InviteTarget?> pickShanInvitee(
   BuildContext context, {
   required List<dynamic> online,
   Set<Object?> seated = const {},
+  String subtitle = 'ဖိတ်ထားသူ၏ Room စာရင်းတွင် ဤကစားခန်း ပေါ်လာမည်',
 }) {
   final guests = online.where((player) => !seated.contains((player as Map)['id'])).toList();
   return showModalBottomSheet<InviteTarget>(
     context: context,
     isScrollControlled: true, // the keyboard must not sit over the name box
-    builder: (ctx) => _InviteSheet(guests: guests),
+    builder: (ctx) => _InviteSheet(guests: guests, subtitle: subtitle),
   );
 }
 
 class _InviteSheet extends StatefulWidget {
-  const _InviteSheet({required this.guests});
+  const _InviteSheet({required this.guests, required this.subtitle});
   final List<dynamic> guests;
+  final String subtitle;
 
   @override
   State<_InviteSheet> createState() => _InviteSheetState();
@@ -74,10 +76,10 @@ class _InviteSheetState extends State<_InviteSheet> {
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const ListTile(
+          ListTile(
             dense: true,
-            title: Text('ဖိတ်ကြားမည့် ကစားသမား', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('ဖိတ်ထားသူ၏ Room စာရင်းတွင် ဤကစားခန်း ပေါ်လာမည်'),
+            title: const Text('ဖိတ်ကြားမည့် ကစားသမား', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(widget.subtitle),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),

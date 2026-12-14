@@ -5,7 +5,7 @@ import { applyGamePoints, gamePointsEnabled } from '../../services/game-points.j
 import { newRummyRound } from './engine.js';
 import { validateRummyRoomSettings } from './rooms.js';
 import { insertRummyRound, writeRummyRound, readRummyRound } from './store.js';
-import { findCompleteRummyHand } from './melds.js';
+import { findCompleteRummyHand, rummyRequirePure } from './melds.js';
 import { settleRummyNormalWin } from './settle-round.js';
 import { estimateRummyReserve, inspectRummyWallets } from './wallet.js';
 import { fillRummyBotSeats, fundRummyBot, rummyBotIds } from './bot-accounts.js';
@@ -27,7 +27,7 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
   }
   const members = await all(tx, `SELECT m.user_id, u.status, u.role FROM myanmar_rummy_members m
     JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at, m.user_id`, [roomId]);
-  const players = members.map((row) => Number(row.user_id));
+  let players = members.map((row) => Number(row.user_id));
   if (!players.includes(userId)) throw forbidden('ထိုင်ထားသူသာ ပွဲစနိုင်သည်');
   if (room.kind === 'private' && Number(room.owner_id) !== userId) throw forbidden('စားပွဲဖွင့်သူသာ ပွဲစနိုင်သည်');
   if (players.length < 3 || players.length > Number(room.seats) || players.length > 6 ||
@@ -38,13 +38,28 @@ export async function startRummyRoundWithHolds(tx, { roomId, userId, adminPolicy
     phase IN ('turn_draw', 'turn_discard', 'scoring_pending', 'needs_resolution')`, [roomId])) {
     throw badRequest('ဤစားပွဲတွင် ပွဲရှိပြီးဖြစ်သည်');
   }
+  // After a normal win, the winner opens the next deal (ဖဲဆွဲ / အထက်ဖဲ စား).
+  const previous = await one(tx, `SELECT state_json FROM myanmar_rummy_rounds
+    WHERE room_id = ? AND phase = 'settled' ORDER BY id DESC LIMIT 1`, [roomId]);
+  if (previous?.state_json) {
+    try {
+      const prior = JSON.parse(previous.state_json);
+      const winnerId = prior?.settlement?.kind === 'normal_win'
+        ? Number(prior.settlement.winnerId ?? prior.winnerId)
+        : null;
+      if (winnerId && players.includes(winnerId)) {
+        const at = players.indexOf(winnerId);
+        players = [...players.slice(at), ...players.slice(0, at)];
+      }
+    } catch { /* keep join order if prior state is unreadable */ }
+  }
   const settings = validateRummyRoomSettings(JSON.parse(room.settings_json), adminPolicy);
   const feePercent = Number((await readRummySettings(tx)).house_fee_percent ?? 5);
   const { reserve } = estimateRummyReserve({ playerCount: players.length, gameFee: settings.gameFee,
     loneRate: settings.loneRate, loneCards: settings.loneCards, feePercent });
   const reservations = players.map((id) => ({ userId: id, required: reserve }));
   const state = newRummyRound({ players, now, deck,
-    rules: { requirePure: true, allowAllJokers: settings.allowAllJokers,
+    rules: { requirePure: rummyRequirePure(players.length), allowAllJokers: settings.allowAllJokers,
       maxJokersPerMeld: settings.maxJokersPerMeld, allowDiscardDrawn: settings.allowDiscardDrawn,
       minPureRuns: settings.minPureRuns ?? 1,
       wrongShowContinues: settings.wrongShowContinues === true,
