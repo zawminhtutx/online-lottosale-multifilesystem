@@ -32,6 +32,15 @@ List<Object> rummyOpponentOrder(List players, Object userId) {
 Alignment rummyOpponentPosition(int index, int count, {bool cards = false}) =>
     tableOpponentSeat(index, count, cards: cards);
 
+/// ပစ်ဖဲတန်း sits on the felt beside that seat. The viewer's row is just above the hand.
+Alignment rummyDiscardFan(Object? id, Object userId, List opponents) {
+  if ('$id' == '$userId') return const Alignment(0, .56);
+  final index = opponents.indexOf(id);
+  if (index < 0) return Alignment.center;
+  final seat = rummyOpponentPosition(index, opponents.length);
+  return Alignment(seat.x * .55, seat.y * .46);
+}
+
 /// Renders the server's private player view. Actions are supplied by the screen;
 /// this widget never deals cards, decides a win, or changes a wallet.
 class MyanmarRummyTable extends StatefulWidget {
@@ -114,11 +123,7 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
     final oldIds = (old['myHand'] as List? ?? const []).whereType<Map>().map((card) => card['id']).toSet();
     final added = (next['myHand'] as List? ?? const []).whereType<Map>().where((card) => !oldIds.contains(card['id'])).toList();
     final opponents = rummyOpponentOrder(next['players'] as List? ?? const [], widget.userId);
-    Alignment discardPosition(Object? id) {
-      if (id == widget.userId) return const Alignment(0, .52);
-      final index = id == null ? -1 : opponents.indexOf(id);
-      return rummyOpponentPosition(index, opponents.length, cards: true);
-    }
+    Alignment discardPosition(Object? id) => rummyDiscardFan(id, widget.userId, opponents);
     if (added.length == 1) {
       final ate = old['hasPlayerDiscard'] == true && next['hasPlayerDiscard'] != true;
       _startFlight(
@@ -221,10 +226,14 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
             constraints.maxWidth * .74 / 13 / .69).clamp(48.0, 94.0).toDouble();
           // Stock / indicators / discard share one size so the deck matches open cards.
           final boardCardH = (constraints.maxHeight * .22).clamp(46.0, 72.0).toDouble();
-          final cardWidth = cardHeight * .72 + 3;
+          // Tight overlap so a 13-card hand reads as one row, the way the table does.
+          final faceWidth = cardHeight * .72;
+          // Keep each card's center uncovered so a tap still selects that card.
+          final step = faceWidth * .64;
           final gaps = mine.where((card) => groupStarts.contains(card['id'])).length * 12.0;
-          final handWidth = math.max(constraints.maxWidth, mine.length * cardWidth + gaps);
-          final start = (handWidth - mine.length * cardWidth - gaps) / 2;
+          final span = mine.isEmpty ? 0.0 : faceWidth + math.max(0, mine.length - 1) * step + gaps;
+          final handWidth = math.max(constraints.maxWidth, span);
+          final start = (handWidth - span) / 2;
           return Stack(children: [
             Positioned.fill(left: constraints.maxWidth * .10, right: constraints.maxWidth * .10,
               top: 2, bottom: cardHeight * .55,
@@ -251,43 +260,36 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                           onTap: opening && canTakeDiscard && game['discardTop'] != null ? () => onDraw('discard') : null,
                         ),
                         const SizedBox(width: 8),
+                      ],
+                      _Pile(
+                        label: '',
+                        keyId: 'ဖဲအုပ် ${game['stockCount'] ?? 0}',
+                        card: null,
+                        enabled: canDraw && (game['stockCount'] as num? ?? 0) > 0,
+                        onTap: () => onDraw('stock'),
+                        height: boardCardH,
+                        badge: '${game['stockCount'] ?? 0}',
+                      ),
+                      if (showDiscard) ...[
+                        const SizedBox(width: 6),
+                        _Pile(
+                          label: '',
+                          card: !concealed(game['discardTop'] as Map?) ? game['discardTop'] as Map? : null,
+                          enabled: canTakeDiscard && game['discardTop'] != null,
+                          onTap: () => onDraw('discard'),
+                          height: boardCardH,
+                          keyId: 'live-discard',
+                        ),
+                      ],
+                      if (indicators != null) ...[
+                        const SizedBox(width: 8),
                         _Indicator(
                           label: 'အောက်ဖဲ',
                           card: indicators['lower'] as Map?,
                           height: boardCardH,
                         ),
-                        const SizedBox(width: 12),
                       ],
-                      _Pile(
-                        label: 'ဖဲအုပ် ${game['stockCount'] ?? 0}',
-                        card: null,
-                        enabled: canDraw && (game['stockCount'] as num? ?? 0) > 0,
-                        onTap: () => onDraw('stock'),
-                        height: boardCardH,
-                      ),
-                      const SizedBox(width: 14),
-                      _Pile(
-                        label: showDiscard ? 'ပစ်ဖဲ' : 'ပစ်ဖဲ —',
-                        card: showDiscard && !concealed(game['discardTop'] as Map?) ? game['discardTop'] as Map? : null,
-                        enabled: canTakeDiscard && showDiscard && game['discardTop'] != null,
-                        onTap: () => onDraw('discard'),
-                        height: boardCardH,
-                        keyId: 'live-discard',
-                      ),
                     ],
-                  ),
-                  const SizedBox(height: 6),
-                  _TableOpenCards(
-                    players: players.whereType<Object>().toList(),
-                    members: members,
-                    userId: userId,
-                    cardsForSeat: cardsForSeat,
-                    eatenForSeat: eatenForSeat,
-                    lastDiscardBy: game['lastDiscardBy'],
-                    canTakeDiscard: canTakeDiscard,
-                    onTakeDiscard: () => onDraw('discard'),
-                    cardHeight: boardCardH,
-                    maxWidth: constraints.maxWidth * .72,
                   ),
                   ],
                 ])),
@@ -298,6 +300,19 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                   border: Border.all(color: const Color(0xffffd783), width: 2),
                   boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)]),
                 child: ClipOval(child: gameAsset('assets/shan/dealer.png', fit: BoxFit.cover))))),
+            for (final id in players.whereType<Object>())
+              if (cardsForSeat(id).isNotEmpty || eatenForSeat(id).isNotEmpty)
+                Align(
+                  alignment: rummyDiscardFan(id, userId, opponents),
+                  child: _DiscardFan(
+                    discarded: cardsForSeat(id),
+                    eaten: eatenForSeat(id),
+                    height: boardCardH * .72,
+                    take: canTakeDiscard && '${game['lastDiscardBy']}' == '$id',
+                    onTake: () => onDraw('discard'),
+                    ownerKey: 'discard-owner-$id',
+                  ),
+                ),
             for (var i = 0; i < opponents.length && i < 4; i++)
               Align(alignment: rummyOpponentPosition(i, opponents.length), child: _Seat(
                 userId: opponents[i],
@@ -322,13 +337,13 @@ class _MyanmarRummyTableState extends State<MyanmarRummyTable> with SingleTicker
                 name: shanPlayerName(members, userId, userId: userId),
                 points: shanPlayerPoints(members, userId),
                 count: null, active: false)),
-            Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 14,
-              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: handWidth, height: cardHeight + 14,
+            Align(alignment: Alignment.bottomCenter, child: SizedBox(width: constraints.maxWidth, height: cardHeight + 34,
+              child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: handWidth, height: cardHeight + 34,
                 child: Stack(clipBehavior: Clip.none, children: [
                   for (var i = 0; i < mine.length; i++)
                     AnimatedPositioned(key: ValueKey('hand-position-${mine[i]['id']}'), duration: const Duration(milliseconds: 260),
                       curve: Curves.easeInOutCubic, bottom: 0,
-                      left: start + i * cardWidth + mine.take(i + 1).where((card) => groupStarts.contains(card['id'])).length * 12,
+                      left: start + i * step + mine.take(i + 1).where((card) => groupStarts.contains(card['id'])).length * 12,
                       child: _DraggableCard(card: mine[i], height: cardHeight,
                         selected: mine[i]['id'] == selectedId, onSelect: onSelect, onReorder: onReorder)),
                 ]))))),
@@ -470,135 +485,98 @@ class _Seat extends StatelessWidget {
   );
 }
 
-/// ပစ်ဖဲ / စားဖဲ on the felt so every seat's open cards stay readable.
-class _TableOpenCards extends StatelessWidget {
-  const _TableOpenCards({
-    required this.players,
-    required this.members,
-    required this.userId,
-    required this.cardsForSeat,
-    required this.eatenForSeat,
-    required this.lastDiscardBy,
-    required this.canTakeDiscard,
-    required this.onTakeDiscard,
-    required this.cardHeight,
-    required this.maxWidth,
+/// One seat's ပစ်ဖဲ, overlapping in a short row on the felt beside that player.
+/// The newest card sits on top at the right. စားဖဲ sits just under it.
+class _DiscardFan extends StatelessWidget {
+  const _DiscardFan({
+    required this.discarded,
+    required this.eaten,
+    required this.height,
+    required this.take,
+    required this.onTake,
+    required this.ownerKey,
   });
 
-  final List<Object> players;
-  final List members;
-  final Object userId;
-  final List<Map> Function(Object? id) cardsForSeat;
-  final List<Map> Function(Object? id) eatenForSeat;
-  final Object? lastDiscardBy;
-  final bool canTakeDiscard;
-  final VoidCallback onTakeDiscard;
-  final double cardHeight;
-  final double maxWidth;
+  final List<Map> discarded;
+  final List<Map> eaten;
+  final double height;
+  final bool take;
+  final VoidCallback onTake;
+  final String ownerKey;
 
   @override
   Widget build(BuildContext context) {
-    final rows = <Widget>[];
-    for (final id in players) {
-      final discarded = cardsForSeat(id);
-      final eaten = eatenForSeat(id);
-      if (discarded.isEmpty && eaten.isEmpty) continue;
-      final mine = '$id' == '$userId';
-      final takeHere = canTakeDiscard && '$lastDiscardBy' == '$id';
-      final name = shanPlayerName(members, id, userId: userId);
-      rows.add(Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Container(
-          width: maxWidth,
-          padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
-          decoration: BoxDecoration(
-            color: const Color(0x66101830),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: takeHere ? const Color(0xffffdc91) : const Color(0x44ffffff)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 56,
-                child: Text(
-                  mine ? 'သင်' : name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: mine ? const Color(0xffffdc91) : Colors.white70,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      if (discarded.isNotEmpty) ...[
-                        const Text('ပစ် ', style: TextStyle(color: Color(0xffffdc91), fontSize: 10, fontWeight: FontWeight.w800)),
-                        InkWell(
-                          key: ValueKey('discard-owner-$id'),
-                          onTap: takeHere ? onTakeDiscard : null,
-                          child: Row(children: [
-                            for (var i = 0; i < discarded.length && i < 3; i++)
-                              Padding(
-                                padding: EdgeInsets.only(left: i == 0 ? 0 : 4),
-                                child: PlayingCardView(
-                                  card: discarded[i],
-                                  height: cardHeight,
-                                  rummyJokerArtwork: true,
-                                ),
-                              ),
-                          ]),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      if (eaten.isNotEmpty) ...[
-                        const Text('စား ', style: TextStyle(color: Color(0xff9de7c2), fontSize: 10, fontWeight: FontWeight.w800)),
-                        for (var i = 0; i < eaten.length && i < 8; i++)
-                          Padding(
-                            padding: EdgeInsets.only(left: i == 0 ? 0 : 3),
-                            child: PlayingCardView(
-                              card: eaten[i],
-                              height: cardHeight * .92,
-                              rummyJokerArtwork: true,
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ));
+    final shown = discarded.length > 6 ? discarded.sublist(discarded.length - 6) : discarded;
+    final eatenShown = eaten.length > 4 ? eaten.sublist(eaten.length - 4) : eaten;
+    final step = height * .42;
+    final width = height * .72;
+    Widget fan(List<Map> cards, double cardHeight) {
+      if (cards.isEmpty) return const SizedBox.shrink();
+      return SizedBox(
+        width: width + step * (cards.length - 1),
+        height: cardHeight,
+        child: Stack(clipBehavior: Clip.none, children: [
+          for (var i = 0; i < cards.length; i++)
+            Positioned(
+              left: i * step,
+              child: PlayingCardView(card: cards[i], height: cardHeight, rummyJokerArtwork: true),
+            ),
+        ]),
+      );
     }
-    if (rows.isEmpty) return const SizedBox.shrink();
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: cardHeight * 2.8 + 28),
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+
+    return InkWell(
+      key: ValueKey(ownerKey),
+      onTap: take ? onTake : null,
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: take
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xffffdc91), width: 1.4),
+              )
+            : null,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          fan(shown, height),
+          if (eatenShown.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            fan(eatenShown, height * .82),
+          ],
+        ]),
       ),
     );
   }
 }
 
 class _Pile extends StatelessWidget {
-  const _Pile({required this.label, required this.card, required this.enabled, required this.onTap, required this.height, this.keyId});
+  const _Pile({required this.label, required this.card, required this.enabled, required this.onTap, required this.height, this.keyId, this.badge});
   final String label;
   final String? keyId;
+  final String? badge;
   final Map? card;
   final bool enabled;
   final VoidCallback onTap;
   final double height;
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
-    InkWell(key: ValueKey('pile-${keyId ?? label}'), onTap: enabled ? onTap : null, child: _Card(card: card, height: height)),
-    Text(label, style: TextStyle(color: enabled ? const Color(0xffffdc91) : Colors.white70, fontSize: 10)),
+    InkWell(
+      key: ValueKey('pile-${keyId ?? label}'),
+      onTap: enabled ? onTap : null,
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+        _Card(card: card, height: height),
+        if (badge != null)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: const Color(0xee1a2744),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xffffdc91)),
+            ),
+            child: Text(badge!, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+          ),
+      ]),
+    ),
+    if (label.isNotEmpty) Text(label, style: TextStyle(color: enabled ? const Color(0xffffdc91) : Colors.white70, fontSize: 10)),
   ]);
 }
 
@@ -613,7 +591,7 @@ class _DraggableCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = card['id'] as String;
     final tile = AnimatedPadding(duration: const Duration(milliseconds: 180), curve: Curves.easeOut,
-      padding: EdgeInsets.only(right: 3, bottom: selected ? 10 : 0), child: _Card(card: card, height: height));
+      padding: EdgeInsets.only(right: 3, bottom: selected ? 26 : 0), child: _Card(card: card, height: height, lifted: selected));
     return DragTarget<String>(onWillAcceptWithDetails: (details) => details.data != id,
       onAcceptWithDetails: (details) => onReorder(details.data, id), builder: (context, candidates, rejects) =>
         Draggable<String>(data: id, feedback: Material(color: Colors.transparent, child: tile),
@@ -623,9 +601,10 @@ class _DraggableCard extends StatelessWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.card, required this.height});
+  const _Card({required this.card, required this.height, this.lifted = false});
   final Map? card;
   final double height;
+  final bool lifted;
   @override
-  Widget build(BuildContext context) => PlayingCardView(card: card, height: height, rummyJokerArtwork: true);
+  Widget build(BuildContext context) => PlayingCardView(card: card, height: height, lifted: lifted, rummyJokerArtwork: true);
 }

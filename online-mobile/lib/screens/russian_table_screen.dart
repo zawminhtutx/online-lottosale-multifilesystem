@@ -76,6 +76,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   String? _statusSeen;
   Map? _result;
   bool _showResult = false;
+  int _revealThrough = 3;
   int? _loadingResult;
 
   @override
@@ -83,7 +84,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // Thirteen cards into three hands wants the long side of the phone, as both other tables do.
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.enterTable();
     _load();
     widget.refreshForTest?.addListener(_refreshForTest);
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -103,13 +104,13 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     _tick?.cancel();
     _debounce?.cancel();
     widget.refreshForTest?.removeListener(_refreshForTest);
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
+    if (state == AppLifecycleState.resumed) GameRoomsShell.enterTable();
   }
 
   Map? get _game => table?['game'] as Map?;
@@ -316,10 +317,29 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     if (id != null &&
         status == 'showdown' &&
         _statusSeen == 'arranging') {
-      unawaited(SoundService.instance.chips()); // the table has been called
+      _revealThrough = 0;
+      unawaited(_speakCompare());
+    } else if (status != 'showdown') {
+      _revealThrough = 3;
     }
     _gameSeen = id;
     _statusSeen = status;
+  }
+
+  /// နှိုင်းယှဉ်မယ်, then အပေါ် ၃, အလယ် ၅, အောက် ၅ — one row opens with each call.
+  Future<void> _speakCompare() async {
+    const files = [
+      'နှိုင်းယှဉ်မယ်.wav',
+      'အပေါ်ကဒ်ယှဉ်မယ်.wav',
+      'အလယ်ကဒ်ယှဉ်မယ်.wav',
+      'အောက်ဆုံးကဒ်ယှဉ်မယ်.wav',
+    ];
+    for (var i = 0; i < files.length; i++) {
+      await Future<void>.delayed(Duration(milliseconds: i == 0 ? 0 : 1700));
+      if (!mounted || _game?['status'] != 'showdown') return;
+      unawaited(SoundService.instance.speak(files[i]));
+      if (i > 0) setState(() => _revealThrough = i);
+    }
   }
 
   void _leaveClosedTable() {
@@ -804,6 +824,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                       check: _check,
                       seconds: _seconds,
                       showFoulWarning: _warnFoul,
+                      revealThrough: _revealThrough,
                     ),
                   ),
                   if (!_arrangeOpen)

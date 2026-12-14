@@ -31,4 +31,14 @@ void main() {
     expect(boogyiSpokenFile(valid: true, boogyi: true, buLay: false, poke: 0), 'ဘူကြီး.wav');
     expect(boogyiSpokenFile(valid: true, boogyi: false, buLay: true, poke: 4), 'ဘူလေး.wav');
   });
+
+  test('a banker catch says ဖမ်းမယ် and then the caught hand', () {
+    expect(boogyiShowdownCalls([
+      {'user_id': 1, 'seat': 0, 'is_banker': true, 'valid_bottom': true, 'poke': 5, 'delta': 400},
+      {'user_id': 2, 'seat': 1, 'is_banker': false, 'valid_bottom': true, 'poke': 4, 'delta': -400},
+    ], bankerId: 1), ['catch.wav', '၄ပေါက်.wav', '၅ပေါက်.wav']);
+    expect(boogyiShowdownCalls([
+      {'user_id': 2, 'seat': 1, 'valid_bottom': false, 'poke': 4, 'delta': -200},
+    ], bankerId: 1), ['catch.wav']);
+  });
 }

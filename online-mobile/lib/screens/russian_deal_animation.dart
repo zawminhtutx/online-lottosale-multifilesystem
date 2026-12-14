@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/sound_service.dart';
 import '../widgets/playing_card.dart';
-import 'russian_arrange.dart';
+import 'table_seat_layout.dart';
 
 /// Deals a hand around the table a card at a time, starting at the middle of the felt.
 /// The actual cards are already held by the server; these backs are only the dealing animation.
@@ -115,16 +115,14 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
     final count = tier == 0 ? 3 : 5;
     final step = math.min(34.0, width * .07);
     final x = width * .5 + (index - (count - 1) / 2) * step;
-    final y = height * (.56 + tier * .14);
+    final y = height * (.50 + tier * .08);
     return Offset(x, y);
   }
 
   Offset _opponentTarget(int index, int count, double width, double height) {
-    final alignment = russianSeatPosition(index, count);
-    return Offset(
-      (alignment.x + 1) * width / 2,
-      (alignment.y + 1) * height / 2 + 20,
-    );
+    final rim = tableOpponentSeat(index, count);
+    final felt = Alignment(rim.x * .55, rim.y * .46);
+    return Offset((felt.x + 1) * width / 2, (felt.y + 1) * height / 2);
   }
 
   Widget _cardBack() => const PlayingCardBack(height: 36);

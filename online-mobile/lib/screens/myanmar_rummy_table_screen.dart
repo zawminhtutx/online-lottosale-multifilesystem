@@ -54,7 +54,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.enterTable();
     _presence.start();
     _live = _presence.events.listen((type) {
       if (type == 'myanmar_rummy') _load(quiet: true);
@@ -73,7 +73,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
     _presence.dispose();
     unawaited(cardVoice.stop());
     unawaited(SoundService.instance.stopMatchOpen());
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     super.dispose();
   }
 
@@ -89,7 +89,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      GameRoomsShell.lockLandscape();
+      GameRoomsShell.enterTable();
       _presence.start();
       _load();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
@@ -145,15 +145,7 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
             unawaited(_openMatch(round));
           }
         } else if (game['revision'] != current['revision']) {
-          if ((game['stockCount'] as num? ?? 0) < (current['stockCount'] as num? ?? 0) ||
-              (current['hasPlayerDiscard'] == true && game['hasPlayerDiscard'] != true)) {
-            unawaited(SoundService.instance.flipCard());
-          }
-          if (game['hasPlayerDiscard'] == true &&
-              ((game['discardTop'] as Map?)?['id'] != (current['discardTop'] as Map?)?['id'] ||
-               game['lastDiscardBy'] != current['lastDiscardBy'])) {
-            unawaited(SoundService.instance.cardDrop());
-          }
+          // The card flight plays the flick as it leaves and the slap as it lands.
           final previousRevision = (current['revision'] as num?)?.toInt() ?? -1;
           final events = (game['discardEvents'] as List? ?? const []).whereType<Map>()
             .where((event) => ((event['revision'] as num?)?.toInt() ?? -1) > previousRevision).toList()
@@ -257,7 +249,6 @@ class _MyanmarRummyTableScreenState extends State<MyanmarRummyTableScreen> with 
         }
         unawaited(_speakCard(drawnCard));
         if (view != null && view['phase'] == 'turn_discard' && table?['game']?['id'] == game['id']) {
-          unawaited(SoundService.instance.flipCard());
           final ids = (view['myHand'] as List? ?? const []).whereType<Map>().map((card) => '${card['id']}').toList();
           setState(() {
             table = {...?table, 'game': {'id': game['id'], ...view}};

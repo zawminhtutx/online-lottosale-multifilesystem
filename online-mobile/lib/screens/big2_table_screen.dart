@@ -67,7 +67,7 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // Thirteen cards in a hand want the long side of the phone, as the other game's table does.
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.enterTable();
     _load();
     // A play can come from any seat, and the house's bots answer as soon as the table is read.
     _poll = Timer.periodic(const Duration(milliseconds: 1500), (_) => _load(quiet: true));
@@ -79,13 +79,13 @@ class _Big2TableScreenState extends State<Big2TableScreen> with WidgetsBindingOb
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
+    if (state == AppLifecycleState.resumed) GameRoomsShell.enterTable();
   }
 
   Future<void> _load({bool quiet = false}) async {

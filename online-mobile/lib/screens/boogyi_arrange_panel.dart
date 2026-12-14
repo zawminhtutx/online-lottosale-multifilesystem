@@ -54,107 +54,89 @@ class BoogyiArrangePanel extends StatelessWidget {
     final cardH = (size.height * .22).clamp(52.0, 78.0);
     final hasSelection = selectedKeys.isNotEmpty;
 
+    final ready = top.length == 2 && bottom.length == 3;
     return ColoredBox(
-      color: const Color(0xcc000810),
+      color: const Color(0x99000810),
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: Column(children: [
-            Row(children: [
-              const Icon(Icons.style, color: Color(0xffff8290), size: 18),
-              const SizedBox(width: 6),
-              const Text('ဖဲစီရန်', style: TextStyle(color: Color(0xffffa0a9), fontWeight: FontWeight.bold, fontSize: 14)),
-              const Spacer(),
-              _timer(seconds),
-            ]),
-            const SizedBox(height: 2),
-            Text(
-              hasSelection
-                  ? 'ရွေးထားသောဖဲ — အပေါ်/အောက် နှိပ်ပါ သို့မဟုတ် အခြားဖဲပေါ် ပစ်ချပါ'
-                  : 'ဖဲဆွဲရွှေ့ပါ · သို့မဟုတ် နှိပ်၍ ရွေးပြီး အပေါ်/အောက် ရွှေ့ပါ',
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-            const SizedBox(height: 6),
-            Expanded(
-              child: Column(children: [
-                Expanded(
-                  child: _lane(
-                    label: 'အပေါ်',
-                    subLabel: handLabel ?? (poke != null ? '$poke ပေါက်' : 'ပေါက်'),
-                    cards: top,
-                    capacity: 2,
-                    cardHeight: cardH,
-                    onAcceptCard: onDropToTop,
-                    accent: const Color(0xffff6b7a),
-                    trailing: (mult >= 2 || doubled)
-                        ? Container(
-                            width: 28,
-                            height: 28,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(colors: mult >= 5
-                                  ? const [Color(0xffff6b7a), Color(0xffbe394d)]
-                                  : const [Color(0xffffb347), Color(0xffff7a18)]),
-                              border: Border.all(color: Colors.white, width: 1.2),
-                            ),
-                            child: Text(mult >= 5 ? 'x5' : 'x2',
-                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
-                          )
-                        : null,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _moveBtn(Icons.keyboard_arrow_up, 'အပေါ်', onMoveToTop, enabled: hasSelection),
-                    const SizedBox(width: 10),
-                    _moveBtn(Icons.keyboard_arrow_down, 'အောက်', onMoveToBottom, enabled: hasSelection),
-                  ]),
-                ),
-                Expanded(
-                  child: _lane(
-                    label: 'အောက်',
-                    subLabel: validBottom == false
-                        ? 'ပျက်ဖဲ'
-                        : validBottom == true
-                            ? 'ဖြစ်ဖဲ'
-                            : '၃ချပ်',
-                    cards: bottom,
-                    capacity: 3,
-                    cardHeight: cardH,
-                    onAcceptCard: onDropToBottom,
-                    accent: validBottom == false ? const Color(0xffff6b6b) : const Color(0xff55d987),
-                  ),
-                ),
-              ]),
-            ),
-            const SizedBox(height: 6),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              OutlinedButton.icon(
-                onPressed: busy ? null : onAuto,
-                icon: const Icon(Icons.auto_fix_high, size: 16),
-                label: const Text('Auto စီ'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white70,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                ),
+        child: Center(
+          child: SizedBox(
+            width: size.width * .72,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                hasSelection ? 'ရွေးထားသောဖဲကို အပေါ် သို့မဟုတ် အောက် ရွှေ့ပါ' : 'ဖဲဆွဲ၍ အပေါ် ၂ချပ်၊ အောက် ၃ချပ် စီပါ',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: busy || top.length != 2 || bottom.length != 3 ? null : onDone,
-                icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text('ပြီးပြီ'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xffbe394d),
-                  foregroundColor: Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              const SizedBox(height: 8),
+              _lane(
+                label: '၂ပေါင်း',
+                subLabel: handLabel ?? (poke != null ? '$poke ပေါက်' : ''),
+                cards: top,
+                capacity: 2,
+                cardHeight: cardH,
+                onAcceptCard: onDropToTop,
+                accent: const Color(0xffff5a6a),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (mult >= 2 || doubled)
+                    Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      margin: const EdgeInsets.only(right: 6),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: mult >= 5
+                            ? const [Color(0xffff6b7a), Color(0xffbe394d)]
+                            : const [Color(0xffffb347), Color(0xffff7a18)]),
+                        border: Border.all(color: Colors.white, width: 1.2),
+                      ),
+                      child: Text(mult >= 5 ? 'x5' : 'x2',
+                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
+                    ),
+                  _timer(seconds),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  _moveBtn(Icons.keyboard_arrow_up, 'အပေါ်', onMoveToTop, enabled: hasSelection),
+                  const SizedBox(width: 10),
+                  _moveBtn(Icons.keyboard_arrow_down, 'အောက်', onMoveToBottom, enabled: hasSelection),
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : onAuto,
+                    icon: const Icon(Icons.auto_fix_high, size: 16),
+                    label: const Text('Auto'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white70,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                  ),
+                ]),
+              ),
+              _lane(
+                label: '၃ပေါင်း',
+                subLabel: validBottom == false ? 'ပျက်ဖဲ' : validBottom == true ? 'ဖြစ်ဖဲ' : '',
+                cards: bottom,
+                capacity: 3,
+                cardHeight: cardH,
+                onAcceptCard: onDropToBottom,
+                accent: const Color(0xffff5a6a),
+                trailing: FilledButton.icon(
+                  onPressed: busy || !ready ? null : onDone,
+                  icon: const Icon(Icons.check, size: 18),
+                  label: Text(seconds > 0 ? '${seconds}s' : 'ပြီး'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xff2e9b4f),
+                    disabledBackgroundColor: const Color(0xff3a4a40),
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
                 ),
               ),
             ]),
-          ]),
+          ),
         ),
       ),
     );

@@ -34,6 +34,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   bool _closed = false;
   bool _arrangeOpen = false;
   bool _dealing = false;
+  int _dealPerSeat = 4;
   bool _showResult = false;
   Map? _result;
   Map? _inspectSeat;
@@ -44,6 +45,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   String? _seenStatus;
   int _betsSeen = 0;
   int? _soundedResultId;
+  int? _spokenGameId;
   bool _tableSeen = false;
   Timer? _poll;
   Timer? _tick;
@@ -52,7 +54,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.enterTable();
     _load();
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _load(quiet: true));
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -65,13 +67,13 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _tick?.cancel();
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
+    if (state == AppLifecycleState.resumed) GameRoomsShell.enterTable();
   }
 
   int get _me => asInt(context.read<Session>().user?['id']);
@@ -110,8 +112,10 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
         _seenStatus = null;
         _betsSeen = 0;
         _soundedResultId = null;
+        _spokenGameId = null;
         _arrangeOpen = false;
         _dealing = true;
+        _dealPerSeat = 4;
         // ဖဲဝေ — opening deal of 4.
         if (seen) unawaited(SoundService.instance.dealCards());
         Future.delayed(const Duration(milliseconds: 350), () {
@@ -140,6 +144,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
             if (mounted) unawaited(SoundService.instance.cardDrop());
           });
           _dealing = true;
+          _dealPerSeat = 1;
           Future.delayed(const Duration(milliseconds: 900), () {
             if (mounted) setState(() => _dealing = false);
           });
@@ -155,8 +160,15 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       }
       if (status != null && status != 'arranging') _arrangeOpen = false;
       if (status == 'showdown' && _seenStatus != 'showdown') {
+        final seats = (game?['seats'] as List?) ?? const [];
+        if (seats.whereType<Map>().any((seat) => seat['delta'] != null)) {
+          _speakShowdown(gameId, seats, asInt(game?['banker_user_id']));
+        }
         _prefetchResult(gameId);
-        _showResult = true;
+        // Let the flipped hands and chip stacks show on the felt before the ledger.
+        Future<void>.delayed(const Duration(milliseconds: 2600), () {
+          if (mounted && _seenStatus == 'showdown') setState(() => _showResult = true);
+        });
       }
       if (game == null) {
         _top = [];
@@ -182,7 +194,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     _poll?.cancel();
     _tick?.cancel();
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('အခန်းသက်တမ်း ကုန်သွားပါပြီ — စားပွဲ ပိတ်လိုက်ပါပြီ')));
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     Navigator.of(context).pop();
   }
 
@@ -259,6 +271,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   void _playSettleSound(Map result, int gameId) {
+    _speakShowdown(gameId, (result['seats'] as List?) ?? const [], asInt(result['banker_user_id']));
     if (_soundedResultId == gameId) return;
     _soundedResultId = gameId;
     Map? mine;
@@ -276,31 +289,16 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     } else {
       unawaited(SoundService.instance.chips());
     }
-    _announceHands(result);
   }
 
-  void _announceHands(Map result) {
-    final seats = (result['seats'] as List? ?? const []).whereType<Map>().toList()
-      ..sort((a, b) {
-        final bankerFirst = (a['is_banker'] == true ? 0 : 1) - (b['is_banker'] == true ? 0 : 1);
-        return bankerFirst != 0 ? bankerFirst : asInt(a['seat']) - asInt(b['seat']);
-      });
-    final files = <String>[];
-    for (final seat in seats) {
-      final file = boogyiSpokenFile(
-        valid: seat['valid_bottom'] == true,
-        boogyi: seat['boogyi'] == true,
-        buLay: seat['bu_lay'] == true,
-        poke: seat['poke'] is num ? (seat['poke'] as num).toInt() : null,
-      );
-      if (file != null) files.add(file);
-    }
-    if (seats.any((seat) => seat['is_banker'] != true && asInt(seat['delta']) < 0)) {
-      files.add('catch.wav');
-    }
+  void _speakShowdown(int gameId, List seats, int bankerId) {
+    if (gameId <= 0 || _spokenGameId == gameId) return;
+    final files = boogyiShowdownCalls(seats, bankerId: bankerId);
+    if (files.isEmpty) return;
+    _spokenGameId = gameId;
     for (var i = 0; i < files.length; i++) {
       final file = files[i];
-      Future.delayed(Duration(milliseconds: 1100 * i), () {
+      Future.delayed(Duration(milliseconds: 1200 * i), () {
         if (mounted) unawaited(SoundService.instance.speak(file));
       });
     }
@@ -349,7 +347,7 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     _closed = true;
     _poll?.cancel();
     _tick?.cancel();
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     if (navigator.canPop()) navigator.pop();
   }
 
@@ -598,6 +596,10 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
       decoration: GameTableStyle.backgroundFor(GameTableKind.boogyi),
       child: LayoutBuilder(builder: (context, box) {
         final others = _opponentSeats();
+        Alignment cardsAt(Alignment rim, {required bool mine}) =>
+            mine ? const Alignment(0, .70) : Alignment(rim.x * .60, rim.y * .50);
+        Alignment chipsAt(Alignment rim, {required bool mine}) =>
+            mine ? const Alignment(.28, .48) : Alignment(rim.x * .34, rim.y * .26);
         return Stack(children: [
           Positioned.fill(
             left: box.maxWidth * .10,
@@ -609,7 +611,15 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
               child: Center(child: _centerPrompt(status)),
             ),
           ),
-          for (var i = 0; i < others.length; i++)
+          for (var i = 0; i < others.length; i++) ...[
+            Align(
+              alignment: cardsAt(boogyiSeatPosition(i, others.length), mine: false),
+              child: _feltHand(seat: others[i], isMe: false, status: status),
+            ),
+            Align(
+              alignment: chipsAt(boogyiSeatPosition(i, others.length), mine: false),
+              child: _feltBet(others[i]),
+            ),
             Align(
               alignment: boogyiSeatPosition(i, others.length),
               child: _seatChip(
@@ -627,6 +637,15 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                 points: shanPlayerPoints(_members, others[i]['user_id'] ?? others[i]['id']),
               ),
             ),
+          ],
+          Align(
+            alignment: cardsAt(Alignment.bottomCenter, mine: true),
+            child: _feltHand(seat: _mySeat, isMe: true, status: status),
+          ),
+          Align(
+            alignment: chipsAt(Alignment.bottomCenter, mine: true),
+            child: _feltBet(_mySeat),
+          ),
           Align(
             alignment: const Alignment(0, .96),
             child: _seatChip(
@@ -718,30 +737,6 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
     int? points,
   }) {
     final showAll = status == 'showdown';
-    List top = const [];
-    List bottom = const [];
-    if (showAll && seat != null) {
-      top = (seat['top'] as List?) ?? const [];
-      bottom = (seat['bottom'] as List?) ?? const [];
-    } else if (isMe && seat != null) {
-      if ((status == 'arranging' || status == 'betting' || status == 'banker_ask') && _top.isNotEmpty) {
-        top = _top;
-        bottom = _bottom;
-      } else {
-        final cards = <Map>[];
-        for (final c in (seat['my_cards'] as List?) ?? const []) {
-          if (c is Map) cards.add(c);
-        }
-        if (cards.length >= 5) {
-          top = cards.sublist(0, 2);
-          bottom = cards.sublist(2, 5);
-        } else if (cards.length >= 4) {
-          top = [cards[0]];
-          bottom = cards.sublist(1, 4);
-        }
-      }
-    }
-
     return Column(mainAxisSize: MainAxisSize.min, children: [
       if (isBanker)
         Container(
@@ -788,36 +783,81 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
             ),
         ]),
       ),
-      if (seat?['bet'] != null && asInt(seat!['bet']) > 0)
-        Text('လောင်း ${seat['bet']}', style: const TextStyle(color: Colors.white70, fontSize: 10)),
-      if (top.isNotEmpty || bottom.isNotEmpty) ...[
-        const SizedBox(height: 4),
-        BoogyiHandLayout(
-          top: top,
-          bottom: bottom,
-          cardHeight: isMe ? 48 : 36,
-          compact: true,
-          poke: showAll && seat?['poke'] != null ? asInt(seat?['poke']) : null,
-          handLabel: showAll && seat != null ? _seatHandLabel(seat) : null,
-          doubled: showAll && seat?['doubled'] == true,
-          mult: showAll ? asInt(seat?['mult'] ?? (seat?['doubled'] == true ? 2 : 1)) : 1,
-          onTap: isMe && status == 'arranging'
-              ? () => setState(() => _arrangeOpen = true)
-              : showAll
-                  ? () => setState(() => _inspectSeat = seat)
-                  : null,
-        ),
-      ] else if (seat != null && asInt(seat['card_count']) > 0) ...[
-        const SizedBox(height: 4),
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          for (var i = 0; i < asInt(seat['card_count']).clamp(0, 5); i++)
-            Padding(
-              padding: const EdgeInsets.only(right: 2),
-              child: PlayingCardView(card: null, height: 28),
-            ),
-        ]),
-      ],
     ]);
+  }
+
+  /// Cards sit on the felt beside the avatar. Bets are chip stacks, not a text line.
+  Widget _feltHand({required Map? seat, required bool isMe, required String? status}) {
+    final showAll = status == 'showdown';
+    if (showAll && seat != null) {
+      final top = (seat['top'] as List?) ?? const [];
+      final bottom = (seat['bottom'] as List?) ?? const [];
+      if (top.isEmpty && bottom.isEmpty) return const SizedBox.shrink();
+      return BoogyiHandLayout(
+        top: top,
+        bottom: bottom,
+        cardHeight: isMe ? 46 : 34,
+        compact: true,
+        poke: seat['poke'] != null ? asInt(seat['poke']) : null,
+        handLabel: _seatHandLabel(seat),
+        doubled: seat['doubled'] == true,
+        mult: asInt(seat['mult'] ?? (seat['doubled'] == true ? 2 : 1)),
+        onTap: () => setState(() => _inspectSeat = seat),
+      );
+    }
+    if (isMe && (status == 'banker_ask' || status == 'betting' || status == 'arranging')) {
+      if (status == 'arranging' && _arrangeOpen) return const SizedBox.shrink();
+      if (status == 'arranging' && (_top.isNotEmpty || _bottom.isNotEmpty)) {
+        return BoogyiHandLayout(
+          top: _top,
+          bottom: _bottom,
+          cardHeight: 46,
+          compact: true,
+          onTap: () => setState(() => _arrangeOpen = true),
+        );
+      }
+      final cards = <Map>[
+        for (final c in (seat?['my_cards'] as List?) ?? const [])
+          if (c is Map) c,
+      ];
+      if (cards.isEmpty) return const SizedBox.shrink();
+      return _faceFan(cards, 50);
+    }
+    final count = asInt(seat?['card_count']);
+    if (!isMe && count > 0) return _backFan(count, 30);
+    return const SizedBox.shrink();
+  }
+
+  Widget _feltBet(Map? seat) {
+    final bet = asInt(seat?['bet']);
+    if (bet <= 0) return const SizedBox.shrink();
+    return ShanChipStack(stake: bet, size: 22);
+  }
+
+  Widget _faceFan(List<Map> cards, double height) {
+    final step = height * .52;
+    final width = height * .72 + (cards.length - 1) * step;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Stack(clipBehavior: Clip.none, children: [
+        for (var i = 0; i < cards.length; i++)
+          Positioned(left: i * step, child: PlayingCardView(card: cards[i], height: height)),
+      ]),
+    );
+  }
+
+  /// Opponents keep a short face-down stack on the felt until showdown.
+  Widget _backFan(int count, double height) {
+    final topN = count >= 4 ? 2 : (count >= 3 ? 1 : 0);
+    final bottomN = count - topN;
+    return BoogyiHandLayout(
+      top: List.generate(topN, (_) => const <String, Object>{}),
+      bottom: List.generate(bottomN, (_) => const <String, Object>{}),
+      cardHeight: height,
+      faceDown: true,
+      compact: true,
+    );
   }
 
   Widget _actionBar(String? status, int bankerId) {
@@ -903,24 +943,27 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
   }
 
   Widget _dealOverlay() {
-    // Fly backs from table center toward seat ring — same house motion as Shan/Rummy deal.
-    const targets = <Alignment>[
-      Alignment(0, .72),
-      Alignment(-.78, -.05),
-      Alignment(0, -.72),
-      Alignment(.78, -.05),
+    final others = _opponentSeats();
+    final targets = <Alignment>[
+      const Alignment(0, .70),
+      for (var i = 0; i < others.length; i++)
+        () {
+          final rim = boogyiSeatPosition(i, others.length);
+          return Alignment(rim.x * .60, rim.y * .50);
+        }(),
     ];
+    final perSeat = _dealPerSeat.clamp(1, 4);
     return Positioned.fill(
       child: IgnorePointer(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 1400),
+          duration: Duration(milliseconds: perSeat == 1 ? 700 : 1400),
           builder: (context, t, _) {
             return Stack(children: [
-              for (var i = 0; i < 4; i++)
-                for (var c = 0; c < 4; c++)
+              for (var i = 0; i < targets.length; i++)
+                for (var c = 0; c < perSeat; c++)
                   () {
-                    final start = (i * 4 + c) * .035;
+                    final start = (i * perSeat + c) * (perSeat == 1 ? .08 : .03);
                     final local = ((t - start) / (1 - start)).clamp(0.0, 1.0);
                     final fly = Curves.easeOutCubic.transform(local);
                     final dest = Alignment.lerp(Alignment.center, targets[i], fly)!;
@@ -929,12 +972,12 @@ class _BoogyiTableScreenState extends State<BoogyiTableScreen> with WidgetsBindi
                       child: Opacity(
                         opacity: local <= 0.02 ? 0 : (1 - fly * .15).clamp(.35, 1),
                         child: Transform.translate(
-                          offset: Offset(0, -36 * (1 - fly)),
+                          offset: Offset((c - 1) * 10.0 * fly, -28 * (1 - fly)),
                           child: Transform.rotate(
-                            angle: (1 - fly) * .45 * (c.isEven ? 1 : -1),
+                            angle: (1 - fly) * .4 * (c.isEven ? 1 : -1),
                             child: Transform.scale(
                               scale: .55 + .45 * fly,
-                              child: PlayingCardView(card: null, height: 42),
+                              child: PlayingCardView(card: null, height: 36),
                             ),
                           ),
                         ),

@@ -98,7 +98,7 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.enterTable();
     _room = _load();
     _game = _loadGame();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _poll());
@@ -124,13 +124,13 @@ class _ShanRoomDetailScreenState extends State<ShanRoomDetailScreen> with Widget
     _timer?.cancel();
     _countdownTimer?.cancel();
     _catchTimer?.cancel();
-    GameRoomsShell.lockLandscape();
+    GameRoomsShell.leaveTable();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) GameRoomsShell.lockLandscape();
+    if (state == AppLifecycleState.resumed) GameRoomsShell.enterTable();
   }
 
   // What a live hand costs the line. The table changes by the second — cards, stakes, whose turn it

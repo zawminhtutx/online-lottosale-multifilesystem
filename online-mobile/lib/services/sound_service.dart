@@ -36,6 +36,50 @@ String? boogyiSpokenFile({required bool valid, required bool boogyi, required bo
   return null;
 }
 
+bool _flag(Object? value) => value == true || value == 1;
+
+int? _pokeValue(Object? value) {
+  if (value is num) return value.toInt();
+  return int.tryParse('$value');
+}
+
+int _seatId(Map seat) {
+  final id = seat['user_id'];
+  if (id is num) return id.toInt();
+  return int.tryParse('$id') ?? 0;
+}
+
+int _seatDelta(Map seat) {
+  final delta = seat['delta'];
+  if (delta is num) return delta.toInt();
+  return int.tryParse('$delta') ?? 0;
+}
+
+/// Showdown calls. A banker who catches a player says ဖမ်းမယ် first, then that
+/// player's ပေါက် when အောက်ဖဲ is ဆယ်ပြည့်. Other hands are called after.
+List<String> boogyiShowdownCalls(Iterable seats, {required int bankerId}) {
+  final rows = [for (final seat in seats) if (seat is Map) Map<Object?, Object?>.from(seat)];
+  bool banker(Map seat) => _flag(seat['is_banker']) || (bankerId != 0 && _seatId(seat) == bankerId);
+  rows.sort((a, b) => (_pokeValue(a['seat']) ?? 0) - (_pokeValue(b['seat']) ?? 0));
+  String? call(Map seat) => boogyiSpokenFile(
+    valid: _flag(seat['valid_bottom']),
+    boogyi: _flag(seat['boogyi']),
+    buLay: _flag(seat['bu_lay']),
+    poke: _pokeValue(seat['poke']),
+  );
+  final files = <String>[];
+  for (final seat in rows.where((seat) => !banker(seat) && _seatDelta(seat) < 0)) {
+    files.add('catch.wav');
+    final file = call(seat);
+    if (file != null) files.add(file);
+  }
+  for (final seat in rows.where((seat) => banker(seat) || _seatDelta(seat) >= 0)) {
+    final file = call(seat);
+    if (file != null) files.add(file);
+  }
+  return files;
+}
+
 // The app's sound effects: the Sale screen's pattern keypad drawer (see pattern_keypad_sheet.dart)
 // and the card tables — ရှမ်းကိုးမီး (shan_room_detail_screen.dart) and ဘစ်ဂျူး
 // (big2_table_screen.dart), which share one set of card, chip and settlement sounds so the two
@@ -103,10 +147,11 @@ class SoundService {
   final AudioPlayer _horn = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.lowLatency);
-  // Spoken calls (ပေါက်, ၂ဆ, ဆွဲမယ်). MediaPlayer so matchOpen can report when it ends.
+  // Spoken calls (ပေါက်, ဖမ်းမယ်, ၂ဆ). SoundPool, same as the card sounds, so a
+  // short clip is not dropped by a MediaPlayer stop/play race.
   final AudioPlayer _voice = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
-    ..setPlayerMode(PlayerMode.mediaPlayer);
+    ..setPlayerMode(PlayerMode.lowLatency);
   final AudioPlayer _matchOpen = AudioPlayer()
     ..setReleaseMode(ReleaseMode.stop)
     ..setPlayerMode(PlayerMode.mediaPlayer);
@@ -114,6 +159,10 @@ class SoundService {
   Future<void> _play(AudioPlayer player, String asset) async {
     try {
       await player.stop();
+    } catch (_) {
+      // An idle player has nothing to stop.
+    }
+    try {
       await player.play(AssetSource(asset));
     } catch (_) {
       // Best-effort — a missing/unsupported audio backend on some device shouldn't block typing.

@@ -44,6 +44,7 @@ class RussianTable extends StatelessWidget {
     this.canSubmit = false,
     this.myPoints,
     this.showFoulWarning = true,
+    this.revealThrough = 3,
   });
 
   final Map? game;
@@ -73,6 +74,8 @@ class RussianTable extends StatelessWidget {
   final bool canSubmit;
   final int? myPoints;
   final bool showFoulWarning;
+  /// 0 = all backs, 1 = အပေါ်, 2 = အလယ်, 3 = အောက်. Showdown reveals one row per call.
+  final int revealThrough;
 
   bool get _revealed => game != null && game!['status'] != 'arranging';
   Map? get _rates {
@@ -132,53 +135,67 @@ class RussianTable extends StatelessWidget {
 
               // The other players around the oval — one opponent faces across; more sit round the rim.
               if (!_revealed)
-                for (var i = 0; i < _others.length && i < 6; i += 1)
+                for (var i = 0; i < _others.length && i < 6; i += 1) ...[
+                  if (game != null)
+                    Align(
+                      alignment: _feltSpot(tableOpponentSeat(i, _others.length)),
+                      child: _backStack((railCard * .42).clamp(22.0, 30.0)),
+                    ),
                   Align(
                     alignment: tableOpponentSeat(i, _others.length),
-                    child: _seat(
-                      _others[i],
-                      backs: game != null,
-                      height: (railCard * .78).clamp(40.0, 58.0),
-                    ),
+                    child: _seat(_others[i]),
                   ),
+                ],
 
               if (game == null)
                 for (final seat in _waitingSeats)
                   if (seat['user_id'] == userId)
                     Align(
                       alignment: Alignment.bottomCenter,
-                      child: _seat(seat, backs: false, height: (railCard * .78).clamp(40.0, 58.0)),
+                      child: _seat(seat),
                     ),
 
               if (_revealed) ...[
-                for (var i = 0; i < _others.length && i < 6; i += 1)
+                for (var i = 0; i < _others.length && i < 6; i += 1) ...[
                   Align(
-                    alignment: tableOpponentSeat(i, _others.length),
+                    alignment: _feltSpot(tableOpponentSeat(i, _others.length)),
                     child: GestureDetector(
                       onTap: () => onShowSeat?.call(_others[i]),
-                      child: _showdownSeat(_others[i], (constraints.maxHeight * .105).clamp(24.0, 34.0)),
+                      child: _compareStack(_others[i], (constraints.maxHeight * .09).clamp(20.0, 28.0)),
                     ),
                   ),
+                  Align(
+                    alignment: tableOpponentSeat(i, _others.length),
+                    child: _showdownSeat(_others[i]),
+                  ),
+                ],
                 for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
-                  if (seat['user_id'] == userId)
+                  if (seat['user_id'] == userId) ...[
                     Align(
-                      alignment: Alignment.bottomCenter,
+                      alignment: const Alignment(0, .58),
                       child: GestureDetector(
                         onTap: () => onShowSeat?.call(seat),
-                        child: _showdownSeat(seat, (constraints.maxHeight * .105).clamp(24.0, 34.0)),
+                        child: _compareStack(seat, (constraints.maxHeight * .11).clamp(24.0, 34.0)),
                       ),
                     ),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: _showdownSeat(seat),
+                    ),
+                  ],
               ],
 
-              // Keep the player's hand at their own seat, like the reference table, and leave
-              // the center of the felt open instead of filling it with thirteen cards.
-              if (game != null && !_revealed && !arrangeOpen)
+              // ၃ + ၅ + ၅ on the felt, just above the player's seat. The center stays open.
+              if (game != null && !_revealed && !arrangeOpen) ...[
                 Align(
-                  alignment: Alignment.bottomCenter,
-                  child: _dealPreview(
-                    (constraints.maxHeight * .14).clamp(34.0, 49.0),
-                  ),
+                  alignment: const Alignment(0, .58),
+                  child: _dealPreview((constraints.maxHeight * .12).clamp(30.0, 42.0)),
                 ),
+                Align(
+                  alignment: const Alignment(0, .94),
+                  child: _seat(<String, dynamic>{'user_id': userId}),
+                ),
+              ],
 
               // Card arrangement gets its own dimmed panel, like the game this table is based on.
               // The three drop zones run top-to-bottom; the hand stays along the panel's lower edge.
@@ -214,17 +231,11 @@ class RussianTable extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onOpenArrange,
-      child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-          PlayerAvatar(userId: userId, radius: 10),
-          const SizedBox(width: 4),
-          const Text('သင်', style: TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.bold)),
-          const SizedBox(width: 5),
-          _pointsChip(userId),
-          const SizedBox(width: 7),
-          _stackedHands(preview, card),
-      ]),
+      child: _stackedHands(preview, card),
     );
   }
+
+  Alignment _feltSpot(Alignment rim) => Alignment(rim.x * .55, rim.y * .46);
 
   // Each tier is a small fan; the three tiers overlap vertically, back to front.
   Widget _stackedHands(Map<String, List<RussianCard>> hands, double card) {
@@ -748,7 +759,7 @@ class RussianTable extends StatelessWidget {
 
   // ---------------------------------------------------------------- the other seats
 
-  Widget _seat(Map seat, {required bool backs, required double height}) {
+  Widget _seat(Map seat) {
     final name = shanPlayerName(
       members,
       seat['user_id'],
@@ -762,7 +773,6 @@ class RussianTable extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (backs) _backs(height: height),
           Stack(
             clipBehavior: Clip.none,
             children: [
@@ -778,7 +788,7 @@ class RussianTable extends StatelessWidget {
               ),
               // A tick as each seat finishes: at this table that is the whole of what anybody may know
               // about another hand until the cards are turned over.
-              if (game != null) Positioned(
+              if (game != null && seat['user_id'] != userId) Positioned(
                 right: -2,
                 bottom: -2,
                 child: Container(
@@ -859,32 +869,87 @@ class RussianTable extends StatelessWidget {
     );
   }
 
-  // Somebody else's thirteen, backs only: a count can be seen and the cards cannot.
-  Widget _backs({required double height}) => SizedBox(
-    width: height * .69 + 28,
-    height: height,
-    child: Stack(
-      children: [
-        for (var i = 0; i < 5; i += 1)
+  /// Opponents' thirteen, face down, in the same ၃ / ၅ / ၅ rows the showdown will open.
+  Widget _backStack(double height) {
+    final rowStep = height * .48;
+    return SizedBox(
+      width: height * .72 + height * .72 * .4 * 4,
+      height: height + rowStep * 2,
+      child: Stack(clipBehavior: Clip.none, children: [
+        for (var i = 0; i < russianTiers.length; i++)
           Positioned(
-            left: i * 7,
-            child: PlayingCardBack(height: height),
+            top: i * rowStep,
+            left: 0,
+            right: 0,
+            child: Center(child: _backRow(russianTiers[i].size, height)),
           ),
-        Positioned(
+        const Positioned(
           right: 0,
           bottom: 0,
           child: Text(
             '$russianHandSize',
-            style: const TextStyle(
-              color: Color(0xffffdc91),
-              fontSize: 8.5,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(color: Color(0xffffdc91), fontSize: 8.5, fontWeight: FontWeight.bold),
           ),
         ),
-      ],
-    ),
-  );
+      ]),
+    );
+  }
+
+  Widget _backRow(int count, double height) {
+    final step = height * .72 * .4;
+    return SizedBox(
+      width: height * .72 + (count - 1) * step,
+      height: height,
+      child: Stack(children: [
+        for (var i = 0; i < count; i++)
+          Positioned(left: i * step, child: PlayingCardBack(height: height)),
+      ]),
+    );
+  }
+
+  /// Showdown rows: face up through [revealThrough], the rest still backs. 3, then 5, then 5.
+  Widget _compareStack(Map seat, double card) {
+    final through = revealThrough.clamp(0, 3);
+    final rowStep = card * .52;
+    final stackWidth = card * .72 + card * .72 * .42 * 4;
+    return SizedBox(
+      width: stackWidth + 52,
+      height: card + rowStep * 2,
+      child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: stackWidth,
+          height: card + rowStep * 2,
+          child: Stack(clipBehavior: Clip.none, children: [
+            for (var i = 0; i < russianTiers.length; i++)
+              Positioned(
+                top: i * rowStep,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: i < through
+                      ? _fan(((seat[russianTiers[i].tier] as List?) ?? const []).cast<RussianCard>(), card)
+                      : _backRow(russianTiers[i].size, card),
+                ),
+              ),
+          ]),
+        ),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (var i = 0; i < russianTiers.length; i++)
+            if (i < through)
+              SizedBox(
+                width: 48,
+                height: rowStep,
+                child: Text(
+                  '${(seat['categories'] as Map?)?[russianTiers[i].tier]?['label'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 8, fontWeight: FontWeight.bold),
+                ),
+              ),
+        ]),
+      ]),
+    );
+  }
 
   // ---------------------------------------------------------------- the showdown
 
@@ -929,91 +994,43 @@ class RussianTable extends StatelessWidget {
     );
   }
 
-  Widget _showdownSeat(Map seat, double card) {
+  Widget _showdownSeat(Map seat) {
     final mine = seat['user_id'] == userId;
     final fouled = seat['fouled'] == true;
     return Container(
       key: ValueKey('revealed-seat-${seat['user_id']}'),
-      margin: const EdgeInsets.only(right: 6),
-      padding: const EdgeInsets.fromLTRB(6, 3, 6, 4),
-      decoration: BoxDecoration(
-        color: mine ? const Color(0x4412543f) : const Color(0x33000000),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: fouled
-              ? const Color(0xffff8a80)
-              : mine
-              ? const Color(0xffffdc91)
-              : const Color(0x33ffdc91),
-          width: mine ? 1.6 : 1,
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              PlayerAvatar(
-                userId: seat['user_id'],
-                isBot: seat['bot'] == true,
-                radius: 9,
-                backgroundColor: mine ? const Color(0xffffdc91) : const Color(0xff8ecdb7),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                shanPlayerName(
-                  members,
-                  seat['user_id'],
-                  isBot: seat['bot'] == true,
-                  userId: userId,
-                ),
-                style: TextStyle(
-                  color: mine ? const Color(0xffffdc91) : Colors.white,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(width: 6),
-              _pointsChip(seat['user_id'], delta: seat['delta'] as num?),
-              if (seat['auto_arranged'] == true)
-                const Text(
-                  ' · အော်တို',
-                  style: TextStyle(color: Colors.white38, fontSize: 8.5),
-                ),
-              if (fouled) ...[
-                const SizedBox(width: 5),
-                const Text(
-                  'ဖဲပျက်',
-                  style: TextStyle(
-                    color: Color(0xffff8a80),
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ],
+          PlayerAvatar(
+            userId: seat['user_id'],
+            isBot: seat['bot'] == true,
+            radius: 14,
+            backgroundColor: fouled
+                ? const Color(0xff8d3a3a)
+                : mine
+                ? const Color(0xffffdc91)
+                : const Color(0xff8ecdb7),
           ),
+          Text(
+            shanPlayerName(members, seat['user_id'], isBot: seat['bot'] == true, userId: userId),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: mine ? const Color(0xffffdc91) : Colors.white,
+              fontSize: 9.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          _pointsChip(seat['user_id'], delta: seat['delta'] as num?),
           if ((seat['fee'] as num?) != null && (seat['fee'] as num) > 0)
             Text(
               'အကောက် ${shanPointLabel(seat['fee'] as num)}',
               style: const TextStyle(color: Colors.white38, fontSize: 8.5),
             ),
-          const SizedBox(height: 2),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            _stackedHands({for (final row in russianTiers)
-              row.tier: ((seat[row.tier] as List?) ?? const []).cast<RussianCard>()}, card),
-            const SizedBox(width: 4),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              for (final row in russianTiers)
-                SizedBox(width: 75, child: Text(
-                  '${(seat['categories'] as Map?)?[row.tier]?['label'] ?? ''}',
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 9, fontWeight: FontWeight.bold),
-                )),
-            ]),
-          ]),
+          if (fouled)
+            const Text('ဖဲပျက်', style: TextStyle(color: Color(0xffff8a80), fontSize: 9, fontWeight: FontWeight.bold)),
         ],
       ),
     );

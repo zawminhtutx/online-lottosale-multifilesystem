@@ -43,7 +43,8 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
     session.dispose();
     player.Api.instance.useSession(server: admin.Api.instance.server, token: null);
     configureGameAssets(package: null);
-    // Admin dashboard is portrait.
+    // Tables hide the status bar. The admin dashboard is portrait with the bars back.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
       DeviceOrientation.portraitDown,

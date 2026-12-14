@@ -40,6 +40,19 @@ class GameRoomsShell extends StatefulWidget {
     ]);
   }
 
+  /// A game table fills the landscape screen: the phone stays sideways and the
+  /// status and navigation bars stay out of the felt.
+  static void enterTable() {
+    lockLandscape();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  /// Back to a landscape room list, with the system bars visible again.
+  static void leaveTable() {
+    lockLandscape();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
   /// Public title for lobby cards — name only; never surface numeric room id.
   static String roomTitle(Map room, {String fallback = 'စားပွဲ'}) {
     final name = '${room['name'] ?? ''}'.trim();
