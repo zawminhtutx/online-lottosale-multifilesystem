@@ -34,7 +34,11 @@ router.get('/brand', brandLimiter, async (req, res) => {
 router.get('/master', brandLimiter, async (req, res) => {
   const username = z.object({ username: z.string().trim().max(60).optional() }).parse(req.query).username ?? '';
   if (!username) return res.status(404).json({ error: 'Master not found' });
-  const master = await one(db, "SELECT username, name, name_mm, logo FROM users WHERE username = ? AND role = 'master' AND status = 'active'", [username]);
+  const master = await one(
+    db,
+    "SELECT username, name, name_mm, logo FROM users WHERE username = ? COLLATE NOCASE AND role = 'master' AND status = 'active'",
+    [username],
+  );
   if (!master) return res.status(404).json({ error: 'Master not found' });
   res.json({ username: master.username, name: master.name_mm || master.name || master.username, logo: master.logo || null });
 });
