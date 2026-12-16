@@ -36,7 +36,8 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     super.initState();
     _load();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted && !busy && ModalRoute.of(context)?.isCurrent == true) _load(quiet: true);
+      if (mounted && !busy && ModalRoute.of(context)?.isCurrent == true)
+        _load(quiet: true);
     });
   }
 
@@ -63,15 +64,21 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
         if (_seats < 2 || _seats > 4) _seats = seats.clamp(2, 4);
         if (_createRules.isEmpty) {
           _createRules = {
-            for (final tier in ['top', 'middle', 'bottom']) '${tier}_rate': asInt(terms['${tier}_rate']),
+            for (final tier in ['top', 'middle', 'bottom'])
+              '${tier}_rate': asInt(terms['${tier}_rate']),
             for (final kind in ['top_trips', 'quads', 'straight_flush'])
-              '${kind}_times': asInt(terms['${kind}_times']) < 1 ? 1 : asInt(terms['${kind}_times']),
+              '${kind}_times': asInt(terms['${kind}_times']) < 1
+                  ? 1
+                  : asInt(terms['${kind}_times']),
           };
         }
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() { error = '$e'; loading = false; });
+      setState(() {
+        error = '$e';
+        loading = false;
+      });
     }
   }
 
@@ -81,7 +88,10 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
     try {
       await action();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => busy = false);
       await _load();
@@ -95,30 +105,47 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       terms: terms,
       title: 'အခန်းဖွင့် စည်းမျဉ်း / အဆ',
     );
-    if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
+    if (next != null && mounted)
+      setState(() => _createRules = {..._createRules, ...next});
   }
 
   Future<void> _create() async {
     Map? created;
     final name = _name.text.trim();
     await _act(() async {
-      created = await Api.instance.post('/russian/rooms', {
-        if (name.isNotEmpty) 'name': name,
-        'seats': _seats,
-        'arrange_seconds': 60,
-        'rent_hours': _rentHours,
-        'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
-        for (final tier in ['top', 'middle', 'bottom'])
-          '${tier}_rate': asInt(_createRules['${tier}_rate'] ?? terms['${tier}_rate']),
-        for (final kind in ['top_trips', 'quads', 'straight_flush'])
-          '${kind}_times': asInt(_createRules['${kind}_times'] ?? terms['${kind}_times']) < 1
-              ? 1
-              : asInt(_createRules['${kind}_times'] ?? terms['${kind}_times']),
-      }) as Map;
+      created =
+          await Api.instance.post('/russian/rooms', {
+                if (name.isNotEmpty) 'name': name,
+                'seats': _seats,
+                'arrange_seconds': 60,
+                'rent_hours': _rentHours,
+                'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
+                for (final tier in ['top', 'middle', 'bottom'])
+                  '${tier}_rate': asInt(
+                    _createRules['${tier}_rate'] ?? terms['${tier}_rate'],
+                  ),
+                for (final kind in ['top_trips', 'quads', 'straight_flush'])
+                  '${kind}_times':
+                      asInt(
+                            _createRules['${kind}_times'] ??
+                                terms['${kind}_times'],
+                          ) <
+                          1
+                      ? 1
+                      : asInt(
+                          _createRules['${kind}_times'] ??
+                              terms['${kind}_times'],
+                        ),
+              })
+              as Map;
     });
     if (mounted && created != null) {
       _name.clear();
-      GameRoomsShell.announceCreatedRoom(context, roomId: created!['id'], name: name);
+      GameRoomsShell.announceCreatedRoom(
+        context,
+        roomId: created!['id'],
+        name: name,
+      );
     }
   }
 
@@ -131,7 +158,9 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
 
   Future<void> _closeRoom(Map room) async {
     if (!await confirmDeletePrivateRoom(context, room) || !mounted) return;
-    await _act(() => Api.instance.post('/russian/rooms/${room['id']}/close', {}));
+    await _act(
+      () => Api.instance.post('/russian/rooms/${room['id']}/close', {}),
+    );
   }
 
   Future<void> _onPrivateRoomTap(Map room, Object? me) async {
@@ -160,13 +189,20 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
       try {
         await Api.instance.post('/russian/rooms/${room['id']}/join', {});
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        if (mounted)
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$e')));
         await _load();
         return;
       }
     }
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RussianTableScreen(roomId: asInt(room['id']))));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RussianTableScreen(roomId: asInt(room['id'])),
+      ),
+    );
     if (mounted) {
       GameRoomsShell.lockLandscape();
       await _load();
@@ -176,64 +212,101 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
   @override
   Widget build(BuildContext context) {
     final me = context.watch<Session>().user?['id'];
-    final publicRooms = rooms.cast<Map>().where((r) => r['kind'] == 'public').toList();
-    final privateRooms = rooms.cast<Map>().where((r) => r['kind'] != 'public').toList();
+    final publicRooms = rooms
+        .cast<Map>()
+        .where((r) => r['kind'] == 'public')
+        .toList();
+    final privateRooms = rooms
+        .cast<Map>()
+        .where((r) => r['kind'] != 'public')
+        .toList();
     final hourPrice = (rent['hour_price'] as num?)?.toInt() ?? 0;
     return GameRoomsShell(
       title: 'ရာရှင် (၁၃ ချပ်)',
       actions: [
-        IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh), color: Colors.white),
+        IconButton(
+          onPressed: busy ? null : () => _load(),
+          icon: const Icon(Icons.refresh),
+          color: Colors.white,
+        ),
       ],
       body: loading
           ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24),
-                  child: Text('ရာရှင် ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
-              : GameRoomLobbyScroll(
-                  header: GameRoomInlineForms(
-                    nameController: _name,
-                    roomIdController: _roomId,
-                    rentHours: _rentHours,
-                    onHoursChanged: (v) => setState(() => _rentHours = v),
-                    hourPrice: hourPrice,
-                    busy: busy,
-                    onCreate: _create,
-                    onJoin: _joinById,
-                    extras: Row(children: [
-                      SizedBox(
-                        width: 100,
-                        child: DropdownButtonFormField<int>(
-                          initialValue: _seats.clamp(2, 4),
-                          dropdownColor: const Color(0xff143326),
-                          style: const TextStyle(color: Colors.white, fontSize: 12),
-                          decoration: gameRoomFieldDecoration(label: 'ထိုင်ခုံ'),
-                          items: [for (var n = 2; n <= 4; n++) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
-                          onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'ရာရှင် ဖွင့်မရပါ: $error',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+            )
+          : GameRoomLobbyScroll(
+              header: GameRoomInlineForms(
+                nameController: _name,
+                roomIdController: _roomId,
+                rentHours: _rentHours,
+                onHoursChanged: (v) => setState(() => _rentHours = v),
+                hourPrice: hourPrice,
+                busy: busy,
+                onCreate: _create,
+                onJoin: _joinById,
+                extras: Row(
+                  children: [
+                    SizedBox(
+                      width: 100,
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _seats.clamp(2, 4),
+                        dropdownColor: const Color(0xff143326),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
                         ),
+                        decoration: gameRoomFieldDecoration(label: 'ထိုင်ခုံ'),
+                        items: [
+                          for (var n = 2; n <= 4; n++)
+                            DropdownMenuItem(value: n, child: Text('$n ဦး')),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (v) {
+                                if (v != null) setState(() => _seats = v);
+                              },
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: gameRulesCreateButton(
-                          onPressed: busy ? null : _editCreateRules,
-                          summary:
-                              '${asInt(_createRules['top_rate'] ?? terms['top_rate'])}/'
-                              '${asInt(_createRules['middle_rate'] ?? terms['middle_rate'])}/'
-                              '${asInt(_createRules['bottom_rate'] ?? terms['bottom_rate'])}',
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: gameRulesCreateButton(
+                        onPressed: busy ? null : _editCreateRules,
+                        summary:
+                            '${asInt(_createRules['top_rate'] ?? terms['top_rate'])}/'
+                            '${asInt(_createRules['middle_rate'] ?? terms['middle_rate'])}/'
+                            '${asInt(_createRules['bottom_rate'] ?? terms['bottom_rate'])}',
                       ),
-                    ]),
-                  ),
-                  sections: [
-                    ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
-                    ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),
+                    ),
                   ],
                 ),
+              ),
+              sections: [
+                (
+                  'အများသုံး အခန်းများ',
+                  [for (final room in publicRooms) _roomTile(room, me)],
+                ),
+                (
+                  'ကစားသမား စားပွဲများ',
+                  [for (final room in privateRooms) _roomTile(room, me)],
+                ),
+              ],
+            ),
     );
   }
 
   Widget _roomTile(Map room, Object? me) {
     final public = room['kind'] == 'public';
-    final canOpen = !(busy || asInt(room['seats_left']) == 0 && room['joined'] != true);
+    final canOpen =
+        !(busy || asInt(room['seats_left']) == 0 && room['joined'] != true);
     return GameRoomGridTile(
       publicRoom: public,
       title: GameRoomsShell.roomTitle(room),
@@ -255,7 +328,9 @@ class _RussianRoomsScreenState extends State<RussianRoomsScreen> {
               icon: const Icon(Icons.copy, color: Colors.white70, size: 16),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: '${room['id']}'));
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')),
+                );
               },
             )
           : null,

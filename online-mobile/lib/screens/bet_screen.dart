@@ -23,7 +23,11 @@ import 'slips_screen.dart';
 // ယူနစ် / ပြင်/ဖျက်), the pattern keypad (every POS pattern: R, P, SS, 1P, N, W, ...), and the
 // total + ထိုးမည် bar. Each entry is checked with the server's dry run as it is added (unit
 // break, the user's own per-number limit, balance), and the slip is saved with POST /tickets.
-const _cartHeadStyle = TextStyle(color: Color(0xFF1E1B4B), fontWeight: FontWeight.w700, fontSize: 15);
+const _cartHeadStyle = TextStyle(
+  color: Color(0xFF1E1B4B),
+  fontWeight: FontWeight.w700,
+  fontSize: 15,
+);
 
 class BetScreen extends StatefulWidget {
   final int termId;
@@ -50,17 +54,19 @@ class _BetScreenState extends State<BetScreen> {
 
   int get digits => asInt(betType?['digits']) == 3 ? 3 : 2;
   int get unitPrice => asInt(term?['unit_price']);
-  int get grandUnits => cart.fold(0, (s, e) => s + e.unit.round() * e.numbers.length);
+  int get grandUnits =>
+      cart.fold(0, (s, e) => s + e.unit.round() * e.numbers.length);
   int get grandTotal => grandUnits * unitPrice;
-  double get _discountPct => cart.isNotEmpty ? cart.first.discount : 0.0;
-  int get grandNetTotal => (grandTotal * (1 - _discountPct / 100)).round();
 
   @override
   void initState() {
     super.initState();
     _load();
     // Enforces the close time within 30s even if the user never leaves this screen.
-    _closeTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkClosed());
+    _closeTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _checkClosed(),
+    );
   }
 
   @override
@@ -72,11 +78,19 @@ class _BetScreenState extends State<BetScreen> {
   Future<void> _load() async {
     setState(() => loading = true);
     try {
-      final results = await Future.wait([Api.instance.get('/terms/${widget.termId}'), Api.instance.get('/meta')]);
+      final results = await Future.wait([
+        Api.instance.get('/terms/${widget.termId}'),
+        Api.instance.get('/meta'),
+      ]);
       term = Map<String, dynamic>.from(results[0] as Map);
-      final types = ((results[1] as Map)['bet_types'] as List).map((t) => Map<String, dynamic>.from(t as Map)).toList();
+      final types = ((results[1] as Map)['bet_types'] as List)
+          .map((t) => Map<String, dynamic>.from(t as Map))
+          .toList();
       final want = term!['game'] == '3D' ? 3 : 2;
-      betType = types.firstWhere((t) => asInt(t['digits']) == want, orElse: () => types.first);
+      betType = types.firstWhere(
+        (t) => asInt(t['digits']) == want,
+        orElse: () => types.first,
+      );
       loadError = null;
       _checkClosed();
     } catch (e) {
@@ -89,30 +103,40 @@ class _BetScreenState extends State<BetScreen> {
     final t = term;
     if (t == null) return;
     final expired = !isTermOpen(t);
-    if (expired != timeExpired && mounted) setState(() => timeExpired = expired);
+    if (expired != timeExpired && mounted)
+      setState(() => timeExpired = expired);
   }
 
   List<Map<String, Object>> _entries(List<PatternEntry> list) => [
-        for (final e in list)
-          {
-            'bet_type_id': asInt(betType!['id']),
-            // The server keeps the typed pattern as the group label; the numbers are sent expanded.
-            'input': RegExp(r'^[0-9A-Za-z*]{1,12}$').hasMatch(e.key) ? e.key : e.numbers.first,
-            'numbers': e.numbers,
-            'units': e.unit.round(),
-          },
-      ];
+    for (final e in list)
+      {
+        'bet_type_id': asInt(betType!['id']),
+        // The server keeps the typed pattern as the group label; the numbers are sent expanded.
+        'input': RegExp(r'^[0-9A-Za-z*]{1,12}$').hasMatch(e.key)
+            ? e.key
+            : e.numbers.first,
+        'numbers': e.numbers,
+        'units': e.unit.round(),
+      },
+  ];
 
   // The keypad asks before adding an entry. Only local checks here — nothing is sent to the
   // server while typing; Save sends the slip once and the server checks it then (unit break,
   // Max Unit, hot %, closed numbers, balance). [replacing] is kept for the callers' signature.
-  Future<bool> _checkEntry(List<String> numbers, double unit, {PatternEntry? replacing}) async {
+  Future<bool> _checkEntry(
+    List<String> numbers,
+    double unit, {
+    PatternEntry? replacing,
+  }) async {
     if (unit % 1 != 0) {
       _snack('ယူနစ်ကို ကိန်းပြည့်ဖြင့် ထည့်ပါ', Colors.red);
       return false;
     }
     if (timeExpired) {
-      _snack('ပိတ်ချိန်ရောက်ပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ', Colors.red);
+      _snack(
+        'ပိတ်ချိန်ရောက်ပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ',
+        Colors.red,
+      );
       return false;
     }
     return true;
@@ -127,9 +151,14 @@ class _BetScreenState extends State<BetScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width, maxHeight: MediaQuery.of(context).size.height * 0.72),
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.of(context).size.width,
+        maxHeight: MediaQuery.of(context).size.height * 0.72,
+      ),
       backgroundColor: const Color(0xFFF4F3FF),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
       builder: (ctx) => PatternKeypadSheet(
         digits: digits,
         cart: cart,
@@ -153,7 +182,11 @@ class _BetScreenState extends State<BetScreen> {
   Future<void> _showFullNumbers() async {
     List<Map<String, dynamic>> full;
     try {
-      full = ((await Api.instance.get('/terms/${widget.termId}/full-numbers')) as List).map((r) => Map<String, dynamic>.from(r as Map)).toList();
+      full =
+          ((await Api.instance.get('/terms/${widget.termId}/full-numbers'))
+                  as List)
+              .map((r) => Map<String, dynamic>.from(r as Map))
+              .toList();
     } catch (e) {
       _snack('$e', Colors.red);
       return;
@@ -167,27 +200,52 @@ class _BetScreenState extends State<BetScreen> {
           width: double.maxFinite,
           height: 320,
           child: full.isEmpty
-              ? const Center(child: Text('မရှိပါ', style: TextStyle(color: Colors.grey)))
-              : LayoutBuilder(builder: (ctx, constraints) {
-                  final crossAxisCount = Responsive.columnsForWidth(constraints.maxWidth, idealCellWidth: 68, minCount: 3, maxCount: 8);
-                  return GridView.builder(
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount, mainAxisSpacing: 6, crossAxisSpacing: 6, childAspectRatio: 1.4),
-                    itemCount: full.length,
-                    itemBuilder: (ctx, idx) => Container(
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red),
+              ? const Center(
+                  child: Text('မရှိပါ', style: TextStyle(color: Colors.grey)),
+                )
+              : LayoutBuilder(
+                  builder: (ctx, constraints) {
+                    final crossAxisCount = Responsive.columnsForWidth(
+                      constraints.maxWidth,
+                      idealCellWidth: 68,
+                      minCount: 3,
+                      maxCount: 8,
+                    );
+                    return GridView.builder(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: 6,
+                        crossAxisSpacing: 6,
+                        childAspectRatio: 1.4,
                       ),
-                      alignment: Alignment.center,
-                      child: Text('${full[idx]['number']}',
-                          style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800, fontSize: 14, color: Colors.red)),
-                    ),
-                  );
-                }),
+                      itemCount: full.length,
+                      itemBuilder: (ctx, idx) => Container(
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: .12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${full[idx]['number']}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: Colors.red,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
       ),
     );
   }
@@ -197,16 +255,27 @@ class _BetScreenState extends State<BetScreen> {
     final next = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('ပြင်ရန် — ${e.grouptype != null ? patternLabel(e.key) : e.key}'),
+        title: Text(
+          'ပြင်ရန် — ${e.grouptype != null ? patternLabel(e.key) : e.key}',
+        ),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'ယူနစ်', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'ယူနစ်',
+            border: OutlineInputBorder(),
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text.trim())), child: const Text('OK')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text.trim())),
+            child: const Text('OK'),
+          ),
         ],
       ),
     );
@@ -226,10 +295,18 @@ class _BetScreenState extends State<BetScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Ungroup လုပ်မှာလား?'),
-        content: Text('${patternLabel(e.key)} · ဂဏန်း ${e.numbers.length} လုံးကို တစ်ကွက်ချင်း ခွဲမည်။'),
+        content: Text(
+          '${patternLabel(e.key)} · ဂဏန်း ${e.numbers.length} လုံးကို တစ်ကွက်ချင်း ခွဲမည်။',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Yes'),
+          ),
         ],
       ),
     );
@@ -237,7 +314,14 @@ class _BetScreenState extends State<BetScreen> {
     final idx = cart.indexWhere((item) => identical(item, e));
     if (idx < 0) return;
     final replacements = [
-      for (final n in nums) PatternEntry(key: n, numbers: [n], unit: e.unit, discount: e.discount, note: e.note),
+      for (final n in nums)
+        PatternEntry(
+          key: n,
+          numbers: [n],
+          unit: e.unit,
+          discount: e.discount,
+          note: e.note,
+        ),
     ];
     setState(() {
       expandedEntries.remove(e);
@@ -251,10 +335,18 @@ class _BetScreenState extends State<BetScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Group ဖျက်မှာလား?'),
-          content: Text('${patternLabel(e.key)} · ဂဏန်း ${e.numbers.length} လုံး တစ်ခါတည်း ပျက်ပါမည်။ ခွဲချင်ရင် ဂဏန်းရှေ့ group icon ကို နှိပ်ပါ။'),
+          content: Text(
+            '${patternLabel(e.key)} · ဂဏန်း ${e.numbers.length} လုံး တစ်ခါတည်း ပျက်ပါမည်။ ခွဲချင်ရင် ဂဏန်းရှေ့ group icon ကို နှိပ်ပါ။',
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မလုပ်တော့ပါ')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖျက်မည်')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('မလုပ်တော့ပါ'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ဖျက်မည်'),
+            ),
           ],
         ),
       );
@@ -268,13 +360,17 @@ class _BetScreenState extends State<BetScreen> {
   }
 
   void _toggleExpand(PatternEntry e) => setState(() {
-        if (!expandedEntries.remove(e)) expandedEntries.add(e);
-      });
+    if (!expandedEntries.remove(e)) expandedEntries.add(e);
+  });
 
-  Future<bool> _showSaveConfirmDialog(Session session) async {
+  Future<bool> _showSaveConfirmDialog(Session session, Map<String, dynamic> quote) async {
     final username = '${session.user?['username'] ?? session.name}';
-    final pct = _discountPct;
-    final pctStr = pct % 1 == 0 ? '${pct.toInt()}%' : '${pct.toStringAsFixed(1)}%';
+    final items = (quote['items'] as List? ?? const []).cast<Map>();
+    final discounts = items.map((item) => (item['discount'] as num? ?? 0).toDouble()).toSet();
+    final pctStr = discounts.length == 1
+        ? '${discounts.first % 1 == 0 ? discounts.first.toInt() : discounts.first.toStringAsFixed(1)}%'
+        : discounts.map((pct) => '${pct % 1 == 0 ? pct.toInt() : pct.toStringAsFixed(1)}%').join(', ');
+    final discountAmount = asInt(quote['discount_amount']);
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -286,12 +382,23 @@ class _BetScreenState extends State<BetScreen> {
             _confirmRow('Username', username),
             _confirmRow('ကော်မရှင်', pctStr),
             _confirmRow('Total Unit', session.money(grandUnits)),
-            _confirmRow('ထိုးငွေ (ကော်မရှင်နုတ်)', '${session.money(grandNetTotal)} Ks'),
+            _confirmRow('စုစုပေါင်းထိုးငွေ', '${session.money(asInt(quote['gross_amount']))} Ks'),
+            _confirmRow(
+              'ကော်မရှင်နုတ်ငွေ',
+              '− ${session.money(discountAmount)} Ks',
+            ),
+            _confirmRow('ထိုးငွေ (ကော်မရှင်နုတ်)', '${session.money(asInt(quote['net_amount']))} Ks'),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('OK'),
+          ),
         ],
       ),
     );
@@ -304,7 +411,10 @@ class _BetScreenState extends State<BetScreen> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: const TextStyle(color: Colors.grey)),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        Text(
+          value,
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+        ),
       ],
     ),
   );
@@ -313,19 +423,33 @@ class _BetScreenState extends State<BetScreen> {
     if (busy || cart.isEmpty) return;
     _checkClosed();
     if (timeExpired) {
-      _snack('ပိတ်ချိန်ရောက်သွားပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ', Colors.red);
+      _snack(
+        'ပိတ်ချိန်ရောက်သွားပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ',
+        Colors.red,
+      );
       return;
     }
     final session = context.read<Session>();
-    final confirmed = await _showSaveConfirmDialog(session);
-    if (!mounted || !confirmed) return;
-    setState(() => busy = true);
     try {
-      final ticket = Map<String, dynamic>.from(await Api.instance.post('/tickets', {
+      // Price the exact same entries first. The server owns the user's discount rules, so the
+      // confirmation always shows the effective saved discount rather than a cart default.
+      final quote = Map<String, dynamic>.from(await Api.instance.post('/tickets', {
         'term_id': widget.termId,
         'entries': _entries(cart),
+        'dry_run': true,
         if (asInt(session.user?['sale_over']) == 1) 'save_over': true,
       }) as Map);
+      final confirmed = await _showSaveConfirmDialog(session, quote);
+      if (!mounted || !confirmed) return;
+      setState(() => busy = true);
+      final ticket = Map<String, dynamic>.from(
+        await Api.instance.post('/tickets', {
+              'term_id': widget.termId,
+              'entries': _entries(cart),
+              if (asInt(session.user?['sale_over']) == 1) 'save_over': true,
+            })
+            as Map,
+      );
       // Cleared in place: an open keypad (docked or pop-up) holds this same list and stays open
       // after a save for the next slip.
       cart.clear();
@@ -333,8 +457,12 @@ class _BetScreenState extends State<BetScreen> {
       lastTicket = ticket;
       SoundService.instance.submit();
       await session.refresh();
-      if ((await PrinterSettings.load()).printOnSave) unawaited(_printLastSlip());
-      _snack('Slip #${ticket['slip_no']} သိမ်းပြီးပါပြီ — ${session.money(asInt(ticket['net_amount']))} ကျပ်', Colors.teal);
+      if ((await PrinterSettings.load()).printOnSave)
+        unawaited(_printLastSlip());
+      _snack(
+        'Slip #${ticket['slip_no']} သိမ်းပြီးပါပြီ — ${session.money(asInt(ticket['net_amount']))} ကျပ်',
+        Colors.teal,
+      );
       await _showAdjustments(ticket);
     } catch (e) {
       // The server's checks (break, Max Unit, hot %, balance …) show up here, at Save.
@@ -342,9 +470,20 @@ class _BetScreenState extends State<BetScreen> {
         await showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Row(children: [Icon(Icons.block, color: Colors.red), SizedBox(width: 8), Text('မသိမ်းနိုင်ပါ')]),
+            title: const Row(
+              children: [
+                Icon(Icons.block, color: Colors.red),
+                SizedBox(width: 8),
+                Text('မသိမ်းနိုင်ပါ'),
+              ],
+            ),
             content: Text('$e'),
-            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
           ),
         );
       }
@@ -368,18 +507,34 @@ class _BetScreenState extends State<BetScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('မရဂဏန်းများ'),
         content: SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            for (final a in list)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(text: '${a['number']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  TextSpan(text: ' - ${text(a)}'),
-                ])),
-              ),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final a in list)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${a['number']}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        TextSpan(text: ' - ${text(a)}'),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
       ),
     );
   }
@@ -389,7 +544,11 @@ class _BetScreenState extends State<BetScreen> {
     if (t == null) return;
     final session = context.read<Session>();
     try {
-      await PrinterService.printSaved(t, username: '${session.user?['username'] ?? ''}', money: session.money);
+      await PrinterService.printSaved(
+        t,
+        username: '${session.user?['username'] ?? ''}',
+        money: session.money,
+      );
     } catch (e) {
       _snack('$e', Colors.red);
     }
@@ -400,33 +559,47 @@ class _BetScreenState extends State<BetScreen> {
     if (t == null) return;
     final money = context.read<Session>().money;
     final header = Company.slipHeader((await PrinterSettings.load()).header);
-    await SharePlus.instance.share(ShareParams(text: slipText(t, term: term, header: header, money: money)));
+    await SharePlus.instance.share(
+      ShareParams(
+        text: slipText(t, term: term, header: header, money: money),
+      ),
+    );
   }
 
   void _snack(String message, Color color) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: color));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), backgroundColor: color));
   }
 
   // Back gesture / system back: the first only warns, a second within 2 seconds leaves the sale
   // screen (so a stray swipe doesn't drop a slip being entered). The app bar's ← leaves at once.
   DateTime? _lastBack;
   Future<void> _openSlips() async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SlipsScreen()));
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const SlipsScreen()));
     if (mounted) _load();
   }
 
   void _onBack(bool didPop) {
     if (didPop) return;
     final now = DateTime.now();
-    if (_lastBack != null && now.difference(_lastBack!) < const Duration(seconds: 2)) {
+    if (_lastBack != null &&
+        now.difference(_lastBack!) < const Duration(seconds: 2)) {
       Navigator.of(context).pop();
       return;
     }
     _lastBack = now;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('ထွက်ရန် နောက်တစ်ကြိမ် ပြန်နှိပ်ပါ'), duration: Duration(seconds: 2)));
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('ထွက်ရန် နောက်တစ်ကြိမ် ပြန်နှိပ်ပါ'),
+          duration: Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -438,116 +611,182 @@ class _BetScreenState extends State<BetScreen> {
       onPopInvokedWithResult: (didPop, _) => _onBack(didPop),
       // Dashboard look: indigo gradient behind a transparent app bar; the sale table sits on a white panel.
       child: Scaffold(
-      backgroundColor: Dash.bottom,
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        foregroundColor: Colors.white,
-        leading: BackButton(onPressed: () => Navigator.of(context).pop()),
-        title: Text(t == null ? 'အရောင်း' : '${t['description']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
-        actions: [
-          if (t != null)
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: .18), borderRadius: BorderRadius.circular(30)),
-              child: Text('${session.money(session.balance)} Ks', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
-            ),
-          // စလစ်: the slips screen on top of this one — the cart stays as it is, and the balance
-          // is read again on the way back (a slip may have been cancelled there). The term and the
-          // ledger come in live over the WebSocket, so there is no Refresh button to press.
-          GlassButton(icon: Icons.receipt_long, label: 'စလစ်', onPressed: _openSlips),
-          const SizedBox(width: 12),
-        ],
-      ),
-      floatingActionButton: timeExpired || t == null
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(bottom: 105),
-              child: FloatingActionButton(
-                backgroundColor: Dash.ink,
-                onPressed: _openKeypad,
-                child: const Icon(Icons.keyboard_alt_outlined, color: Colors.white),
-              ),
-            ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      bottomSheet: keypadDocked && showDockedKeypad && !timeExpired
-          ? Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFF4F3FF),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-              ),
-              // Tall enough for every key row at full size on a normal phone; on a shorter
-              // screen the keypad scales itself down to what is here (PatternKeypadSheet).
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.72),
-              child: PatternKeypadSheet(
-                digits: digits,
-                cart: cart,
-                onChanged: () => setState(() {}),
-                checkBreakLimit: _checkEntry,
-                onShowFullNumbers: _showFullNumbers,
-                docked: true,
-                onToggleDock: () => setState(() => keypadDocked = false),
-                onSubmitSale: submit,
-              ),
-            )
-          : null,
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Dash.top, Dash.bottom]),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: loading
-          ? const Center(child: CircularProgressIndicator(color: Colors.white))
-          : loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.cloud_off, color: Dash.red, size: 40),
-                      const SizedBox(height: 10),
-                      Text(loadError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Dash.ink), onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('ပြန်ကြိုးစားရန်')),
-                    ]),
+        backgroundColor: Dash.bottom,
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          leading: BackButton(onPressed: () => Navigator.of(context).pop()),
+          title: Text(
+            t == null ? 'အရောင်း' : '${t['description']}',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            if (t != null)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: .18),
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                child: Text(
+                  '${session.money(session.balance)} Ks',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
                   ),
-                )
-              : Column(children: [
-                  if (term != null) HotMarquee(term: term!),
-                  if (timeExpired)
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [Colors.red.shade800, Colors.red]),
-                        borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            // စလစ်: the slips screen on top of this one — the cart stays as it is, and the balance
+            // is read again on the way back (a slip may have been cancelled there). The term and the
+            // ledger come in live over the WebSocket, so there is no Refresh button to press.
+            GlassButton(
+              icon: Icons.receipt_long,
+              label: 'စလစ်',
+              onPressed: _openSlips,
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+        floatingActionButton: timeExpired || t == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 105),
+                child: FloatingActionButton(
+                  backgroundColor: Dash.ink,
+                  onPressed: _openKeypad,
+                  child: const Icon(
+                    Icons.keyboard_alt_outlined,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+        bottomSheet: keypadDocked && showDockedKeypad && !timeExpired
+            ? Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF4F3FF),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(18),
+                  ),
+                ),
+                // Tall enough for every key row at full size on a normal phone; on a shorter
+                // screen the keypad scales itself down to what is here (PatternKeypadSheet).
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.72,
+                ),
+                child: PatternKeypadSheet(
+                  digits: digits,
+                  cart: cart,
+                  onChanged: () => setState(() {}),
+                  checkBreakLimit: _checkEntry,
+                  onShowFullNumbers: _showFullNumbers,
+                  docked: true,
+                  onToggleDock: () => setState(() => keypadDocked = false),
+                  onSubmitSale: submit,
+                ),
+              )
+            : null,
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Dash.top, Dash.bottom],
+            ),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  )
+                : loadError != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.cloud_off,
+                            color: Dash.red,
+                            size: 40,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            loadError!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Dash.ink,
+                            ),
+                            onPressed: _load,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('ပြန်ကြိုးစားရန်'),
+                          ),
+                        ],
                       ),
-                      child: const Text('🔴 ပိတ်ချိန်ရောက်ပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                     ),
-                  // Term strip: type, unit price, closing countdown.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                    child: Container(
-                      height: 46,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: Dash.glassBox(radius: 16),
-                      child: Row(children: [
-                        GameCircle('${t?['game']}', radius: 14),
-                        const SizedBox(width: 8),
-                        Text('${betType?['description'] ?? ''}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                        // No unit price or time-to-close in this header.
-                      ]),
-                    ),
+                  )
+                : Column(
+                    children: [
+                      if (term != null) HotMarquee(term: term!),
+                      if (timeExpired)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.red.shade800, Colors.red],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            '🔴 ပိတ်ချိန်ရောက်ပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      // Term strip: type, unit price, closing countdown.
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                        child: Container(
+                          height: 46,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: Dash.glassBox(radius: 16),
+                          child: Row(
+                            children: [
+                              GameCircle('${t?['game']}', radius: 14),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${betType?['description'] ?? ''}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              // No unit price or time-to-close in this header.
+                            ],
+                          ),
+                        ),
+                      ),
+                      Expanded(child: _saleTable(session)),
+                    ],
                   ),
-                  Expanded(child: _saleTable(session)),
-                ]),
+          ),
         ),
-      ),
       ),
     );
   }
@@ -557,147 +796,294 @@ class _BetScreenState extends State<BetScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
       clipBehavior: Clip.antiAlias,
-      decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-      child: Column(children: [
-      Container(
-        height: 40,
-        color: const Color(0xFFE4E4FB),
-        child: const Row(children: [
-          Expanded(flex: 1, child: Center(child: Text('စဥ်', style: _cartHeadStyle))),
-          Expanded(flex: 3, child: Center(child: Text('ဂဏန်း', style: _cartHeadStyle))),
-          Expanded(flex: 3, child: Center(child: Text('ယူနစ်', style: _cartHeadStyle))),
-          Expanded(flex: 3, child: Center(child: Text('ပြင်/ဖျက်', style: _cartHeadStyle))),
-        ]),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
-      Expanded(
-        child: cart.isEmpty
-            ? Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.keyboard_alt_outlined, size: 56, color: Color(0xFFC7C5F0)),
-                  const SizedBox(height: 10),
-                  Text('ဂဏန်းထည့်ရန် အောက်ခြေ ခလုတ်ကို နှိပ်ပါ',
-                      style: const TextStyle(color: Color(0xFF8B88C9), fontSize: 13.5, fontWeight: FontWeight.w600)),
-                ]),
-              )
-            : ListView.separated(
-                itemCount: cart.length,
-                separatorBuilder: (ctx, i) => const Divider(height: 1, color: Color(0xFFE4E4FB)),
-                itemBuilder: (ctx, i) {
-                  final idx = cart.length - 1 - i;
-                  final e = cart[idx];
-                  final label = e.grouptype != null ? patternLabel(e.key) : e.key;
-                  final expanded = expandedEntries.contains(e);
-                  return Container(
-                    color: i % 2 == 0 ? const Color(0xFFF4F3FF) : Colors.white,
-                    child: Column(children: [
-                      SizedBox(
-                        height: 54,
-                        child: Row(children: [
-                          Expanded(flex: 1, child: Center(child: Text('${idx + 1}', style: const TextStyle(fontSize: 17)))),
-                          Expanded(
-                            flex: 3,
-                            child: Center(
-                              child: Row(children: [
-                                if (e.numbers.length > 1) ...[
-                                  InkWell(
-                                    onTap: () => _ungroupEntry(e),
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(4),
-                                      child: Icon(Icons.link, size: 18, color: Color(0xFF4F46E5)),
+      child: Column(
+        children: [
+          Container(
+            height: 40,
+            color: const Color(0xFFE4E4FB),
+            child: const Row(
+              children: [
+                Expanded(
+                  flex: 1,
+                  child: Center(child: Text('စဥ်', style: _cartHeadStyle)),
+                ),
+                Expanded(
+                  flex: 3,
+                  child: Center(child: Text('ဂဏန်း', style: _cartHeadStyle)),
+                ),
+                Expanded(
+                  flex: 3,
+                  child: Center(child: Text('ယူနစ်', style: _cartHeadStyle)),
+                ),
+                Expanded(
+                  flex: 3,
+                  child: Center(
+                    child: Text('ပြင်/ဖျက်', style: _cartHeadStyle),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: cart.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.keyboard_alt_outlined,
+                          size: 56,
+                          color: Color(0xFFC7C5F0),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'ဂဏန်းထည့်ရန် အောက်ခြေ ခလုတ်ကို နှိပ်ပါ',
+                          style: const TextStyle(
+                            color: Color(0xFF8B88C9),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: cart.length,
+                    separatorBuilder: (ctx, i) =>
+                        const Divider(height: 1, color: Color(0xFFE4E4FB)),
+                    itemBuilder: (ctx, i) {
+                      final idx = cart.length - 1 - i;
+                      final e = cart[idx];
+                      final label = e.grouptype != null
+                          ? patternLabel(e.key)
+                          : e.key;
+                      final expanded = expandedEntries.contains(e);
+                      return Container(
+                        color: i % 2 == 0
+                            ? const Color(0xFFF4F3FF)
+                            : Colors.white,
+                        child: Column(
+                          children: [
+                            SizedBox(
+                              height: 54,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 1,
+                                    child: Center(
+                                      child: Text(
+                                        '${idx + 1}',
+                                        style: const TextStyle(fontSize: 17),
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(width: 3),
-                                ],
-                                Flexible(
-                                  child: GestureDetector(
-                                    onTap: e.numbers.length > 1 ? () => _toggleExpand(e) : null,
-                                    child: Text(e.numbers.length > 1 ? '$label (${e.numbers.length})' : label,
-                                        overflow: TextOverflow.ellipsis, maxLines: 1, style: numberStyle(fontSize: 20)),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Center(
+                                      child: Row(
+                                        children: [
+                                          if (e.numbers.length > 1) ...[
+                                            InkWell(
+                                              onTap: () => _ungroupEntry(e),
+                                              child: const Padding(
+                                                padding: EdgeInsets.all(4),
+                                                child: Icon(
+                                                  Icons.link,
+                                                  size: 18,
+                                                  color: Color(0xFF4F46E5),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 3),
+                                          ],
+                                          Flexible(
+                                            child: GestureDetector(
+                                              onTap: e.numbers.length > 1
+                                                  ? () => _toggleExpand(e)
+                                                  : null,
+                                              child: Text(
+                                                e.numbers.length > 1
+                                                    ? '$label (${e.numbers.length})'
+                                                    : label,
+                                                overflow: TextOverflow.ellipsis,
+                                                maxLines: 1,
+                                                style: numberStyle(
+                                                  fontSize: 20,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ]),
-                            ),
-                          ),
-                          Expanded(
-                            flex: 3,
-                            child: Center(
-                              child: Text(session.money(e.unit.round()), style: numberStyle(fontSize: 20)),
-                            ),
-                          ),
-                          Expanded(
-                            flex: 3,
-                            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                              InkWell(onTap: () => _editEntry(e), child: const Icon(Icons.edit_note_outlined, color: Color(0xFF4F46E5), size: 28)),
-                              const SizedBox(width: 8),
-                              InkWell(onTap: () => _deleteEntry(e), child: const Icon(Icons.delete, color: Colors.red, size: 28)),
-                            ]),
-                          ),
-                        ]),
-                      ),
-                      if (expanded)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                          child: Wrap(spacing: 6, runSpacing: 6, children: [
-                            for (final num in e.numbers)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(color: const Color(0xFFE4E4FB), borderRadius: BorderRadius.circular(20)),
-                                child: Text(num, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700, fontSize: 16)),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Center(
+                                      child: Text(
+                                        session.money(e.unit.round()),
+                                        style: numberStyle(fontSize: 20),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        InkWell(
+                                          onTap: () => _editEntry(e),
+                                          child: const Icon(
+                                            Icons.edit_note_outlined,
+                                            color: Color(0xFF4F46E5),
+                                            size: 28,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        InkWell(
+                                          onTap: () => _deleteEntry(e),
+                                          child: const Icon(
+                                            Icons.delete,
+                                            color: Colors.red,
+                                            size: 28,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                          ]),
+                            ),
+                            if (expanded)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  12,
+                                  8,
+                                ),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final num in e.numbers)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE4E4FB),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          num,
+                                          style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
-                    ]),
-                  );
-                },
+                      );
+                    },
+                  ),
+          ),
+          const Divider(height: 1, color: Color(0xFFC7C5F0)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            color: const Color(0xFFF4F3FF),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.send,
+                    color: lastTicket != null
+                        ? const Color(0xFF4F46E5)
+                        : Colors.grey.shade400,
+                    size: 20,
+                  ),
+                  tooltip: lastTicket != null
+                      ? 'နောက်ဆုံး Slip #${lastTicket!['slip_no']} ပို့ရန်'
+                      : 'ပို့ရန် Slip မရှိသေးပါ',
+                  onPressed: lastTicket == null ? null : _sendLastSlip,
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  icon: Icon(
+                    Icons.print,
+                    color: lastTicket != null
+                        ? const Color(0xFF1E1B4B)
+                        : Colors.grey.shade400,
+                    size: 20,
+                  ),
+                  tooltip: lastTicket != null
+                      ? 'နောက်ဆုံး Slip #${lastTicket!['slip_no']} ပရင့်ထုတ်ရန်'
+                      : 'ပရင့်ထုတ်ရန် Slip မရှိသေးပါ',
+                  onPressed: lastTicket == null ? null : _printLastSlip,
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.grid_on, color: Colors.red, size: 20),
+                  tooltip: 'ဘရိတ်ပြည့်နေသော ဂဏန်းများ',
+                  onPressed: _showFullNumbers,
+                  visualDensity: VisualDensity.compact,
+                ),
+                const Spacer(),
+                Text(
+                  'ယူနစ် ${session.money(grandUnits)}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF1E1B4B),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFFEEF0FF), Color(0xFFE4E4FB)],
               ),
+            ),
+            child: Row(
+              children: [
+                const Text(
+                  'စုစုပေါင်း',
+                  style: TextStyle(
+                    color: Color(0xFF1E1B4B),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${session.money(grandTotal)} Ks',
+                  style: const TextStyle(
+                    color: Color(0xFF1E1B4B),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-      const Divider(height: 1, color: Color(0xFFC7C5F0)),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        color: const Color(0xFFF4F3FF),
-        child: Row(children: [
-          IconButton(
-            icon: Icon(Icons.send, color: lastTicket != null ? const Color(0xFF4F46E5) : Colors.grey.shade400, size: 20),
-            tooltip: lastTicket != null ? 'နောက်ဆုံး Slip #${lastTicket!['slip_no']} ပို့ရန်' : 'ပို့ရန် Slip မရှိသေးပါ',
-            onPressed: lastTicket == null ? null : _sendLastSlip,
-            visualDensity: VisualDensity.compact,
-          ),
-          IconButton(
-            icon: Icon(Icons.print, color: lastTicket != null ? const Color(0xFF1E1B4B) : Colors.grey.shade400, size: 20),
-            tooltip: lastTicket != null ? 'နောက်ဆုံး Slip #${lastTicket!['slip_no']} ပရင့်ထုတ်ရန်' : 'ပရင့်ထုတ်ရန် Slip မရှိသေးပါ',
-            onPressed: lastTicket == null ? null : _printLastSlip,
-            visualDensity: VisualDensity.compact,
-          ),
-          IconButton(
-            icon: const Icon(Icons.grid_on, color: Colors.red, size: 20),
-            tooltip: 'ဘရိတ်ပြည့်နေသော ဂဏန်းများ',
-            onPressed: _showFullNumbers,
-            visualDensity: VisualDensity.compact,
-          ),
-          const Spacer(),
-          Text('ယူနစ် ${session.money(grandUnits)}', style: const TextStyle(fontSize: 12.5, color: Color(0xFF1E1B4B), fontWeight: FontWeight.w600)),
-        ]),
-      ),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFEEF0FF), Color(0xFFE4E4FB)])),
-        child: Row(children: [
-          const Text('စုစုပေါင်း', style: TextStyle(color: Color(0xFF1E1B4B), fontWeight: FontWeight.w700)),
-          const Spacer(),
-          Text('${session.money(grandTotal)} Ks', style: const TextStyle(color: Color(0xFF1E1B4B), fontWeight: FontWeight.w900, fontSize: 16)),
-          const SizedBox(width: 14),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: Dash.ink, shape: const StadiumBorder()),
-            onPressed: (busy || cart.isEmpty || timeExpired) ? null : submit,
-            icon: busy
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.save),
-            label: const Text('ထိုးမည်'),
-          ),
-        ]),
-      ),
-    ]),
     );
   }
 }

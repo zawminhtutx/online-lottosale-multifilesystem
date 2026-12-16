@@ -43,16 +43,22 @@ class BigKey extends StatelessWidget {
       child: SizedBox(
         height: height,
         // Keypad keys in Poppins Light 300 (Myanmar labels fall back to the system font).
-        child: Center(child: Text(text, style: numberStyle(color: textColor, fontSize: fontSize))),
+        child: Center(
+          child: Text(
+            text,
+            style: numberStyle(color: textColor, fontSize: fontSize),
+          ),
+        ),
       ),
     );
     if (onLongPress != null) {
       child = RawGestureDetector(
         gestures: {
-          LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            () => LongPressGestureRecognizer(duration: longPressDuration),
-            (instance) => instance.onLongPress = onLongPress,
-          ),
+          LongPressGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+                () => LongPressGestureRecognizer(duration: longPressDuration),
+                (instance) => instance.onLongPress = onLongPress,
+              ),
         },
         child: child,
       );

@@ -25,6 +25,7 @@ class BoogyiHandLayout extends StatelessWidget {
   final bool faceDown;
   final VoidCallback? onTap;
   final int? poke;
+
   /// e.g. ဘူကြီး / ဘူးလေး — overrides "$poke ပေါက်" when set.
   final String? handLabel;
   final bool doubled;
@@ -46,49 +47,71 @@ class BoogyiHandLayout extends StatelessWidget {
       child: SizedBox(
         width: width,
         height: height,
-        child: Stack(alignment: Alignment.topCenter, clipBehavior: Clip.none, children: [
-          if (topCards.isNotEmpty)
-            Positioned(
-              top: 0,
-              child: _row(topCards, cardHeight * (compact ? .9 : 1)),
-            ),
-          if (bottomCards.isNotEmpty)
-            Positioned(
-              top: overlap,
-              child: _row(bottomCards, cardHeight),
-            ),
-          if (multLabel != null)
-            Positioned(
-              right: 0,
-              top: overlap + cardHeight * .35,
-              child: Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(colors: mult >= 5
-                      ? const [Color(0xffff6b7a), Color(0xffbe394d)]
-                      : const [Color(0xffffb347), Color(0xffff7a18)]),
-                  border: Border.all(color: Colors.white, width: 1.5),
-                ),
-                child: Text(multLabel, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
+        child: Stack(
+          alignment: Alignment.topCenter,
+          clipBehavior: Clip.none,
+          children: [
+            if (topCards.isNotEmpty)
+              Positioned(
+                top: 0,
+                child: _row(topCards, cardHeight * (compact ? .9 : 1)),
               ),
-            ),
-          if (label != null)
-            Positioned(
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  gradient: const LinearGradient(colors: [Color(0xffe8c15a), Color(0xffc9942a)]),
-                  border: Border.all(color: Colors.white70),
+            if (bottomCards.isNotEmpty)
+              Positioned(top: overlap, child: _row(bottomCards, cardHeight)),
+            if (multLabel != null)
+              Positioned(
+                right: 0,
+                top: overlap + cardHeight * .35,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      colors: mult >= 5
+                          ? const [Color(0xffff6b7a), Color(0xffbe394d)]
+                          : const [Color(0xffffb347), Color(0xffff7a18)],
+                    ),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Text(
+                    multLabel,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                 ),
-                child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
               ),
-            ),
-        ]),
+            if (label != null)
+              Positioned(
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xffe8c15a), Color(0xffc9942a)],
+                    ),
+                    border: Border.all(color: Colors.white70),
+                  ),
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -99,18 +122,21 @@ class BoogyiHandLayout extends StatelessWidget {
     return SizedBox(
       width: width,
       height: height,
-      child: Stack(children: [
-        for (var i = 0; i < cards.length; i++)
-          Positioned(
-            left: i * step,
-            child: faceDown
-                ? PlayingCardView(card: null, height: height)
-                : PlayingCardView(card: cards[i], height: height),
-          ),
-      ]),
+      child: Stack(
+        children: [
+          for (var i = 0; i < cards.length; i++)
+            Positioned(
+              left: i * step,
+              child: faceDown
+                  ? PlayingCardView(card: null, height: height)
+                  : PlayingCardView(card: cards[i], height: height),
+            ),
+        ],
+      ),
     );
   }
 }
 
 /// Seats around the oval felt edge (viewer at bottom).
-Alignment boogyiSeatPosition(int index, int count) => tableOpponentSeat(index, count);
+Alignment boogyiSeatPosition(int index, int count) =>
+    tableOpponentSeat(index, count);

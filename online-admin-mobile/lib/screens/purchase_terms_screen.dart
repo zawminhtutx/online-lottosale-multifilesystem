@@ -5,10 +5,9 @@ import 'package:flutter/material.dart';
 import '../services/api.dart';
 import '../services/format.dart';
 import '../widgets/common.dart';
-import 'term_detail_screen.dart';
+import 'bet_screen.dart';
 
-// Purchase screen: lists open/closed terms so the master can buy excess units from another dealer.
-// Works the same as ActiveTermsScreen but taps open TermDetailScreen(purchaseMode: true).
+// Purchase uses the same keypad and cart as a sale. Only its dealer picker and teal colour differ.
 class PurchaseTermsScreen extends StatefulWidget {
   const PurchaseTermsScreen({super.key});
 
@@ -49,7 +48,7 @@ class _PurchaseTermsScreenState extends State<PurchaseTermsScreen> {
 
   Future<void> _openPurchase(Map<String, dynamic> t) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => TermDetailScreen(termId: asInt(t['id']), purchaseMode: true)),
+      MaterialPageRoute(builder: (_) => BetScreen(termId: asInt(t['id']), purchaseMode: true)),
     );
     _load(quiet: true);
   }

@@ -28,8 +28,8 @@ class ShanSeatFrame extends StatelessWidget {
     final points = bot
         ? null
         : member['points'] is num
-            ? (member['points'] as num).toInt()
-            : null;
+        ? (member['points'] as num).toInt()
+        : null;
     final username = '${member['username'] ?? ''}';
     return SizedBox(
       width: width,
@@ -51,7 +51,10 @@ class ShanSeatFrame extends StatelessWidget {
                   ),
                   boxShadow: [
                     if (isBanker)
-                      BoxShadow(color: ShanPalette.gold.withValues(alpha: .45), blurRadius: 10),
+                      BoxShadow(
+                        color: ShanPalette.gold.withValues(alpha: .45),
+                        blurRadius: 10,
+                      ),
                   ],
                 ),
                 child: PlayerAvatar(
@@ -59,13 +62,19 @@ class ShanSeatFrame extends StatelessWidget {
                   username: member['username'],
                   isBot: bot,
                   radius: 17,
-                  backgroundColor: isBanker ? const Color(0xffffd76a) : const Color(0xffd0a75f),
+                  backgroundColor: isBanker
+                      ? const Color(0xffffd76a)
+                      : const Color(0xffd0a75f),
                 ),
               ),
               if (isBanker)
                 const Positioned(
                   top: -10,
-                  child: Icon(Icons.workspace_premium, color: ShanPalette.gold, size: 18),
+                  child: Icon(
+                    Icons.workspace_premium,
+                    color: ShanPalette.gold,
+                    size: 18,
+                  ),
                 ),
             ],
           ),
@@ -94,7 +103,9 @@ class ShanSeatFrame extends StatelessWidget {
               decoration: BoxDecoration(
                 color: const Color(0xcc0d2420),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ShanPalette.gold.withValues(alpha: .4)),
+                border: Border.all(
+                  color: ShanPalette.gold.withValues(alpha: .4),
+                ),
               ),
               child: Text(
                 '${shanPointLabel(points)} pt',
@@ -113,7 +124,9 @@ class ShanSeatFrame extends StatelessWidget {
               decoration: BoxDecoration(
                 color: const Color(0xcc1a3d2a),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ShanPalette.chipGold.withValues(alpha: .6)),
+                border: Border.all(
+                  color: ShanPalette.chipGold.withValues(alpha: .6),
+                ),
               ),
               child: Text(
                 'ထိုး $stake',

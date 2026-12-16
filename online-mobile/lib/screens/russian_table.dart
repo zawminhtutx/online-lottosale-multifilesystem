@@ -74,6 +74,7 @@ class RussianTable extends StatelessWidget {
   final bool canSubmit;
   final int? myPoints;
   final bool showFoulWarning;
+
   /// 0 = all backs, 1 = အပေါ်, 2 = အလယ်, 3 = အောက်. Showdown reveals one row per call.
   final int revealThrough;
 
@@ -92,20 +93,34 @@ class RussianTable extends StatelessWidget {
   }
 
   bool get _foul => showFoulWarning && check?['foul'] == true;
-  List<Map> get _waitingSeats => members.whereType<Map>()
+  List<Map> get _waitingSeats => members
+      .whereType<Map>()
       .where((member) => member['id'] != null)
-      .map((member) => <String, dynamic>{'user_id': member['id'], 'bot': member['is_bot'] == true || member['bot'] == true})
+      .map(
+        (member) => <String, dynamic>{
+          'user_id': member['id'],
+          'bot': member['is_bot'] == true || member['bot'] == true,
+        },
+      )
       .toList();
-  List<Map> get _others => (game == null ? _waitingSeats : ((game?['seats'] as List?) ?? const []).cast<Map>())
-      .cast<Map>()
-      .where((seat) => seat['user_id'] != userId)
-      .toList();
+  List<Map> get _others =>
+      (game == null
+              ? _waitingSeats
+              : ((game?['seats'] as List?) ?? const []).cast<Map>())
+          .cast<Map>()
+          .where((seat) => seat['user_id'] != userId)
+          .toList();
 
   @override
   Widget build(BuildContext context) => Container(
     decoration: GameTableStyle.backgroundFor(GameTableKind.russian),
     child: Padding(
-      padding: EdgeInsets.fromLTRB(10, arrangeOpen ? 4 : 38, 10, arrangeOpen ? 0 : 6),
+      padding: EdgeInsets.fromLTRB(
+        10,
+        arrangeOpen ? 4 : 38,
+        10,
+        arrangeOpen ? 0 : 6,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Thirteen cards to place and thirteen to hold is twice what the other two tables carry, so
@@ -121,7 +136,11 @@ class RussianTable extends StatelessWidget {
                 right: constraints.maxWidth * .1,
                 bottom: game != null && !_revealed ? 0 : railCard * .45,
                 child: Container(
-                  decoration: GameTableStyle.felt(GameTableKind.russian, constraints.maxWidth, constraints.maxHeight),
+                  decoration: GameTableStyle.felt(
+                    GameTableKind.russian,
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                  ),
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(14, 6, 14, railCard * .7),
                     child: game == null
@@ -162,7 +181,8 @@ class RussianTable extends StatelessWidget {
                     alignment: tableOpponentSeat(i, _others.length),
                     child: _showdownSeat(_others[i]),
                   ),
-                for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
+                for (final seat
+                    in ((game?['seats'] as List?) ?? const []).cast<Map>())
                   if (seat['user_id'] == userId)
                     Align(
                       alignment: Alignment.bottomCenter,
@@ -183,26 +203,43 @@ class RussianTable extends StatelessWidget {
                     alignment: _feltSpot(tableOpponentSeat(i, _others.length)),
                     child: GestureDetector(
                       onTap: () => onShowSeat?.call(_others[i]),
-                      child: _compareStack(_others[i], (constraints.maxHeight * .09).clamp(20.0, 28.0)),
+                      child: _compareStack(
+                        _others[i],
+                        (constraints.maxHeight * .09).clamp(20.0, 28.0),
+                      ),
                     ),
                   ),
 
               if (_revealed)
-                for (final seat in ((game?['seats'] as List?) ?? const []).cast<Map>())
+                for (final seat
+                    in ((game?['seats'] as List?) ?? const []).cast<Map>())
                   if (seat['user_id'] == userId)
                     Align(
-                      alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true, close: true),
+                      alignment: cardsBesideAvatar(
+                        Alignment.bottomCenter,
+                        viewer: true,
+                        close: true,
+                      ),
                       child: GestureDetector(
                         onTap: () => onShowSeat?.call(seat),
-                        child: _compareStack(seat, (constraints.maxHeight * .11).clamp(24.0, 34.0)),
+                        child: _compareStack(
+                          seat,
+                          (constraints.maxHeight * .11).clamp(24.0, 34.0),
+                        ),
                       ),
                     ),
 
               // ၃ + ၅ + ၅ beside the player's portrait. The center stays open.
               if (game != null && !_revealed && !arrangeOpen)
                 Align(
-                  alignment: cardsBesideAvatar(Alignment.bottomCenter, viewer: true, close: true),
-                  child: _dealPreview((constraints.maxHeight * .12).clamp(30.0, 42.0)),
+                  alignment: cardsBesideAvatar(
+                    Alignment.bottomCenter,
+                    viewer: true,
+                    close: true,
+                  ),
+                  child: _dealPreview(
+                    (constraints.maxHeight * .12).clamp(30.0, 42.0),
+                  ),
                 ),
 
               // Card arrangement gets its own dimmed panel, like the game this table is based on.
@@ -255,16 +292,24 @@ class RussianTable extends StatelessWidget {
       key: const ValueKey('russian-stacked-hands'),
       width: stackWidth,
       height: card + rowStep * 2,
-      child: Stack(clipBehavior: Clip.none, children: [
-        for (var i = 0; i < russianTiers.length; i++)
-          Positioned(
-            key: ValueKey('russian-tier-${russianTiers[i].tier}'),
-            top: i * rowStep,
-            left: 0,
-            width: stackWidth,
-            child: Center(child: _fan(hands[russianTiers[i].tier] ?? const <RussianCard>[], card)),
-          ),
-      ]),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < russianTiers.length; i++)
+            Positioned(
+              key: ValueKey('russian-tier-${russianTiers[i].tier}'),
+              top: i * rowStep,
+              left: 0,
+              width: stackWidth,
+              child: Center(
+                child: _fan(
+                  hands[russianTiers[i].tier] ?? const <RussianCard>[],
+                  card,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -274,28 +319,50 @@ class RussianTable extends StatelessWidget {
     return SizedBox(
       width: width + (cards.isEmpty ? 0 : cards.length - 1) * step,
       height: height,
-      child: Stack(clipBehavior: Clip.none, children: [
-        for (var i = 0; i < cards.length; i++)
-          Positioned(left: i * step, top: 0, child: Transform.rotate(
-            key: ValueKey('russian-fan-card-$i'),
-            angle: (i - (cards.length - 1) / 2) * .035,
-            alignment: Alignment.bottomCenter,
-            child: _card(cards[i], height: height))),
-      ]),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < cards.length; i++)
+            Positioned(
+              left: i * step,
+              top: 0,
+              child: Transform.rotate(
+                key: ValueKey('russian-fan-card-$i'),
+                angle: (i - (cards.length - 1) / 2) * .035,
+                alignment: Alignment.bottomCenter,
+                child: _card(cards[i], height: height),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _tableCenter() => Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-    const Text('ရာရှင် · ပတ်လည်ရှင်း', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-    const SizedBox(height: 5),
-    if (seconds != null) _timer(_timeLabel(seconds!), warn: seconds! <= 10),
-    if (_rates != null) ...[
+  Widget _tableCenter() => Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Text(
+        'ရာရှင် · ပတ်လည်ရှင်း',
+        style: TextStyle(
+          color: Colors.white70,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
       const SizedBox(height: 5),
-      _chip('အပေါ် ${_rates!['top']} · အလယ် ${_rates!['middle']} · အောက် ${_rates!['bottom']}'),
+      if (seconds != null) _timer(_timeLabel(seconds!), warn: seconds! <= 10),
+      if (_rates != null) ...[
+        const SizedBox(height: 5),
+        _chip(
+          'အပေါ် ${_rates!['top']} · အလယ် ${_rates!['middle']} · အောက် ${_rates!['bottom']}',
+        ),
+      ],
     ],
-  ]);
+  );
 
-  String _timeLabel(int seconds) => '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
+  String _timeLabel(int seconds) =>
+      '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
 
   Widget _arrangeBackdrop() => Center(
     child: Column(
@@ -326,7 +393,11 @@ class RussianTable extends StatelessWidget {
             borderRadius: BorderRadius.circular(13),
             border: Border.all(color: const Color(0xffd74f5d), width: 2),
             boxShadow: const [
-              BoxShadow(color: Color(0x997d2638), blurRadius: 20, spreadRadius: 2),
+              BoxShadow(
+                color: Color(0x997d2638),
+                blurRadius: 20,
+                spreadRadius: 2,
+              ),
             ],
           ),
           child: Column(
@@ -412,24 +483,31 @@ class RussianTable extends StatelessWidget {
               ],
               Align(
                 alignment: Alignment.centerRight,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                OutlinedButton.icon(onPressed: onSuggest, icon: const Icon(Icons.auto_fix_high, size: 18), label: const Text('ဖဲစီ')),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: canSubmit ? onDone : null,
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text('ပြီးပြီ'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffbe394d),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 7,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onSuggest,
+                      icon: const Icon(Icons.auto_fix_high, size: 18),
+                      label: const Text('ဖဲစီ'),
                     ),
-                    visualDensity: VisualDensity.compact,
-                  ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: canSubmit ? onDone : null,
+                      icon: const Icon(Icons.check_circle_outline, size: 18),
+                      label: const Text('ပြီးပြီ'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xffbe394d),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 7,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
                 ),
-                ]),
               ),
             ],
           ),
@@ -488,10 +566,25 @@ class RussianTable extends StatelessWidget {
     decoration: BoxDecoration(
       shape: BoxShape.circle,
       color: const Color(0xff0a1920),
-      border: Border.all(color: warn ? const Color(0xffff6f66) : const Color(0xff55d987), width: 2),
-      boxShadow: [BoxShadow(color: warn ? const Color(0x66ff4f4f) : const Color(0x4455d987), blurRadius: 8)],
+      border: Border.all(
+        color: warn ? const Color(0xffff6f66) : const Color(0xff55d987),
+        width: 2,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: warn ? const Color(0x66ff4f4f) : const Color(0x4455d987),
+          blurRadius: 8,
+        ),
+      ],
     ),
-    child: Text(label, style: TextStyle(color: warn ? const Color(0xffff8179) : const Color(0xff71ee9c), fontWeight: FontWeight.w900, fontSize: 11)),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: warn ? const Color(0xffff8179) : const Color(0xff71ee9c),
+        fontWeight: FontWeight.w900,
+        fontSize: 11,
+      ),
+    ),
   );
 
   // ---------------------------------------------------------------- three-tier arrangement
@@ -507,7 +600,9 @@ class RussianTable extends StatelessWidget {
         ? 0
         : (room < lifted.length ? room : lifted.length);
     final movingFromOtherTier = arrangement.placed.any(
-      (card) => lifted.contains(russianCardKey(card)) && arrangement.tierOf(card) != tier,
+      (card) =>
+          lifted.contains(russianCardKey(card)) &&
+          arrangement.tierOf(card) != tier,
     );
     final hint = check == null
         ? null
@@ -522,7 +617,9 @@ class RussianTable extends StatelessWidget {
               arrangement.tierOf(details.data) != null),
       onAcceptWithDetails: (details) => onDropCard?.call(details.data, tier),
       builder: (context, candidates, rejected) => GestureDetector(
-        onTap: taking > 0 || movingFromOtherTier ? () => onPlaceTier(tier) : null,
+        onTap: taking > 0 || movingFromOtherTier
+            ? () => onPlaceTier(tier)
+            : null,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 1.5),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -537,7 +634,7 @@ class RussianTable extends StatelessWidget {
               color: candidates.isNotEmpty
                   ? const Color(0xffff9b85)
                   : taking > 0
-                        ? const Color(0xffffa0a9)
+                  ? const Color(0xffffa0a9)
                   : _foul && full
                   ? const Color(0xffff615f)
                   : const Color(0xffbf4a5a),
@@ -586,31 +683,42 @@ class RussianTable extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 2.5),
                   child: TweenAnimationBuilder<double>(
                     tween: Tween(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic,
-                    builder: (context, value, child) => Opacity(opacity: value,
-                      child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child)),
-                    child: DragTarget<RussianCard>(
-                    onWillAcceptWithDetails: (details) => arrangement.tierOf(details.data) != null && !russianSameCard(details.data, placed),
-                    onAcceptWithDetails: (details) => onSwapCards?.call(details.data, placed),
-                    builder: (context, candidates, rejected) => Draggable<RussianCard>(
-                    data: placed,
-                    feedback: Material(
-                      color: Colors.transparent,
-                      child: _card(placed, height: card * 1.3),
-                    ),
-                    childWhenDragging: Opacity(
-                      opacity: .35,
-                      child: _card(placed, height: card),
-                    ),
-                    child: GestureDetector(
-                      onTap: () => onTakeBack(placed),
-                      child: _card(
-                        placed,
-                        height: card,
-                        lifted: lifted.contains(russianCardKey(placed)),
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, value, child) => Opacity(
+                      opacity: value,
+                      child: Transform.translate(
+                        offset: Offset(0, 18 * (1 - value)),
+                        child: child,
                       ),
                     ),
-                    )),
+                    child: DragTarget<RussianCard>(
+                      onWillAcceptWithDetails: (details) =>
+                          arrangement.tierOf(details.data) != null &&
+                          !russianSameCard(details.data, placed),
+                      onAcceptWithDetails: (details) =>
+                          onSwapCards?.call(details.data, placed),
+                      builder: (context, candidates, rejected) =>
+                          Draggable<RussianCard>(
+                            data: placed,
+                            feedback: Material(
+                              color: Colors.transparent,
+                              child: _card(placed, height: card * 1.3),
+                            ),
+                            childWhenDragging: Opacity(
+                              opacity: .35,
+                              child: _card(placed, height: card),
+                            ),
+                            child: GestureDetector(
+                              onTap: () => onTakeBack(placed),
+                              child: _card(
+                                placed,
+                                height: card,
+                                lifted: lifted.contains(russianCardKey(placed)),
+                              ),
+                            ),
+                          ),
+                    ),
                   ),
                 ),
               // The places still to fill, drawn as the ghost of a card so the lane keeps its shape.
@@ -796,30 +904,31 @@ class RussianTable extends StatelessWidget {
               ),
               // A tick as each seat finishes: at this table that is the whole of what anybody may know
               // about another hand until the cards are turned over.
-              if (game != null && seat['user_id'] != userId) Positioned(
-                right: -2,
-                bottom: -2,
-                child: Container(
-                  padding: const EdgeInsets.all(1.5),
-                  decoration: const BoxDecoration(
-                    color: Color(0xff0a1a12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    fouled
-                        ? Icons.close
-                        : ready
-                        ? Icons.check
-                        : Icons.hourglass_bottom,
-                    size: 11,
-                    color: fouled
-                        ? const Color(0xffff8a80)
-                        : ready
-                        ? const Color(0xff9effc9)
-                        : const Color(0xffffdc91),
+              if (game != null && seat['user_id'] != userId)
+                Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: Container(
+                    padding: const EdgeInsets.all(1.5),
+                    decoration: const BoxDecoration(
+                      color: Color(0xff0a1a12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      fouled
+                          ? Icons.close
+                          : ready
+                          ? Icons.check
+                          : Icons.hourglass_bottom,
+                      size: 11,
+                      color: fouled
+                          ? const Color(0xffff8a80)
+                          : ready
+                          ? const Color(0xff9effc9)
+                          : const Color(0xffffdc91),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           Text(
@@ -861,13 +970,19 @@ class RussianTable extends StatelessWidget {
         children: [
           Text(
             '${shanPointLabel(balance)} pt',
-            style: const TextStyle(color: Color(0xffffdc91), fontSize: 9, fontWeight: FontWeight.w800),
+            style: const TextStyle(
+              color: Color(0xffffdc91),
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           if (delta != null && delta != 0)
             Text(
               '${delta > 0 ? '+' : '−'}${shanPointLabel(delta.abs())}',
               style: TextStyle(
-                color: delta > 0 ? const Color(0xff9effc9) : const Color(0xffff8a80),
+                color: delta > 0
+                    ? const Color(0xff9effc9)
+                    : const Color(0xffff8a80),
                 fontSize: 8.5,
                 fontWeight: FontWeight.bold,
               ),
@@ -883,23 +998,30 @@ class RussianTable extends StatelessWidget {
     return SizedBox(
       width: height * .72 + height * .72 * .4 * 4,
       height: height + rowStep * 2,
-      child: Stack(clipBehavior: Clip.none, children: [
-        for (var i = 0; i < russianTiers.length; i++)
-          Positioned(
-            top: i * rowStep,
-            left: 0,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < russianTiers.length; i++)
+            Positioned(
+              top: i * rowStep,
+              left: 0,
+              right: 0,
+              child: Center(child: _backRow(russianTiers[i].size, height)),
+            ),
+          const Positioned(
             right: 0,
-            child: Center(child: _backRow(russianTiers[i].size, height)),
+            bottom: 0,
+            child: Text(
+              '$russianHandSize',
+              style: TextStyle(
+                color: Color(0xffffdc91),
+                fontSize: 8.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
-        const Positioned(
-          right: 0,
-          bottom: 0,
-          child: Text(
-            '$russianHandSize',
-            style: TextStyle(color: Color(0xffffdc91), fontSize: 8.5, fontWeight: FontWeight.bold),
-          ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
@@ -908,10 +1030,15 @@ class RussianTable extends StatelessWidget {
     return SizedBox(
       width: height * .72 + (count - 1) * step,
       height: height,
-      child: Stack(children: [
-        for (var i = 0; i < count; i++)
-          Positioned(left: i * step, child: PlayingCardBack(height: height)),
-      ]),
+      child: Stack(
+        children: [
+          for (var i = 0; i < count; i++)
+            Positioned(
+              left: i * step,
+              child: PlayingCardBack(height: height),
+            ),
+        ],
+      ),
     );
   }
 
@@ -923,39 +1050,58 @@ class RussianTable extends StatelessWidget {
     return SizedBox(
       width: stackWidth + 52,
       height: card + rowStep * 2,
-      child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: stackWidth,
-          height: card + rowStep * 2,
-          child: Stack(clipBehavior: Clip.none, children: [
-            for (var i = 0; i < russianTiers.length; i++)
-              Positioned(
-                top: i * rowStep,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: i < through
-                      ? _fan(((seat[russianTiers[i].tier] as List?) ?? const []).cast<RussianCard>(), card)
-                      : _backRow(russianTiers[i].size, card),
-                ),
-              ),
-          ]),
-        ),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (var i = 0; i < russianTiers.length; i++)
-            if (i < through)
-              SizedBox(
-                width: 48,
-                height: rowStep,
-                child: Text(
-                  '${(seat['categories'] as Map?)?[russianTiers[i].tier]?['label'] ?? ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Color(0xffbfe6c9), fontSize: 8, fontWeight: FontWeight.bold),
-                ),
-              ),
-        ]),
-      ]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: stackWidth,
+            height: card + rowStep * 2,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i < russianTiers.length; i++)
+                  Positioned(
+                    top: i * rowStep,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: i < through
+                          ? _fan(
+                              ((seat[russianTiers[i].tier] as List?) ??
+                                      const [])
+                                  .cast<RussianCard>(),
+                              card,
+                            )
+                          : _backRow(russianTiers[i].size, card),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < russianTiers.length; i++)
+                if (i < through)
+                  SizedBox(
+                    width: 48,
+                    height: rowStep,
+                    child: Text(
+                      '${(seat['categories'] as Map?)?[russianTiers[i].tier]?['label'] ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xffbfe6c9),
+                        fontSize: 8,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1023,7 +1169,12 @@ class RussianTable extends StatelessWidget {
                 : const Color(0xff8ecdb7),
           ),
           Text(
-            shanPlayerName(members, seat['user_id'], isBot: seat['bot'] == true, userId: userId),
+            shanPlayerName(
+              members,
+              seat['user_id'],
+              isBot: seat['bot'] == true,
+              userId: userId,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1039,7 +1190,14 @@ class RussianTable extends StatelessWidget {
               style: const TextStyle(color: Colors.white38, fontSize: 8.5),
             ),
           if (fouled)
-            const Text('ဖဲပျက်', style: TextStyle(color: Color(0xffff8a80), fontSize: 9, fontWeight: FontWeight.bold)),
+            const Text(
+              'ဖဲပျက်',
+              style: TextStyle(
+                color: Color(0xffff8a80),
+                fontSize: 9,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
         ],
       ),
     );
@@ -1078,7 +1236,11 @@ class RussianTable extends StatelessWidget {
     required double height,
     bool lifted = false,
   }) {
-    return PlayingCardView(card: card, height: height, lifted: lifted,
-      pipAlignment: const Alignment(.9, .9));
+    return PlayingCardView(
+      card: card,
+      height: height,
+      lifted: lifted,
+      pipAlignment: const Alignment(.9, .9),
+    );
   }
 }

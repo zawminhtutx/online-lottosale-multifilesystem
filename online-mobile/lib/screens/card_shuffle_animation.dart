@@ -48,14 +48,18 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
   static const _riffles = 5.0;
 
   late final AnimationController _run = AnimationController(
-    duration: CardShuffleAnimation.duration, vsync: this);
+    duration: CardShuffleAnimation.duration,
+    vsync: this,
+  );
 
   @override
   void initState() {
     super.initState();
     if (widget.sound) unawaited(SoundService.instance.cardShuffle());
     _run
-      ..addStatusListener((status) { if (status == AnimationStatus.completed) widget.onDone(); })
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) widget.onDone();
+      })
       ..forward();
   }
 
@@ -88,32 +92,63 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
             opacity: exit,
             child: ColoredBox(
               color: const Color(0x66061110),
-              child: Center(child: Transform.scale(
-                scale: .82 + .18 * entry,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    CircleAvatar(radius: 16, backgroundImage: gameAssetImage('assets/shan/dealer.png')),
-                    const SizedBox(width: 8),
-                    Text(widget.label, style: const TextStyle(
-                      color: Color(0xffffdc91), fontSize: 13, fontWeight: FontWeight.bold)),
-                  ]),
-                  const SizedBox(height: 10),
-                  SizedBox(width: 190, height: 96, child: Stack(
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.none,
+              child: Center(
+                child: Transform.scale(
+                  scale: .82 + .18 * entry,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      // The felt's own glow under the deck, breathing with the riffle.
-                      Container(width: 150, height: 66, decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(40),
-                        boxShadow: [BoxShadow(
-                          color: const Color(0x5500100c),
-                          blurRadius: 18 + 8 * _peel(t, 0), spreadRadius: 2)],
-                      )),
-                      for (var i = 0; i < _cards; i += 1) _back(t, i),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundImage: gameAssetImage(
+                              'assets/shan/dealer.png',
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            widget.label,
+                            style: const TextStyle(
+                              color: Color(0xffffdc91),
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: 190,
+                        height: 96,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: [
+                            // The felt's own glow under the deck, breathing with the riffle.
+                            Container(
+                              width: 150,
+                              height: 66,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(40),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0x5500100c),
+                                    blurRadius: 18 + 8 * _peel(t, 0),
+                                    spreadRadius: 2,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (var i = 0; i < _cards; i += 1) _back(t, i),
+                          ],
+                        ),
+                      ),
                     ],
-                  )),
-                ]),
-              )),
+                  ),
+                ),
+              ),
             ),
           );
         },
@@ -124,7 +159,8 @@ class _CardShuffleAnimationState extends State<CardShuffleAnimation>
   // One card back, peeled off its own side of the stack and on its way home.
   Widget _back(double t, int i) {
     final out = _peel(t, i);
-    final left = i.isEven; // the deck is split in two and the halves riffle together
+    final left =
+        i.isEven; // the deck is split in two and the halves riffle together
     final side = left ? -1.0 : 1.0;
     return Transform.translate(
       // Up the stack as well as out to the side, so the deck keeps its depth while it works.

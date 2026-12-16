@@ -15,7 +15,8 @@ class RoomRulesGate extends StatefulWidget {
   State<RoomRulesGate> createState() => _RoomRulesGateState();
 }
 
-class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserver {
+class _RoomRulesGateState extends State<RoomRulesGate>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -26,8 +27,10 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    // Public room lists are portrait; restore so lobby feels normal after declining.
-    GameRoomsShell.lockPortrait();
+    // The room lobby and its table are both landscape. In particular, an
+    // accepted public-room gate pops before the join request finishes; briefly
+    // switching to portrait here made the phone rotate until the table opened.
+    GameRoomsShell.lockLandscape();
     super.dispose();
   }
 
@@ -61,8 +64,8 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
     final accent = boogyi
         ? const Color(0xffff6b7a)
         : russian
-            ? const Color(0xffffa0a9)
-            : const Color(0xffffdc91);
+        ? const Color(0xffffa0a9)
+        : const Color(0xffffdc91);
 
     return Scaffold(
       backgroundColor: theme.nightBg,
@@ -71,90 +74,119 @@ class _RoomRulesGateState extends State<RoomRulesGate> with WidgetsBindingObserv
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-            child: Column(children: [
-              Row(children: [
-                IconButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  icon: const Icon(Icons.arrow_back, color: Colors.white70),
-                  tooltip: 'ပြန်ထွက်မည်',
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      icon: const Icon(Icons.arrow_back, color: Colors.white70),
+                      tooltip: 'ပြန်ထွက်မည်',
+                    ),
+                    Expanded(
+                      child: Text(
+                        '${widget.game} ကစားနည်း',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 48),
+                  ],
                 ),
+                const SizedBox(height: 4),
                 Expanded(
-                  child: Text(
-                    '${widget.game} ကစားနည်း',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: accent, fontWeight: FontWeight.w800, fontSize: 16),
-                  ),
-                ),
-                const SizedBox(width: 48),
-              ]),
-              const SizedBox(height: 4),
-              Expanded(
-                child: LayoutBuilder(builder: (context, box) {
-                  return Container(
-                    width: double.infinity,
-                    decoration: GameTableStyle.felt(kind, box.maxWidth, box.maxHeight),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(children: [
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black.withValues(alpha: .25),
-                                Colors.black.withValues(alpha: .45),
-                              ],
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      return Container(
+                        width: double.infinity,
+                        decoration: GameTableStyle.felt(
+                          kind,
+                          box.maxWidth,
+                          box.maxHeight,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.black.withValues(alpha: .25),
+                                      Colors.black.withValues(alpha: .45),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                14,
+                                18,
+                                12,
+                              ),
+                              child: SingleChildScrollView(
+                                child: DefaultTextStyle(
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    height: 1.45,
+                                    fontSize: 13.5,
+                                  ),
+                                  child: russian
+                                      ? const _RulesChrome(
+                                          child: RussianRules(),
+                                        )
+                                      : boogyi
+                                      ? const _BoogyiRules()
+                                      : const _Big2Rules(),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-                        child: SingleChildScrollView(
-                          child: DefaultTextStyle(
-                            style: const TextStyle(color: Colors.white, height: 1.45, fontSize: 13.5),
-                            child: russian
-                                ? const _RulesChrome(child: RussianRules())
-                                : boogyi
-                                    ? const _BoogyiRules()
-                                    : const _Big2Rules(),
-                          ),
-                        ),
-                      ),
-                    ]),
-                  );
-                }),
-              ),
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white70,
-                      side: const BorderSide(color: Colors.white38),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    child: const Text('ပြန်ထွက်မည်'),
+                      );
+                    },
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.pop(context, true),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('ဖတ်ပြီးပါပြီ၊ ဝင်မည်'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xffbe394d),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white70,
+                          side: const BorderSide(color: Colors.white38),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        child: const Text('ပြန်ထွက်မည်'),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: () => Navigator.pop(context, true),
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('ဖတ်ပြီးပါပြီ၊ ဝင်မည်'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xffbe394d),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
-            ]),
+              ],
+            ),
           ),
         ),
       ),
@@ -194,11 +226,19 @@ class _Big2Rules extends StatelessWidget {
       _RuleTitle('ဘစ်ဂျူး (Big 2) ကစားနည်းနှင့် စည်းကမ်း'),
       SizedBox(height: 10),
       _RuleBullet('ကစားသူတိုင်း ဖဲ ၁၃ ချပ်စီရမည်။'),
-      _RuleBullet('ကိုယ့်အလှည့်တွင် စားပွဲပေါ်က အတွဲကို အနိုင်ယူနိုင်သော ဖဲတစ်ချပ်၊ တစ်စုံ၊ သုံးချပ်၊ သို့မဟုတ် ငါးချပ်အတွဲကို ချပါ။ မချလိုလျှင် Pass ကိုနှိပ်ပါ။'),
+      _RuleBullet(
+        'ကိုယ့်အလှည့်တွင် စားပွဲပေါ်က အတွဲကို အနိုင်ယူနိုင်သော ဖဲတစ်ချပ်၊ တစ်စုံ၊ သုံးချပ်၊ သို့မဟုတ် ငါးချပ်အတွဲကို ချပါ။ မချလိုလျှင် Pass ကိုနှိပ်ပါ။',
+      ),
       _RuleBullet('ဖဲအမျိုးအစားအဆင့် — တစ်ချပ် < တစ်စုံ < သုံးချပ် < ငါးချပ်။'),
-      _RuleBullet('ငါးချပ်အတွဲတွင် Straight < Flush < Full House < Four of a Kind + တစ်ချပ် < Straight Flush။'),
-      _RuleBullet('အမျိုးအစားနှင့် ဖဲတန်ဖိုးတူလျှင် သတ်မှတ်ထားသော အမြင့်ဖဲ/အပွင့်ဖြင့် နှိုင်းယှဉ်မည်။'),
-      _RuleBullet('ဖဲအားလုံးကို အရင်ဆုံးချပြီးသူ ပွဲနိုင်သည်။ ပွဲဝင်ကြေးနှင့် ဖဲတစ်ချပ်နှုန်းကို room ဖွင့်စဉ်ပြထားသည့်အတိုင်းတွက်မည်။'),
+      _RuleBullet(
+        'ငါးချပ်အတွဲတွင် Straight < Flush < Full House < Four of a Kind + တစ်ချပ် < Straight Flush။',
+      ),
+      _RuleBullet(
+        'အမျိုးအစားနှင့် ဖဲတန်ဖိုးတူလျှင် သတ်မှတ်ထားသော အမြင့်ဖဲ/အပွင့်ဖြင့် နှိုင်းယှဉ်မည်။',
+      ),
+      _RuleBullet(
+        'ဖဲအားလုံးကို အရင်ဆုံးချပြီးသူ ပွဲနိုင်သည်။ ပွဲဝင်ကြေးနှင့် ဖဲတစ်ချပ်နှုန်းကို room ဖွင့်စဉ်ပြထားသည့်အတိုင်းတွက်မည်။',
+      ),
     ],
   );
 }
@@ -212,13 +252,23 @@ class _BoogyiRules extends StatelessWidget {
     children: [
       _RuleTitle('ဘူကြီး ကစားနည်းနှင့် စည်းကမ်း'),
       SizedBox(height: 10),
-      _RuleBullet('ကစားသမား ၂–၆ ဦး။ တစ်ဦးကို ဖဲ ၅ ချပ် (အပေါ် ၂ + အောက် ၃)။ A=1၊ 10/J/Q/K=0။'),
+      _RuleBullet(
+        'ကစားသမား ၂–၆ ဦး။ တစ်ဦးကို ဖဲ ၅ ချပ် (အပေါ် ၂ + အောက် ၃)။ A=1၊ 10/J/Q/K=0။',
+      ),
       _RuleBullet('အောက် ၃ချပ် ပေါင်း ဆယ်ပြည့်မှ ဖြစ်ဖဲ၊ မပြည့်ရင် ပျက်ဖဲ။'),
-      _RuleBullet('ဘူကြီး — ဖြစ်ဖဲ + အပေါ် ၂ချပ်လည်း ဆယ်ပြည့်။ ပေါက် ၁–၉ အားလုံးကို နိုင်သည်။'),
+      _RuleBullet(
+        'ဘူကြီး — ဖြစ်ဖဲ + အပေါ် ၂ချပ်လည်း ဆယ်ပြည့်။ ပေါက် ၁–၉ အားလုံးကို နိုင်သည်။',
+      ),
       _RuleBullet('ဘူးလေး — ဖဲ ၅ချပ်လုံး ပေါင်း ≤ ၁၁။ ဘူကြီးပြီး အကြီးဆုံး။'),
-      _RuleBullet('ပုံမှန်ပေါက် ၉ အကောင်းဆုံး။ ပေါက်တူရင် A>K>Q>J>10>…>2၊ အဆင့်တူရင် စပိတ် အမြင့်ဆုံး။'),
-      _RuleBullet('အပွင့်တူ အပေါ်၂ (သို့) ကပ် = x2။ အပွင့်တူ အောက်၃ + အပွင့်တူ အပေါ်၂ = x5။'),
-      _RuleBullet('ဒိုင်နှင့်သာ ယှဉ်ရှင်းသည်။ လူတစ်ဦးထဲဆို bot က ဒိုင်။ လူ ၂+ ရှိရင် ဒိုင်မေး / auto ရွေး။'),
+      _RuleBullet(
+        'ပုံမှန်ပေါက် ၉ အကောင်းဆုံး။ ပေါက်တူရင် A>K>Q>J>10>…>2၊ အဆင့်တူရင် စပိတ် အမြင့်ဆုံး။',
+      ),
+      _RuleBullet(
+        'အပွင့်တူ အပေါ်၂ (သို့) ကပ် = x2။ အပွင့်တူ အောက်၃ + အပွင့်တူ အပေါ်၂ = x5။',
+      ),
+      _RuleBullet(
+        'ဒိုင်နှင့်သာ ယှဉ်ရှင်းသည်။ လူတစ်ဦးထဲဆို bot က ဒိုင်။ လူ ၂+ ရှိရင် ဒိုင်မေး / auto ရွေး။',
+      ),
     ],
   );
 }
@@ -254,7 +304,16 @@ class _RuleBullet extends StatelessWidget {
           child: Icon(Icons.circle, size: 7, color: Color(0xffffdc91)),
         ),
         const SizedBox(width: 8),
-        Expanded(child: Text(text, style: const TextStyle(color: Colors.white, height: 1.45, fontSize: 13.5))),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              height: 1.45,
+              fontSize: 13.5,
+            ),
+          ),
+        ),
       ],
     ),
   );

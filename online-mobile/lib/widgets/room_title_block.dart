@@ -12,8 +12,17 @@ class RoomTitleBlock extends StatelessWidget {
     required this.roomId,
     this.private = false,
     this.timerGame,
-    this.titleStyle = const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-    this.idStyle = const TextStyle(color: Color(0xffffdc91), fontWeight: FontWeight.w800, fontSize: 12, letterSpacing: .3),
+    this.titleStyle = const TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.bold,
+      fontSize: 14,
+    ),
+    this.idStyle = const TextStyle(
+      color: Color(0xffffdc91),
+      fontWeight: FontWeight.w800,
+      fontSize: 12,
+      letterSpacing: .3,
+    ),
   });
 
   final String title;
@@ -29,14 +38,22 @@ class RoomTitleBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle),
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: titleStyle,
+        ),
         if (private) ...[
           const SizedBox(height: 2),
           GestureDetector(
             onLongPress: () {
               Clipboard.setData(ClipboardData(text: '$roomId'));
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ'), duration: Duration(seconds: 1)),
+                const SnackBar(
+                  content: Text('Room ID ကူးပြီးပါပြီ'),
+                  duration: Duration(seconds: 1),
+                ),
               );
             },
             child: Text('Room ID: $roomId', style: idStyle),

@@ -35,7 +35,9 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
   late final int _seatCount = math.max(1, widget.seatUserIds.length).toInt();
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: Duration(milliseconds: ((_seatCount * _cardsPerSeat - 1) * _gap + _flight).round()),
+    duration: Duration(
+      milliseconds: ((_seatCount * _cardsPerSeat - 1) * _gap + _flight).round(),
+    ),
   );
   int _lastSoundIndex = -1;
 
@@ -75,29 +77,46 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
           animation: _controller,
           builder: (context, _) => LayoutBuilder(
             builder: (context, bounds) {
-              final elapsed = _controller.value * _controller.duration!.inMilliseconds;
+              final elapsed =
+                  _controller.value * _controller.duration!.inMilliseconds;
               final width = bounds.maxWidth;
               final height = bounds.maxHeight;
-              final others = widget.seatUserIds.where((id) => id != widget.userId).toList();
+              final others = widget.seatUserIds
+                  .where((id) => id != widget.userId)
+                  .toList();
               final total = _seatCount * _cardsPerSeat;
               final cards = <Widget>[];
               for (var sequence = 0; sequence < total; sequence++) {
-                final progress = ((elapsed - sequence * _gap) / _flight).clamp(0.0, 1.0);
+                final progress = ((elapsed - sequence * _gap) / _flight).clamp(
+                  0.0,
+                  1.0,
+                );
                 if (progress <= 0 || progress >= 1) continue;
                 final seat = sequence % _seatCount;
                 final destination = widget.seatUserIds[seat] == widget.userId
                     ? _ownTierTarget(sequence ~/ _seatCount, width, height)
-                    : _opponentTarget(others.indexOf(widget.seatUserIds[seat]), others.length, width, height);
+                    : _opponentTarget(
+                        others.indexOf(widget.seatUserIds[seat]),
+                        others.length,
+                        width,
+                        height,
+                      );
                 final eased = Curves.easeInOutCubic.transform(progress);
-                final point = Offset.lerp(Offset(width * .5, height * .47), destination, eased)!;
-                cards.add(Positioned(
-                  left: point.dx - 13,
-                  top: point.dy - 18,
-                  child: Transform.rotate(
-                    angle: (1 - progress) * (seat.isEven ? -.16 : .16),
-                    child: _cardBack(),
+                final point = Offset.lerp(
+                  Offset(width * .5, height * .47),
+                  destination,
+                  eased,
+                )!;
+                cards.add(
+                  Positioned(
+                    left: point.dx - 13,
+                    top: point.dy - 18,
+                    child: Transform.rotate(
+                      angle: (1 - progress) * (seat.isEven ? -.16 : .16),
+                      child: _cardBack(),
+                    ),
                   ),
-                ));
+                );
               }
               return Stack(clipBehavior: Clip.none, children: cards);
             },
@@ -110,11 +129,23 @@ class _RussianDealAnimationState extends State<RussianDealAnimation>
   // Deal the local hand directly into the same three lanes the player will arrange, rather than
   // piling all thirteen animated cards on one point at the foot of the table.
   Offset _ownTierTarget(int ordinal, double width, double height) {
-    final tier = ordinal < 3 ? 0 : ordinal < 8 ? 1 : 2;
-    final index = tier == 0 ? ordinal : tier == 1 ? ordinal - 3 : ordinal - 8;
+    final tier = ordinal < 3
+        ? 0
+        : ordinal < 8
+        ? 1
+        : 2;
+    final index = tier == 0
+        ? ordinal
+        : tier == 1
+        ? ordinal - 3
+        : ordinal - 8;
     final count = tier == 0 ? 3 : 5;
     final step = math.min(28.0, width * .055);
-    final spot = cardsBesideAvatar(Alignment.bottomCenter, viewer: true, close: true);
+    final spot = cardsBesideAvatar(
+      Alignment.bottomCenter,
+      viewer: true,
+      close: true,
+    );
     final x = (spot.x + 1) * width / 2 + (index - (count - 1) / 2) * step;
     final y = (spot.y + 1) * height / 2 + (tier - 1) * height * .035;
     return Offset(x, y);

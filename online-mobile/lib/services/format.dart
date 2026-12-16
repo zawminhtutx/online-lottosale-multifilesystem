@@ -55,7 +55,10 @@ const termStatus = <String, (String, Color)>{
   'open': ('ဖွင့်ထား', Color(0xFF2563EB)),
   'closed': ('ပိတ်ပြီး', Color(0xFF64748B)),
   'drawn': ('ဂဏန်းထွက်ပြီး', Color(0xFFD97706)),
-  'settled': ('ဆုငွေရှင်းပြီး', Color(0xFF059669)), // winnings paid; ငွေရှင်းပြီး = the admin's squaring up (cleared_at)
+  'settled': (
+    'ဆုငွေရှင်းပြီး',
+    Color(0xFF059669),
+  ), // winnings paid; ငွေရှင်းပြီး = the admin's squaring up (cleared_at)
 };
 
 // Twod (တွဒ်) numbers of a 3D result — same rule as the server: the +1/-1 neighbours (wrapping
@@ -102,11 +105,26 @@ class GameCircle extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: is3d ? const [Color(0xFF6366F1), Color(0xFF1E1B4B)] : const [Color(0xFF38BDF8), Color(0xFF4F46E5)],
+          colors: is3d
+              ? const [Color(0xFF6366F1), Color(0xFF1E1B4B)]
+              : const [Color(0xFF38BDF8), Color(0xFF4F46E5)],
         ),
-        boxShadow: [BoxShadow(color: const Color(0xFF1E1B4B).withValues(alpha: .25), blurRadius: 8, offset: const Offset(0, 3))],
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E1B4B).withValues(alpha: .25),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
-      child: Text(is3d ? '3D' : '2D', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: radius * .6)),
+      child: Text(
+        is3d ? '3D' : '2D',
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: radius * .6,
+        ),
+      ),
     );
   }
 }
@@ -120,16 +138,30 @@ class StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: color.withValues(alpha: .12), borderRadius: BorderRadius.circular(20)),
-      child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 11.5)),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.w700,
+          fontSize: 11.5,
+        ),
+      ),
     );
   }
 }
 
 // Numbers and units (ဂဏန်း / ယူနစ်) in Poppins Light 300 — bundled in assets/fonts (see pubspec.yaml).
 // Myanmar text in the same string falls back to the system font.
-TextStyle numberStyle({double? fontSize, Color? color}) =>
-    TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w300, fontSize: fontSize, color: color);
+TextStyle numberStyle({double? fontSize, Color? color}) => TextStyle(
+  fontFamily: 'Poppins',
+  fontWeight: FontWeight.w300,
+  fontSize: fontSize,
+  color: color,
+);
 
 // A payment number shown with its middle hidden (09123456789 -> 091*****789); copying it still
 // copies the whole number.

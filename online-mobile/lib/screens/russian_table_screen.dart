@@ -38,12 +38,19 @@ import 'shan_seats.dart' show shanPlayerName, shanPointLabel;
 // Settlement and the result table use the server's recorded amounts.
 
 class RussianTableScreen extends StatefulWidget {
-  const RussianTableScreen({super.key, required this.roomId, this.loadTableForTest, this.postDraftForTest, this.refreshForTest});
+  const RussianTableScreen({
+    super.key,
+    required this.roomId,
+    this.loadTableForTest,
+    this.postDraftForTest,
+    this.refreshForTest,
+  });
   final int roomId;
   @visibleForTesting
   final Future<Map> Function()? loadTableForTest;
   @visibleForTesting
-  final Future<Map> Function(int gameId, Map<String, dynamic> body)? postDraftForTest;
+  final Future<Map> Function(int gameId, Map<String, dynamic> body)?
+  postDraftForTest;
   @visibleForTesting
   final Listenable? refreshForTest;
 
@@ -51,7 +58,8 @@ class RussianTableScreen extends StatefulWidget {
   State<RussianTableScreen> createState() => _RussianTableScreenState();
 }
 
-class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBindingObserver {
+class _RussianTableScreenState extends State<RussianTableScreen>
+    with WidgetsBindingObserver {
   Map? table;
   String? error;
   bool busy = false;
@@ -71,6 +79,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   int? _suggestedFor;
   Future<Map?>? _suggestInflight;
   bool _suggesting = false;
+
   /// Bumped on every local edit so a table read that started earlier cannot put the old layout back.
   int _draftEpoch = 0;
   List<RussianCard>? _railOrder;
@@ -152,7 +161,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     try {
       final data = widget.loadTableForTest != null
           ? await widget.loadTableForTest!()
-          : await Api.instance.get('/russian/rooms/${widget.roomId}/table') as Map;
+          : await Api.instance.get('/russian/rooms/${widget.roomId}/table')
+                as Map;
       if (!mounted || request < _loadsApplied) return;
       _loadsApplied = request;
       _readAtMs = DateTime.now().millisecondsSinceEpoch;
@@ -219,7 +229,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
           );
           // A read that started before the player moved a card, or before this arrange was
           // confirmed, must not paint the previous layout back over the one on screen.
-          final untouched = _draft == null || (_sent != null && _draft!.sameAs(_sent!));
+          final untouched =
+              _draft == null || (_sent != null && _draft!.sameAs(_sent!));
           if (epochAtStart == _draftEpoch && untouched) {
             _draft = theirs;
             _sent = theirs.copy();
@@ -262,9 +273,16 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     if (id == null || busy) return;
     await _act(() async {
       final reply =
-          await Api.instance.post('/russian/games/$id/result/close', {'start_next': startNext}) as Map;
-      if (reply['closed'] == true && mounted) setState(() => _showResult = false);
-      if (startNext && reply['started'] != true && reply['message'] != null && mounted) {
+          await Api.instance.post('/russian/games/$id/result/close', {
+                'start_next': startNext,
+              })
+              as Map;
+      if (reply['closed'] == true && mounted)
+        setState(() => _showResult = false);
+      if (startNext &&
+          reply['started'] != true &&
+          reply['message'] != null &&
+          mounted) {
         GameMessages.of(context).showSnackBar(
           SnackBar(content: Text('နောက်ပွဲ မစနိုင်ပါ: ${reply['message']}')),
         );
@@ -275,43 +293,63 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   void _showHand(Map seat) {
     showDialog<void>(
       context: context,
-      builder: (context) => Dialog.fullscreen(child: Scaffold(
-        appBar: AppBar(title: Text(
-          shanPlayerName(
-            _members,
-            seat['user_id'],
-            userId: context.read<Session>().user?['id'],
+      builder: (context) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              shanPlayerName(
+                _members,
+                seat['user_id'],
+                userId: context.read<Session>().user?['id'],
+              ),
+            ),
           ),
-        )),
-        body: SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: box.maxWidth, minHeight: box.maxHeight),
-            child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              for (final row in russianTiers) ...[
-                Text(
-                  row.label,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: box.maxWidth,
+                    minHeight: box.maxHeight,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      for (final row in russianTiers) ...[
+                        Text(
+                          row.label,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        Wrap(
+                          key: ValueKey('russian-result-row-${row.tier}'),
+                          alignment: WrapAlignment.center,
+                          spacing: 5,
+                          runSpacing: 5,
+                          children: ((seat[row.tier] as List?) ?? const [])
+                              .cast<Map>()
+                              .map(
+                                (card) => PlayingCardView(
+                                  card: card,
+                                  height: (box.maxHeight / 4).clamp(
+                                    40.0,
+                                    130.0,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    ],
+                  ),
                 ),
-                Wrap(
-                  key: ValueKey('russian-result-row-${row.tier}'),
-                  alignment: WrapAlignment.center,
-                  spacing: 5,
-                  runSpacing: 5,
-                  children: ((seat[row.tier] as List?) ?? const [])
-                      .cast<Map>()
-                      .map((card) => PlayingCardView(card: card, height: (box.maxHeight / 4).clamp(40.0, 130.0)))
-                      .toList(),
-                ),
-                const SizedBox(height: 10),
-              ],
-            ],
-          )),
-        ))),
-      )),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -329,9 +367,7 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       return;
     }
     // Deal flicks play inside RussianDealAnimation while cards fly.
-    if (id != null &&
-        status == 'showdown' &&
-        _statusSeen == 'arranging') {
+    if (id != null && status == 'showdown' && _statusSeen == 'arranging') {
       _revealThrough = 0;
       unawaited(_speakCompare());
     } else if (status != 'showdown') {
@@ -362,7 +398,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     _closed = true;
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    GameMessages.of(context).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
+    GameMessages.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('စားပွဲ ပိတ်လိုက်ပါပြီ')));
     navigator.popUntil((entry) => entry == route || entry.isFirst);
     if (navigator.canPop()) navigator.pop();
   }
@@ -375,7 +413,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       await action();
       if (done != null) messenger.showSnackBar(SnackBar(content: Text(done)));
     } catch (e) {
-      final stale = e is ApiException &&
+      final stale =
+          e is ApiException &&
           (e.status == 404 ||
               e.message.contains('Game not found') ||
               e.message.contains('ဖဲစီချိန်'));
@@ -452,9 +491,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     final draft = _draft;
     if (draft == null) return;
     final key = russianCardKey(card);
-    final selected = draft.placed.where((item) => _lifted.contains(russianCardKey(item))).toList();
+    final selected = draft.placed
+        .where((item) => _lifted.contains(russianCardKey(item)))
+        .toList();
     if (selected.isEmpty) {
-      setState(() { _lifted.clear(); _lifted.add(key); });
+      setState(() {
+        _lifted.clear();
+        _lifted.add(key);
+      });
       return;
     }
     if (russianSameCard(selected.first, card)) {
@@ -495,7 +539,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   void _swapCards(RussianCard first, RussianCard second) {
     final draft = _draft;
     if (draft == null || !draft.swap(first, second)) return;
-    setState(() { _lifted.clear(); _suggested = null; });
+    setState(() {
+      _lifted.clear();
+      _suggested = null;
+    });
     if (_soundEnabled) unawaited(SoundService.instance.cardDrop());
     _sendDraft();
   }
@@ -609,7 +656,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   Future<bool> _postDraft({bool submit = false}) async {
     final game = _game;
     final draft = _draft;
-    if (game == null || draft == null || game['status'] != 'arranging') return false;
+    if (game == null || draft == null || game['status'] != 'arranging')
+      return false;
     final gameId = game['id'];
     final sent = draft.copy();
     final request = ++_draftRequest;
@@ -619,15 +667,26 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     _draftPostTail = tail;
     try {
       if (previous != null) await previous;
-      if (!mounted || _game?['id'] != gameId || !identical(_draft, draft) || request != _draftRequest) return false;
+      if (!mounted ||
+          _game?['id'] != gameId ||
+          !identical(_draft, draft) ||
+          request != _draftRequest)
+        return false;
       final answer = widget.postDraftForTest != null
-          ? await widget.postDraftForTest!((gameId as num).toInt(), sent.toBody(submit: submit))
+          ? await widget.postDraftForTest!(
+              (gameId as num).toInt(),
+              sent.toBody(submit: submit),
+            )
           : await Api.instance.post(
-                '/russian/games/$gameId/arrange',
-                sent.toBody(submit: submit),
-              )
-              as Map;
-      if (!mounted || _game?['id'] != gameId || !identical(_draft, draft) || request != _draftRequest) return false;
+                  '/russian/games/$gameId/arrange',
+                  sent.toBody(submit: submit),
+                )
+                as Map;
+      if (!mounted ||
+          _game?['id'] != gameId ||
+          !identical(_draft, draft) ||
+          request != _draftRequest)
+        return false;
       setState(() {
         if (draft.sameAs(sent)) _check = answer['check'] as Map?;
         _sent = sent;
@@ -635,7 +694,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       return true;
     } catch (e) {
       // Table already locked / timed out — refresh quietly; do not scare the player mid-hand.
-      final stale = e is ApiException &&
+      final stale =
+          e is ApiException &&
           (e.status == 404 ||
               e.message.contains('Game not found') ||
               e.message.contains('ဖဲစီချိန်'));
@@ -663,9 +723,14 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
   bool _arrangedAs(Map best) {
     final draft = _draft;
     if (draft == null) return false;
-    return draft.sameAs(RussianArrangement(hand: draft.hand, tiers: {
-      for (final row in russianTiers) row.tier: _cardsOf(best[row.tier]),
-    }));
+    return draft.sameAs(
+      RussianArrangement(
+        hand: draft.hand,
+        tiers: {
+          for (final row in russianTiers) row.tier: _cardsOf(best[row.tier]),
+        },
+      ),
+    );
   }
 
   void _applySuggestion(Map best) {
@@ -685,17 +750,23 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
 
   /// Fetches the house arrangement once per hand and keeps it, so ဖဲစီ does not wait on the network.
   Future<Map?> _loadSuggest(int gameId) {
-    if (_suggested != null && _suggestedFor == gameId) return Future.value(_suggested);
-    if (_suggestInflight != null && _suggestedFor == gameId) return _suggestInflight!;
+    if (_suggested != null && _suggestedFor == gameId)
+      return Future.value(_suggested);
+    if (_suggestInflight != null && _suggestedFor == gameId)
+      return _suggestInflight!;
     _suggestedFor = gameId;
     late final Future<Map?> future;
-    future = Api.instance.get('/russian/games/$gameId/suggest').then((value) async {
-      final best = value as Map;
-      if (mounted && (_game?['id'] as num?)?.toInt() == gameId) _suggested = best;
-      return best;
-    }).whenComplete(() {
-      if (identical(_suggestInflight, future)) _suggestInflight = null;
-    });
+    future = Api.instance
+        .get('/russian/games/$gameId/suggest')
+        .then((value) async {
+          final best = value as Map;
+          if (mounted && (_game?['id'] as num?)?.toInt() == gameId)
+            _suggested = best;
+          return best;
+        })
+        .whenComplete(() {
+          if (identical(_suggestInflight, future)) _suggestInflight = null;
+        });
     _suggestInflight = future;
     return future;
   }
@@ -716,13 +787,18 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     _suggesting = true;
     try {
       final best = _suggested ?? await _loadSuggest(gameId);
-      if (!mounted || best == null || _draft == null || (_game?['id'] as num?)?.toInt() != gameId) return;
+      if (!mounted ||
+          best == null ||
+          _draft == null ||
+          (_game?['id'] as num?)?.toInt() != gameId)
+        return;
       if (_arrangedAs(best)) return;
       _applySuggestion(best);
       if (_soundEnabled) unawaited(SoundService.instance.cardDrop());
       await _postDraft();
     } catch (e) {
-      if (mounted) GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted)
+        GameMessages.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       _suggesting = false;
     }
@@ -756,7 +832,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     setState(() => busy = true);
     final saved = await _postDraft(submit: true);
     if (!mounted) return;
-    setState(() { busy = false; if (saved) _arrangeOpen = false; });
+    setState(() {
+      busy = false;
+      if (saved) _arrangeOpen = false;
+    });
     if (saved) await _load();
   }
 
@@ -766,11 +845,19 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
       final features = await Api.instance.get('/russian/features') as Map;
       final terms = features['terms'] as Map? ?? const {};
       if (!mounted) return;
-      final next = await showRussianRulesSheet(context, room: room, terms: terms);
+      final next = await showRussianRulesSheet(
+        context,
+        room: room,
+        terms: terms,
+      );
       if (next == null || !mounted) return;
       setState(() => busy = true);
       await Api.instance.patch('/russian/rooms/${widget.roomId}', next);
-      messenger.showSnackBar(const SnackBar(content: Text('စည်းမျဉ်း သိမ်းပြီး — နောက်ပွဲမှ အသက်ဝင်')));
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('စည်းမျဉ်း သိမ်းပြီး — နောက်ပွဲမှ အသက်ဝင်'),
+        ),
+      );
       await _load();
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('$e')));
@@ -781,7 +868,8 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
 
   Future<void> _leave() async {
     if (_closed) {
-      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      if (mounted && Navigator.of(context).canPop())
+        Navigator.of(context).pop();
       return;
     }
     if (_confirmingLeave) return;
@@ -812,7 +900,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
     final navigator = Navigator.of(context);
     final roomId = widget.roomId;
     unawaited(() async {
-      try { await Api.instance.post('/russian/rooms/$roomId/leave', {}); } catch (_) {}
+      try {
+        await Api.instance.post('/russian/rooms/$roomId/leave', {});
+      } catch (_) {}
     }());
     GameRoomsShell.leaveTable();
     if (navigator.canPop()) navigator.pop();
@@ -862,9 +952,11 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                       onOpenArrange: _dealing ? null : _openArrange,
                       onDone: _submit,
                       onSuggest: _dealing ? null : _suggest,
-                      canSubmit: !busy && !_dealing && (_draft?.complete ?? false),
+                      canSubmit:
+                          !busy && !_dealing && (_draft?.complete ?? false),
                       myPoints: (table?['my_points'] as num?)?.toInt(),
-                      onCloseArrange: () => setState(() => _arrangeOpen = false),
+                      onCloseArrange: () =>
+                          setState(() => _arrangeOpen = false),
                       userId: me,
                       arrangement: _draft ?? RussianArrangement(hand: const []),
                       lifted: _lifted,
@@ -899,42 +991,66 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                                 label: const Text('ထွက်မည်'),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: const Color(0xffffc9a3),
-                                  side: const BorderSide(color: Color(0x66ffc9a3)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
+                                  side: const BorderSide(
+                                    color: Color(0x66ffc9a3),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 1,
+                                  ),
                                   minimumSize: Size.zero,
                                   visualDensity: VisualDensity.compact,
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
                               ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: RoomTitleBlock(
-                                  title: '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
+                                  title:
+                                      '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
                                   roomId: widget.roomId,
                                   private: room['kind'] == 'private',
-                                  timerGame: room['kind'] == 'private' ? 'russian' : null,
+                                  timerGame: room['kind'] == 'private'
+                                      ? 'russian'
+                                      : null,
                                 ),
                               ),
                               if (error != null)
                                 const Padding(
                                   padding: EdgeInsets.only(top: 4),
-                                  child: Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 17),
+                                  child: Icon(
+                                    Icons.cloud_off,
+                                    color: Colors.orangeAccent,
+                                    size: 17,
+                                  ),
                                 ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                onPressed: () => setState(() => _soundEnabled = !_soundEnabled),
+                                onPressed: () => setState(
+                                  () => _soundEnabled = !_soundEnabled,
+                                ),
                                 icon: Icon(
-                                  _soundEnabled ? Icons.volume_up : Icons.volume_off,
+                                  _soundEnabled
+                                      ? Icons.volume_up
+                                      : Icons.volume_off,
                                   color: Colors.white,
                                   size: 20,
                                 ),
-                                tooltip: _soundEnabled ? 'အသံပိတ်မည်' : 'အသံဖွင့်မည်',
+                                tooltip: _soundEnabled
+                                    ? 'အသံပိတ်မည်'
+                                    : 'အသံဖွင့်မည်',
                               ),
                               Builder(
                                 builder: (context) => IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  onPressed: () => Scaffold.of(context).openEndDrawer(),
-                                  icon: const Icon(Icons.info_outline, color: Colors.white, size: 20),
+                                  onPressed: () =>
+                                      Scaffold.of(context).openEndDrawer(),
+                                  icon: const Icon(
+                                    Icons.info_outline,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
                                 ),
                               ),
                             ],
@@ -973,8 +1089,12 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                             : RussianResultTable(
                                 result: _result!,
                                 seconds: _seconds ?? 10,
-                                onClose: busy || (_seconds ?? 10) > 0 ? null : () => _closeResult(startNext: false),
-                                onCloseAndStart: busy ? null : () => _closeResult(),
+                                onClose: busy || (_seconds ?? 10) > 0
+                                    ? null
+                                    : () => _closeResult(startNext: false),
+                                onCloseAndStart: busy
+                                    ? null
+                                    : () => _closeResult(),
                               ),
                       ),
                     ),
@@ -1030,7 +1150,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                 ),
               ),
               const SizedBox(width: 6),
-              if (canStart && room['kind'] != 'public' && room['owner_id'] == context.read<Session>().user?['id'])
+              if (canStart &&
+                  room['kind'] != 'public' &&
+                  room['owner_id'] == context.read<Session>().user?['id'])
                 ShanActionButton(
                   label: 'စည်းမျဉ်း',
                   primary: false,
@@ -1133,12 +1255,17 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               '${room['name'] ?? 'ရာရှင် #${widget.roomId}'}',
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-            subtitle: Text([
-              if (room['kind'] != 'public') 'Room ID: ${widget.roomId}',
-              room['kind'] == 'public' ? 'အများသုံး စားပွဲ' : 'ကိုယ်ပိုင် စားပွဲ',
-              'ကစားသမား ${room['people_count']}/${room['seats']}',
-              if (((room['bot_count'] as num?)?.toInt() ?? 0) > 0) 'Bot ${room['bot_count']}',
-            ].join(' · ')),
+            subtitle: Text(
+              [
+                if (room['kind'] != 'public') 'Room ID: ${widget.roomId}',
+                room['kind'] == 'public'
+                    ? 'အများသုံး စားပွဲ'
+                    : 'ကိုယ်ပိုင် စားပွဲ',
+                'ကစားသမား ${room['people_count']}/${room['seats']}',
+                if (((room['bot_count'] as num?)?.toInt() ?? 0) > 0)
+                  'Bot ${room['bot_count']}',
+              ].join(' · '),
+            ),
           ),
           const Divider(height: 1),
           Padding(
@@ -1182,7 +1309,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               dense: true,
               leading: const Icon(Icons.person_outline),
               title: Text(shanPlayerName(_members, member['id'], userId: me)),
-              subtitle: Text('${shanPointLabel((member['points'] as num?) ?? 0)} point'),
+              subtitle: Text(
+                '${shanPointLabel((member['points'] as num?) ?? 0)} point',
+              ),
               trailing: member['id'] == room['owner_id']
                   ? const Text('ဖွင့်ထားသူ')
                   : null,
@@ -1220,7 +1349,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
               'နိုင်သူ၏ ဖဲ ဤပုံစံ ဖြစ်ပါက အဆ တိုးပြီး ရမည် — ရှုံးသူ၏ ဖဲ ကောင်းနေလည်း မတိုးပါ',
             ),
           ),
-          if (room['owner_id'] == me && room['kind'] != 'public' && _game == null)
+          if (room['owner_id'] == me &&
+              room['kind'] != 'public' &&
+              _game == null)
             ListTile(
               leading: const Icon(Icons.tune),
               title: const Text('စည်းမျဉ်း / အလျော်အဆ ပြင်မည်'),
@@ -1266,9 +1397,9 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
             leading: const Icon(Icons.logout),
             title: const Text('စားပွဲမှ ထွက်မည်'),
             onTap: () {
-                    Navigator.of(context).pop();
-                    _leave();
-                  },
+              Navigator.of(context).pop();
+              _leave();
+            },
           ),
           if (room['owner_id'] == me && room['kind'] != 'public')
             ListTile(
@@ -1285,7 +1416,10 @@ class _RussianTableScreenState extends State<RussianTableScreen> with WidgetsBin
                       final messenger = GameMessages.of(context);
                       setState(() => busy = true);
                       try {
-                        await Api.instance.post('/russian/rooms/${widget.roomId}/close', {});
+                        await Api.instance.post(
+                          '/russian/rooms/${widget.roomId}/close',
+                          {},
+                        );
                         if (mounted) navigator.maybePop();
                       } catch (e) {
                         messenger.showSnackBar(SnackBar(content: Text('$e')));

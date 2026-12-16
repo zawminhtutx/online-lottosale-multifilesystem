@@ -48,18 +48,32 @@ class _ConnectionStatusState extends State<ConnectionStatus> {
             decoration: BoxDecoration(
               color: const Color(0xf2991b1b),
               borderRadius: BorderRadius.circular(20),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
+              boxShadow: const [
+                BoxShadow(color: Colors.black26, blurRadius: 6),
+              ],
             ),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-              ),
-              SizedBox(width: 9),
-              Text('Internet မရှိပါ — ပြန်ချိတ်နေသည်…',
-                  style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
-            ]),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+                SizedBox(width: 9),
+                Text(
+                  'Internet မရှိပါ — ပြန်ချိတ်နေသည်…',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

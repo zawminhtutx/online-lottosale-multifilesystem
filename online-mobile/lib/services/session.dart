@@ -32,12 +32,15 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     };
     if (Api.instance.token != null) {
       try {
-        user = Map<String, dynamic>.from(await Api.instance.get('/auth/me') as Map);
+        user = Map<String, dynamic>.from(
+          await Api.instance.get('/auth/me') as Map,
+        );
         _presence.start();
         await Company.load();
       } catch (e) {
         // Offline at start-up keeps the token (the next screen retries); a rejected token signs out.
-        if (e is ApiException && e.status == 401) await Api.instance.setToken(null);
+        if (e is ApiException && e.status == 401)
+          await Api.instance.setToken(null);
       }
     }
     ready = true;
@@ -45,10 +48,20 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // remember: stay signed in after the app closes and fill in the username next time.
-  Future<void> login(String username, String password, {bool remember = true}) async {
-    final res = await Api.instance.post('/auth/login', {'username': username, 'password': password}) as Map;
+  Future<void> login(
+    String username,
+    String password, {
+    bool remember = true,
+  }) async {
+    final res =
+        await Api.instance.post('/auth/login', {
+              'username': username,
+              'password': password,
+            })
+            as Map;
     final u = Map<String, dynamic>.from(res['user'] as Map);
-    if (!['user', 'agent', 'master'].contains(u['role'])) throw ApiException('ဤ App သည် ကစားသူ အကောင့်များအတွက်သာ ဖြစ်သည်');
+    if (!['user', 'agent', 'master'].contains(u['role']))
+      throw ApiException('ဤ App သည် ကစားသူ အကောင့်များအတွက်သာ ဖြစ်သည်');
     await Api.instance.setToken(res['token'] as String, persist: remember);
     await Api.instance.setRememberedUsername(remember ? username : null);
     user = u;
@@ -60,9 +73,13 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   // Balance changes after every slip — refreshed by the screens that change it.
   Future<void> refresh() async {
     try {
-      user = Map<String, dynamic>.from(await Api.instance.get('/auth/me') as Map);
+      user = Map<String, dynamic>.from(
+        await Api.instance.get('/auth/me') as Map,
+      );
       notifyListeners();
-    } catch (_) {/* keep the last known values */}
+    } catch (_) {
+      /* keep the last known values */
+    }
   }
 
   Future<void> logout() async {

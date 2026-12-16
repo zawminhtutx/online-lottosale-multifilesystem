@@ -23,13 +23,13 @@ class ShanActionButton extends StatelessWidget {
     final top = danger
         ? const Color(0xffc0392b)
         : primary
-            ? const Color(0xffd4a017)
-            : const Color(0xff1e6b45);
+        ? const Color(0xffd4a017)
+        : const Color(0xff1e6b45);
     final bottom = danger
         ? const Color(0xff7a1f16)
         : primary
-            ? const Color(0xff8a6a12)
-            : const Color(0xff0d3d28);
+        ? const Color(0xff8a6a12)
+        : const Color(0xff0d3d28);
     return Padding(
       padding: const EdgeInsets.only(left: 6),
       child: Material(
@@ -47,13 +47,23 @@ class ShanActionButton extends StatelessWidget {
                   end: Alignment.bottomCenter,
                   colors: [top, bottom],
                 ),
-                border: Border.all(color: ShanPalette.gold.withValues(alpha: .55), width: 1.2),
+                border: Border.all(
+                  color: ShanPalette.gold.withValues(alpha: .55),
+                  width: 1.2,
+                ),
                 boxShadow: const [
-                  BoxShadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 3)),
+                  BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 6,
+                    offset: Offset(0, 3),
+                  ),
                 ],
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
                 child: Text(
                   label,
                   style: const TextStyle(

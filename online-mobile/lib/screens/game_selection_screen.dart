@@ -26,25 +26,56 @@ class GameSelectionScreen extends StatefulWidget {
 }
 
 class _GameTile {
-  const _GameTile({required this.title, required this.image, required this.color, required this.open});
+  const _GameTile({
+    required this.title,
+    required this.image,
+    required this.color,
+    required this.open,
+  });
   final String title;
   final String image;
   final Color color;
   final Widget Function() open;
 }
 
-class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsBindingObserver {
+class _GameSelectionScreenState extends State<GameSelectionScreen>
+    with WidgetsBindingObserver {
   num? _points;
   bool _walletError = false;
   int _walletRequest = 0;
   final _presence = Presence(scope: 'game-room');
 
   static final _games = <_GameTile>[
-    _GameTile(title: 'ရှမ်းကိုးမီး', image: 'assets/games/shan.jpg', color: const Color(0xff176b46), open: () => const ShanRoomsScreen()),
-    _GameTile(title: 'ဘူကြီး', image: 'assets/games/boogyi.jpg', color: const Color(0xff315bbb), open: () => const BoogyiRoomsScreen()),
-    _GameTile(title: 'ဘစ်ဂျူး', image: 'assets/games/big2.jpg', color: const Color(0xff0f766e), open: () => const Big2RoomsScreen()),
-    _GameTile(title: 'ရာရှင်', image: 'assets/games/russian.jpg', color: const Color(0xffad5b16), open: () => const RussianRoomsScreen()),
-    _GameTile(title: 'ပိုကာ', image: 'assets/games/rummy.jpg', color: const Color(0xff7842a1), open: () => const MyanmarRummyRoomsScreen()),
+    _GameTile(
+      title: 'ရှမ်းကိုးမီး',
+      image: 'assets/games/shan.jpg',
+      color: const Color(0xff176b46),
+      open: () => const ShanRoomsScreen(),
+    ),
+    _GameTile(
+      title: 'ဘူကြီး',
+      image: 'assets/games/boogyi.jpg',
+      color: const Color(0xff315bbb),
+      open: () => const BoogyiRoomsScreen(),
+    ),
+    _GameTile(
+      title: 'ဘစ်ဂျူး',
+      image: 'assets/games/big2.jpg',
+      color: const Color(0xff0f766e),
+      open: () => const Big2RoomsScreen(),
+    ),
+    _GameTile(
+      title: 'ရာရှင်',
+      image: 'assets/games/russian.jpg',
+      color: const Color(0xffad5b16),
+      open: () => const RussianRoomsScreen(),
+    ),
+    _GameTile(
+      title: 'ပိုကာ',
+      image: 'assets/games/rummy.jpg',
+      color: const Color(0xff7842a1),
+      open: () => const MyanmarRummyRoomsScreen(),
+    ),
   ];
 
   @override
@@ -74,7 +105,8 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
       GameRoomsShell.lockLandscape();
       _presence.start();
       _refreshWallet();
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
       _presence.stop();
     }
   }
@@ -83,9 +115,17 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
     final request = ++_walletRequest;
     try {
       final wallet = await Api.instance.get('/game-wallet') as Map;
-      if (mounted && request == _walletRequest) setState(() { _points = wallet['balance'] as num?; _walletError = false; });
+      if (mounted && request == _walletRequest)
+        setState(() {
+          _points = wallet['balance'] as num?;
+          _walletError = false;
+        });
     } catch (_) {
-      if (mounted && request == _walletRequest) setState(() { _points = null; _walletError = true; });
+      if (mounted && request == _walletRequest)
+        setState(() {
+          _points = null;
+          _walletError = true;
+        });
     }
   }
 
@@ -106,7 +146,10 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
   Future<void> _requestExit() async {
     if (_allowPop || _asking) return;
     _asking = true;
-    final ok = await GameRoomsShell.confirmLeave(context, message: 'Game Room မှ ထွက်မည်။');
+    final ok = await GameRoomsShell.confirmLeave(
+      context,
+      message: 'Game Room မှ ထွက်မည်။',
+    );
     _asking = false;
     if (!ok || !mounted) return;
     _performExit();
@@ -128,7 +171,11 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
-    final pointsLabel = _walletError ? 'Point —' : _points == null ? 'Point …' : '${session.money(_points)} point';
+    final pointsLabel = _walletError
+        ? 'Point —'
+        : _points == null
+        ? 'Point …'
+        : '${session.money(_points)} point';
 
     final scaffold = Scaffold(
       backgroundColor: const Color(0xff0b1f17),
@@ -142,56 +189,63 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> with WidgetsB
                 username: '${session.user?['username'] ?? ''}',
                 pointsLabel: pointsLabel,
                 showProfile: widget.showProfile,
-                avatarAsset: PlayerAvatars.forUser(session.user?['id'], username: session.user?['username']),
+                avatarAsset: PlayerAvatars.forUser(
+                  session.user?['id'],
+                  username: session.user?['username'],
+                ),
                 onExit: _requestExit,
                 onWallet: () => _open(const GameWalletScreen()),
-                onPlayers: () => _open(OnlinePlayersScreen(presence: _presence)),
+                onPlayers: () =>
+                    _open(OnlinePlayersScreen(presence: _presence)),
                 onProfile: () => _open(const ProfileScreen()),
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: LayoutBuilder(builder: (context, constraints) {
-                  // Five equal tiles in one landscape row; wrap only on very narrow width.
-                  final count = _games.length;
-                  final gap = 12.0;
-                  final oneRow = constraints.maxWidth >= 560;
-                  if (oneRow) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < count; i++) ...[
-                          if (i > 0) SizedBox(width: gap),
-                          Expanded(
-                            child: _GameButton(
-                              title: _games[i].title,
-                              image: _games[i].image,
-                              color: _games[i].color,
-                              onTap: () => _open(_games[i].open()),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Five equal tiles in one landscape row; wrap only on very narrow width.
+                    final count = _games.length;
+                    final gap = 12.0;
+                    final oneRow = constraints.maxWidth >= 560;
+                    if (oneRow) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < count; i++) ...[
+                            if (i > 0) SizedBox(width: gap),
+                            Expanded(
+                              child: _GameButton(
+                                title: _games[i].title,
+                                image: _games[i].image,
+                                color: _games[i].color,
+                                onTap: () => _open(_games[i].open()),
+                              ),
                             ),
-                          ),
+                          ],
                         ],
+                      );
+                    }
+                    final cross = 2;
+                    final tileW =
+                        (constraints.maxWidth - gap * (cross - 1)) / cross;
+                    final tileH = tileW / 1.05;
+                    return GridView.count(
+                      crossAxisCount: cross,
+                      mainAxisSpacing: gap,
+                      crossAxisSpacing: gap,
+                      childAspectRatio: tileW / tileH,
+                      children: [
+                        for (final game in _games)
+                          _GameButton(
+                            title: game.title,
+                            image: game.image,
+                            color: game.color,
+                            onTap: () => _open(game.open()),
+                          ),
                       ],
                     );
-                  }
-                  final cross = 2;
-                  final tileW = (constraints.maxWidth - gap * (cross - 1)) / cross;
-                  final tileH = tileW / 1.05;
-                  return GridView.count(
-                    crossAxisCount: cross,
-                    mainAxisSpacing: gap,
-                    crossAxisSpacing: gap,
-                    childAspectRatio: tileW / tileH,
-                    children: [
-                      for (final game in _games)
-                        _GameButton(
-                          title: game.title,
-                          image: game.image,
-                          color: game.color,
-                          onTap: () => _open(game.open()),
-                        ),
-                    ],
-                  );
-                }),
+                  },
+                ),
               ),
             ],
           ),
@@ -240,11 +294,26 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Text('Game Room', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
+        const Text(
+          'Game Room',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 20,
+          ),
+        ),
         const Spacer(),
-        _ChipButton(icon: Icons.people_outline, label: 'Online', onTap: onPlayers),
+        _ChipButton(
+          icon: Icons.people_outline,
+          label: 'Online',
+          onTap: onPlayers,
+        ),
         const SizedBox(width: 8),
-        _ChipButton(icon: Icons.account_balance_wallet_outlined, label: pointsLabel, onTap: onWallet),
+        _ChipButton(
+          icon: Icons.account_balance_wallet_outlined,
+          label: pointsLabel,
+          onTap: onWallet,
+        ),
         if (showProfile) ...[
           const SizedBox(width: 10),
           InkWell(
@@ -265,11 +334,26 @@ class _TopBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
                       if (username.isNotEmpty)
-                        Text('@$username', maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.white.withValues(alpha: .7), fontSize: 11)),
+                        Text(
+                          '@$username',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: .7),
+                            fontSize: 11,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -290,7 +374,11 @@ class _TopBar extends StatelessWidget {
 }
 
 class _ChipButton extends StatelessWidget {
-  const _ChipButton({required this.icon, required this.label, required this.onTap});
+  const _ChipButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
@@ -310,7 +398,14 @@ class _ChipButton extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: Colors.white),
               const SizedBox(width: 6),
-              Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5)),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12.5,
+                ),
+              ),
             ],
           ),
         ),
@@ -347,13 +442,14 @@ class _GameButton extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                color.withValues(alpha: .28),
-                const Color(0xff10271d),
-              ],
+              colors: [color.withValues(alpha: .28), const Color(0xff10271d)],
             ),
             boxShadow: [
-              BoxShadow(color: color.withValues(alpha: .22), blurRadius: 14, offset: const Offset(0, 6)),
+              BoxShadow(
+                color: color.withValues(alpha: .22),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
             ],
           ),
           child: Padding(
@@ -363,7 +459,11 @@ class _GameButton extends StatelessWidget {
                 Expanded(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(14),
-                    child: gameAsset(image, fit: BoxFit.cover, width: double.infinity),
+                    child: gameAsset(
+                      image,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -371,7 +471,11 @@ class _GameButton extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
                 ),
               ],
             ),

@@ -6,9 +6,14 @@ import 'package:flutter/material.dart';
 class Dash {
   static const top = Color(0xFF5B5BD6);
   static const bottom = Color(0xFF3B37B5);
-  static const ink = Color(0xFF1E1B4B); // dark navy: text and pill buttons on the light highlight
+  static const ink = Color(
+    0xFF1E1B4B,
+  ); // dark navy: text and pill buttons on the light highlight
   static const highlight = LinearGradient(
-      begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFEEF0FF), Color(0xFFC9C7F4)]);
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFFEEF0FF), Color(0xFFC9C7F4)],
+  );
   static final glass = Colors.white.withValues(alpha: .10);
   static final glassBorder = Colors.white.withValues(alpha: .28);
   // Text colours that stay readable on the indigo background.
@@ -17,15 +22,18 @@ class Dash {
   static const amber = Color(0xFFFCD34D);
 
   static BoxDecoration glassBox({double radius = 22}) => BoxDecoration(
-        color: glass,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: glassBorder, width: 1.2),
-      );
+    color: glass,
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(color: glassBorder, width: 1.2),
+  );
 }
 
 // Glass text field / dropdown decoration on the indigo background (pair with white text).
 InputDecoration dashInput(String label, {IconData? icon, Widget? suffix}) {
-  OutlineInputBorder border(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: 1.2));
+  OutlineInputBorder border(Color c) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(16),
+    borderSide: BorderSide(color: c, width: 1.2),
+  );
   return InputDecoration(
     labelText: label,
     labelStyle: const TextStyle(color: Colors.white70),
@@ -62,7 +70,11 @@ class DashScaffold extends StatelessWidget {
       ),
       body: Container(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Dash.top, Dash.bottom]),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Dash.top, Dash.bottom],
+          ),
         ),
         child: SafeArea(bottom: false, child: body),
       ),
@@ -77,7 +89,12 @@ class GlassButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onPressed;
-  const GlassButton({super.key, required this.icon, required this.label, required this.onPressed});
+  const GlassButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -89,11 +106,21 @@ class GlassButton extends StatelessWidget {
         onTap: onPressed,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 7, 12, 7),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, color: Colors.white, size: 20),
-            const SizedBox(width: 6),
-            Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
-          ]),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 20),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13.5,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -104,7 +131,12 @@ class GlassIconButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onPressed;
-  const GlassIconButton({super.key, required this.icon, required this.tooltip, required this.onPressed});
+  const GlassIconButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +148,10 @@ class GlassIconButton extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: onPressed,
-          child: Padding(padding: const EdgeInsets.all(9), child: Icon(icon, color: Colors.white, size: 22)),
+          child: Padding(
+            padding: const EdgeInsets.all(9),
+            child: Icon(icon, color: Colors.white, size: 22),
+          ),
         ),
       ),
     );

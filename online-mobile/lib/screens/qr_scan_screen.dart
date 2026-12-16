@@ -15,8 +15,12 @@ import 'game_rooms_shell.dart';
 /// Everything the camera reads is given back: the frame drawn over the picture is there to aim by,
 /// and does not decide what counts (frameRect below says why).
 class QrScanScreen extends StatefulWidget {
-  const QrScanScreen({super.key, this.title = 'QR scan ဖတ်မည်',
-    this.hint = 'ကဒ်ပေါ်ပါ QR ကို ဘောင်ထဲ ချိန်ပါ — အလင်းရောင်ရှိရာတွင် ကိုင်ပါ'});
+  const QrScanScreen({
+    super.key,
+    this.title = 'QR scan ဖတ်မည်',
+    this.hint =
+        'ကဒ်ပေါ်ပါ QR ကို ဘောင်ထဲ ချိန်ပါ — အလင်းရောင်ရှိရာတွင် ကိုင်ပါ',
+  });
   final String title;
   final String hint;
 
@@ -57,7 +61,10 @@ class _QrScanScreenState extends State<QrScanScreen> {
   Future<void> _leave() async {
     if (_allowPop || _asking) return;
     _asking = true;
-    final ok = await GameRoomsShell.confirmLeave(context, message: 'QR scan မှ ထွက်မည်။');
+    final ok = await GameRoomsShell.confirmLeave(
+      context,
+      message: 'QR scan မှ ထွက်မည်။',
+    );
     _asking = false;
     if (!ok || !mounted) return;
     setState(() => _allowPop = true);
@@ -77,7 +84,10 @@ class _QrScanScreenState extends State<QrScanScreen> {
   }
 
   void _say(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // The same reader, pointed at a picture instead of the camera: for a QR that arrived as an image.
@@ -87,7 +97,10 @@ class _QrScanScreenState extends State<QrScanScreen> {
     try {
       final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
       if (picked == null) return;
-      final result = await controller.analyzeImage(picked.path, formats: const [BarcodeFormat.qrCode]);
+      final result = await controller.analyzeImage(
+        picked.path,
+        formats: const [BarcodeFormat.qrCode],
+      );
       final code = codeInView(result?.barcodes ?? const <Barcode>[]);
       if (code == null) {
         _say('ဤပုံတွင် QR မတွေ့ပါ — ပိုပြတ်သားသော ပုံ ရွေးပါ');
@@ -137,41 +150,89 @@ class _QrScanScreenState extends State<QrScanScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: LayoutBuilder(builder: (context, box) {
-        final window = frameRect(box.biggest, bottomBar: 88);
-        return Stack(children: [
-          Positioned.fill(child: MobileScanner(
-            controller: controller,
-            onDetect: (capture) => _found(codeInView(capture.barcodes)),
-            errorBuilder: (context, error) => Center(child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.no_photography_outlined, size: 48, color: Colors.white70),
-                const SizedBox(height: 12),
-                Text('ကင်မရာ အသုံးပြုလို့ မရပါ — ${error.errorCode.name}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-                const SizedBox(height: 8),
-                const Text('ကင်မရာ ခွင့်ပြုချက် ပေးပါ (သို့) အောက်မှ "ပုံမှ ဖတ်မည်" ကို နှိပ်ပါ',
-                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
-              ]),
-            )),
-          )),
-          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: ScanFramePainter(window)))),
-          Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(child: Container(
-            color: const Color(0xCC10271d),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(children: [
-              Expanded(child: Text(widget.hint, style: const TextStyle(color: Colors.white, fontSize: 13))),
-              const SizedBox(width: 12),
-              FilledButton.icon(
-                onPressed: reading ? null : _fromPicture,
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xff315bbb)),
-                icon: const Icon(Icons.image_outlined),
-                label: Text(reading ? 'ဖတ်နေသည်...' : 'ပုံမှ ဖတ်မည်'),
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final window = frameRect(box.biggest, bottomBar: 88);
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: MobileScanner(
+                  controller: controller,
+                  onDetect: (capture) => _found(codeInView(capture.barcodes)),
+                  errorBuilder: (context, error) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.no_photography_outlined,
+                            size: 48,
+                            color: Colors.white70,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'ကင်မရာ အသုံးပြုလို့ မရပါ — ${error.errorCode.name}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'ကင်မရာ ခွင့်ပြုချက် ပေးပါ (သို့) အောက်မှ "ပုံမှ ဖတ်မည်" ကို နှိပ်ပါ',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ]),
-          ))),
-        ]);
-      }),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(painter: ScanFramePainter(window)),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  child: Container(
+                    color: const Color(0xCC10271d),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.hint,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        FilledButton.icon(
+                          onPressed: reading ? null : _fromPicture,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xff315bbb),
+                          ),
+                          icon: const Icon(Icons.image_outlined),
+                          label: Text(reading ? 'ဖတ်နေသည်...' : 'ပုံမှ ဖတ်မည်'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     ),
   );
 }
@@ -187,7 +248,9 @@ String? codeInView(Iterable<Barcode> barcodes) {
     final value = (barcode.rawValue ?? barcode.displayValue ?? '').trim();
     if (value.isEmpty) continue;
     final size = barcode.size;
-    final area = size.width > 0 && size.height > 0 ? size.width * size.height : 0.0;
+    final area = size.width > 0 && size.height > 0
+        ? size.width * size.height
+        : 0.0;
     if (area > biggest) {
       best = value;
       biggest = area;
@@ -205,9 +268,17 @@ String? codeInView(Iterable<Barcode> barcodes) {
 /// a card held close enough to read comfortably has its corners outside and the reading is thrown
 /// away — the camera sees the code and the screen does nothing, which is what this screen did.
 Rect frameRect(Size size, {double bottomBar = 116}) {
-  final room = Size(size.width, (size.height - bottomBar).clamp(0.0, size.height));
+  final room = Size(
+    size.width,
+    (size.height - bottomBar).clamp(0.0, size.height),
+  );
   final side = (room.shortestSide * 0.74).clamp(0.0, room.shortestSide);
-  return Rect.fromLTWH((size.width - side) / 2, (room.height - side) / 2, side, side);
+  return Rect.fromLTWH(
+    (size.width - side) / 2,
+    (room.height - side) / 2,
+    side,
+    side,
+  );
 }
 
 /// The frame itself: the picture outside it dimmed, so the eye goes where the reader is looking, and
@@ -221,16 +292,24 @@ class ScanFramePainter extends CustomPainter {
     if (window.isEmpty) return;
     final hole = RRect.fromRectAndRadius(window, const Radius.circular(18));
     canvas.save();
-    canvas.clipPath(Path()
-      ..addRect(Offset.zero & size)
-      ..addRRect(hole)
-      ..fillType = PathFillType.evenOdd);
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0x8A000000));
+    canvas.clipPath(
+      Path()
+        ..addRect(Offset.zero & size)
+        ..addRRect(hole)
+        ..fillType = PathFillType.evenOdd,
+    );
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0x8A000000),
+    );
     canvas.restore();
-    canvas.drawRRect(hole, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..color = Colors.white24);
+    canvas.drawRRect(
+      hole,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = Colors.white24,
+    );
     final bracket = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4
@@ -245,10 +324,13 @@ class ScanFramePainter extends CustomPainter {
       (window.right, window.bottom, -1.0, -1.0),
     ]) {
       final (x, y, dx, dy) = corner;
-      canvas.drawPath(Path()
-        ..moveTo(x, y + dy * arm)
-        ..lineTo(x, y)
-        ..lineTo(x + dx * arm, y), bracket);
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, y + dy * arm)
+          ..lineTo(x, y)
+          ..lineTo(x + dx * arm, y),
+        bracket,
+      );
     }
   }
 

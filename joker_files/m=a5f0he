@@ -1,0 +1,42 @@
+"use strict";loaded_g_0(function(_){var window=this;
+_.w("kQvlef");
+
+_.H();
+_.w("yytCce");
+
+_.H();
+_.w("twV9af");
+
+
+_.H();
+_.WK=class extends _.eC{constructor(a){super("userCommentUpdated");this.detail=a}};_.tnc=class extends _.eC{constructor(){super("notifyFeedbackSubmission")}};
+_.w("PiAetb");
+_.Buc=function(a,b){var c=_.uEb();a()||(c?b(c):b(""))};
+_.H();
+_.mEc=_.Te("pRMv2d",[]);
+_.nEc=function(a,b){if(!a)return Promise.resolve(null);a=_.dv(a,_.mEc).aa();return _.Cpa?a.catch(c=>{if(c instanceof _.cv||_.ah(c)||c instanceof Error&&/^Error loading [^:]+: /.test(c.message))return null;throw c instanceof Error?c:Error(String(c));}):b?.Geb?a.catch(c=>{if(c instanceof _.cv)return null;throw c instanceof Error?c:Error(String(c));}):a};
+_.VDd=class extends _.h{constructor(a){super(a)}};
+_.a3d=function(a){return(a.closest('[data-scope-id="turn"]')??document).querySelector('[data-xid="AJThad"]')!==null};
+_.Phe=!!(_.wk[14]>>27&1);_.Qhe=!!(_.wk[14]>>28&1);_.Rhe=!!(_.wk[14]>>29&1);_.She=!!(_.wk[15]&1);_.The=!!(_.wk[15]&2);_.Uhe=!!(_.wk[15]&4);_.Vhe=!!(_.wk[15]&16);
+_.w("b4fE6b");
+
+_.H();
+_.w("aEzYFb");
+var TMh=class extends _.h{constructor(a){super(a)}};TMh.prototype.Oa="uqs5ne";var UMh=_.Te("aEzYFb",[]);_.Ve(UMh);_.VMh=class extends _.Ky{constructor(){super();this.ba=this.aa=_.Ey();var a=_.Ni(_.JE,{optional:!0});a&&(a=a.bind(TMh,b=>{b=_.sl(b,1);b!==0&&this.report(b===2)}),this.addOnDisposeCallback(a))}report(a){this.aa.value===void 0&&(this.aa.value=a)}};_.Jy(_.VMh,UMh);
+_.H();
+_.w("t4jSFb");
+
+_.H();
+_.w("a5f0he");
+var zTi=function(){if(!yTi){var a=(0,_.xk)("Iyfm0").then(()=>_.unc).catch(()=>{yTi===a&&(yTi=null)});yTi=a}},BTi=function(a){zTi();if(!ATi){var b=a().catch(()=>{ATi===b&&(ATi=null)});ATi=b}},CTi=function(a){this.Aa(function(){if(_.She&&a.enabled){var b=a.target.value;if(b){var c=()=>{BTi(()=>(0,_.xk)("gSA12c").then(()=>_.cLb))};b.addEventListener("pointerenter",c);b.addEventListener("pointerdown",c);_.Mp(()=>{b.removeEventListener("pointerenter",c);b.removeEventListener("pointerdown",c)})}}});return{}},
+DTi=class extends _.h{constructor(a){super(a)}},ETi=class extends _.h{constructor(a){super(a)}aa(){return _.Sk(this,24)}};var ATi=null,yTi=null;var GTi=class extends _.Mw{constructor(a){super(a.ka,{la:new Set([1,2,4,5]),Ka:!0});this.response=a}ba(){var a=this.fa.kB0Yic,b=_.Yv(this,0,"div"),c=_.Zv(this,1,"div");_.Kg(a,1);var d=_.pl(a,3),e=_.pl(a,6),f=_.pl(a,13),g=_.pl(a,14);_.cl(a,_.VDd,10);_.cl(a,_.fF,24);_.cl(a,_.A3b,26);_.cl(a,DTi,27);_.cl(a,_.bOb,30);_.Wr(a,31);var k=_.pl(a,28),l=_.sl(a,35),m=_.pl(a,38);a=_.Bh(a,8)&&_.B(a,8)!==""?_.B(a,8):null;var n=f?78:114,p=_.Iy(_.LJ(_.HL),b),q=_.Xq(_.Hy(b,_.VMh),{optional:!0}),[r,t]=this.ea("ns9scf",
+_.I(a,void 0,"JB8JEc")),[,u]=this.ea("DbG24d",_.I(null,void 0,"E4rDm")),[v,y]=this.ea("Qok6p",_.I(!f,void 0,"In7hLe")),x=l===2||l===3,z=!_.ak&&k&&(l===0||l===1)&&!_.ypb,A=!f||_.Rhe;_.MA(CTi,this,"0",{target:c,enabled:A&&!_.Umb});var [C,D]=this.ea("fn0ED",_.I(42,void 0,"Ovgx7b")),[G,K]=this.ea("nUcqO",_.I(!1,void 0,"FaGCId")),L=!1,M=!1,N=()=>{queueMicrotask(()=>{M||K(!1)})};this.ne("n8WSmb","rz9sFb",function(ja){D(ja.data);if(ja.data===40||ja.data===41)_.She&&A&&zTi(),K(!0)},!1);var [O,P]=this.ea("O8trIc",
+_.I(42,void 0,"UjqwId")),[R,Q]=this.ea("WdSpEf",_.I(!1,void 0,"q6P5Qd")),T=()=>{queueMicrotask(()=>{M||Q(!1)})};this.ne("SXVZV","Xtdiuc",function(ja){P(ja.data);_.She&&A&&zTi();Q(!0)},!1);this.Aa(function(){_.RSb&&q()?.report(m);z&&!_.a3d(b.value)&&(L=!0,D(41),_.She&&A&&zTi(),K(!0));var ja=()=>{u(c.value?.getBoundingClientRect().right??null)},na=new ResizeObserver(ja);_.LB(()=>{c.value&&na.observe(c.value)},"mvW0ne");window.addEventListener("resize",ja);_.Mp(()=>{M=!0;na.disconnect();window.removeEventListener("resize",
+ja)});_.nEc(b.value).then(ka=>{ka?.pa()})});var U=[{Qc:91,se:"Saved time",oe:!1,Ke:!1},{Qc:92,se:"Clear",oe:!1,Ke:!1},{Qc:94,se:"Helpful",oe:!1,Ke:!1},{Qc:93,se:"Comprehensive",oe:!1,Ke:!1},{Qc:95,se:"Other",oe:!0,Ke:!0}];k=[{Qc:2,se:"Incorrect",oe:!1,Ke:!1},{Qc:9,se:"Inappropriate",oe:!1,Ke:!1},{Qc:70,se:"Not working",oe:!0,Ke:!1},{Qc:11,se:"Unhelpful",oe:!1,Ke:!1},{Qc:1,se:"Other",oe:!0,Ke:!0}];l=[{Mj:"did_not_do_what_i_asked",Qc:246,se:"Didn't do what I asked",oe:!1,Ke:!1},{Mj:"did_not_use_personal_context",
+Qc:246,se:"Didn't use what it knows about me",oe:!1,Ke:!1},{Mj:"got_personal_context_wrong",Qc:246,se:"Got something about me wrong",oe:!1,Ke:!1},{Mj:"took_too_long",Qc:246,se:"Took longer than it should have",oe:!1,Ke:!1},{Mj:"unwanted_personal_info_use",Qc:246,se:"Used my personal info in a way I wasn't OK with",oe:!1,Ke:!1},{Mj:"acted_without_approval",Qc:246,se:"Did something without my approval",oe:!1,Ke:!1},{Mj:"something_else",Qc:246,se:"Something else",oe:!0,Ke:!0}];g=_.Bpb&&!g;g=_.Jpb&&!g;
+var Y=!f&&_.Epb,X=Y?l:[...(e?[{Qc:201,se:"Notification outdated",oe:!1,Ke:!1},{Qc:202,se:"Notification not relevant",oe:!1,Ke:!1}]:[]),...(g?[{Qc:180,se:"Personalisation",oe:!0,Ke:!1}]:[]),...k];this.na("ZUljYd",function(ja){var na=!d&&!f;if(!_.yB||ja.event.turn===void 0)if(na){na=p();var ka=na.Z4a;var la=b.value.closest("[data-tr-rsts]");la=la?.getAttribute("data-tr-rsts")!=="true"?!1:la.closest('[jsname="iBbbXd"]')===null;ka.call(na,{N2b:la})}else na=p(),na.kk&&(na.kk.value=!1);_.Buc(r,t);r()!==
+null&&y(!1)},{oa:!0});var V=this.ea("ggNWmb",()=>!z&&!_.She||G()),ha=()=>_.W(_.jI,{load:()=>(0,_.xk)("gSA12c").then(()=>_.cLb),error:()=>{N();return _.W(_.Up,null)},params:{Qia:U,Qha:X,ZF:n,cnb:C,E1b:L,Kob:v,Rhb:Y,Jrb:Y?"trusted_tester":void 0}});_.$v(this,"HugV6",null,ha,!0);_.$v(this,"WyzG9e",V,()=>_.W(_.Z,{ja:V,then:()=>_.W("div",{class:_.S("HvurC",f&&"KQYKWd")},ha())}));var ma=()=>_.W(_.jI,{load:()=>(0,_.xk)("gSA12c").then(()=>_.cLb),error:()=>{T();return _.W(_.Up,null)},params:{Qia:U,Qha:X,ZF:n,
+cnb:O,r1b:!0,q0b:x?"AIM thread feedback":void 0,Nob:x,Kob:v,Rhb:Y,Jrb:Y?"trusted_tester":void 0}});_.$v(this,"lC1IR",null,ma,!0);_.$v(this,"Y6wv1e",R,()=>_.W(_.Z,{ja:R,then:()=>_.W("div",{class:"HvurC",..._.UG()},ma())}))}aa(){return super.aa()}da(){return FTi}};GTi.prototype.$wa$p2ggSe=function(){return this.da};GTi.prototype.$wa$QyQmSc=function(){return this.aa};GTi.prototype.$wa$kXCA5e=function(){return this.ba};var FTi=[["kB0Yic",ETi]];_.Lv(_.Qe("a5f0he#UaTW5b","a5f0he",[_.Lw]),GTi);
+_.H();
+});
+// Google Inc.

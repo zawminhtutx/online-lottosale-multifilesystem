@@ -574,7 +574,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               contentPadding: EdgeInsets.zero,
               value: unlimited,
               onChanged: (v) => setState(() => unlimited = v),
-              title: const Text('∞ အကန့်အသတ်မဲ့ Wallet', style: TextStyle(fontWeight: FontWeight.w700)),
+              title: const Text('∞ အကြွေးစနစ်', style: TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(widget.role == 'user' ? 'လက်ကျန်မရှိလည်း ထိုးနိုင် (အကြွေး)' : 'လက်ကျန်မရှိလည်း အောက်အကောင့်များကို ငွေဖြည့်ပေးနိုင်'),
             ),
           const SizedBox(height: 16),

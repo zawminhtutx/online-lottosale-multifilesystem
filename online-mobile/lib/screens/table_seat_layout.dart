@@ -15,7 +15,11 @@ Alignment tableOpponentSeat(int index, int count, {bool cards = false}) {
 /// Points stay under the avatar, so a sideways shift keeps the cards clear of both.
 /// [close] tucks the hand against the portrait (ရာရှင်). The wider step is what
 /// ရှမ်းကိုးမီး and ပိုကာ already use.
-Alignment cardsBesideAvatar(Alignment rim, {bool viewer = false, bool close = false}) {
+Alignment cardsBesideAvatar(
+  Alignment rim, {
+  bool viewer = false,
+  bool close = false,
+}) {
   if (!close) {
     if (viewer) return const Alignment(.52, .58);
     if (rim.x.abs() < 0.22) return Alignment(.46, rim.y);

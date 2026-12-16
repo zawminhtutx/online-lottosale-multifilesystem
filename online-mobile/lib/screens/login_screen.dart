@@ -10,7 +10,8 @@ import '../widgets/dash_style.dart';
 
 ImageProvider? _masterLogo(String? logo) {
   final s = logo ?? '';
-  if (s.startsWith('http://') || s.startsWith('https://')) return NetworkImage(s);
+  if (s.startsWith('http://') || s.startsWith('https://'))
+    return NetworkImage(s);
   final comma = s.indexOf(',');
   if (!s.startsWith('data:image') || comma < 0) return null;
   try {
@@ -23,7 +24,8 @@ ImageProvider? _masterLogo(String? logo) {
 // Same layout as the POS mobile app's login. The ⚙ button sets which OnlineLotto server to use
 // (kept on this phone); everything else is just username + password.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final Map<String, dynamic>? master;
+  const LoginScreen({super.key, this.master});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -41,11 +43,12 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _u.text = Api.instance.rememberedUsername;
-    masterLogo = _cachedLogo(_u.text);
+    _u.text = widget.master == null ? Api.instance.rememberedUsername : '';
+    masterLogo = widget.master?['logo']?.toString() ?? _cachedLogo(_u.text);
     _u.addListener(_scheduleLogo);
-    if (_u.text.trim().isNotEmpty) _loadLogo();
+    if (widget.master == null && _u.text.trim().isNotEmpty) _loadLogo();
   }
+
   String? error;
 
   @override
@@ -65,6 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _scheduleLogo() {
+    if (widget.master != null) return;
     _logoTimer?.cancel();
     _logoTimer = Timer(const Duration(milliseconds: 250), () {
       final cached = _cachedLogo(_u.text);
@@ -80,7 +84,9 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     try {
-      final r = await Api.instance.get('/auth/brand?username=${Uri.encodeQueryComponent(name)}');
+      final r = await Api.instance.get(
+        '/auth/brand?username=${Uri.encodeQueryComponent(name)}',
+      );
       final raw = r is Map ? r['logo']?.toString() : null;
       final logo = (raw == null || raw.isEmpty) ? null : raw;
       if (mounted && _u.text.trim() == name) setState(() => masterLogo = logo);
@@ -97,8 +103,24 @@ class _LoginScreenState extends State<LoginScreen> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(22),
       child: provider == null
-          ? Image.asset('assets/icon/icon.png', width: 88, height: 88, fit: BoxFit.cover)
-          : Image(image: provider, width: 88, height: 88, fit: BoxFit.cover, errorBuilder: (_, _, _) => Image.asset('assets/icon/icon.png', width: 88, height: 88, fit: BoxFit.cover)),
+          ? Image.asset(
+              'assets/icon/icon.png',
+              width: 88,
+              height: 88,
+              fit: BoxFit.cover,
+            )
+          : Image(
+              image: provider,
+              width: 88,
+              height: 88,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Image.asset(
+                'assets/icon/icon.png',
+                width: 88,
+                height: 88,
+                fit: BoxFit.cover,
+              ),
+            ),
     );
   }
 
@@ -113,7 +135,11 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       // MaterialApp's home switches to the dashboard once the session has a user.
-      await context.read<Session>().login(_u.text.trim(), _p.text, remember: remember);
+      await context.read<Session>().login(
+        _u.text.trim(),
+        _p.text,
+        remember: remember,
+      );
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -131,11 +157,21 @@ class _LoginScreenState extends State<LoginScreen> {
           controller: ctrl,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          decoration: const InputDecoration(labelText: 'Server address', hintText: 'https://online-lottosale-multifilesystem.onrender.com', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            labelText: 'Server address',
+            hintText: 'https://online-lottosale-multifilesystem.onrender.com',
+            border: OutlineInputBorder(),
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('သိမ်းမည်')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('သိမ်းမည်'),
+          ),
         ],
       ),
     );
@@ -152,117 +188,196 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: Dash.bottom,
       body: Container(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Dash.top, Dash.bottom]),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Dash.top, Dash.bottom],
+          ),
         ),
         child: SafeArea(
-          child: Stack(children: [
-            Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(child: _logo()),
-                      const SizedBox(height: 12),
-                      const Text('Lotto',
-                          textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFE0E7FF), fontSize: 28, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 4),
-                      Text('Login to bet', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withValues(alpha: .85))),
-                      const SizedBox(height: 24),
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-                        decoration: Dash.glassBox(),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          if (error != null)
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(12)),
-                              child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
-                            ),
-                          TextField(
-                            controller: _u,
-                            autocorrect: false,
-                            textInputAction: TextInputAction.next,
-                            style: const TextStyle(color: Colors.white),
-                            cursorColor: Colors.white,
-                            decoration: dashInput('Username', icon: Icons.person),
+          child: Stack(
+            children: [
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(child: _logo()),
+                        const SizedBox(height: 12),
+                        Text(
+                          '${widget.master?['name'] ?? 'Lotto'}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Color(0xFFE0E7FF),
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
                           ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _p,
-                            obscureText: obscure,
-                            // visiblePassword + no suggestions: avoids an Android OEM keyboard bug where an
-                            // obscured field's keyboard fails to open (same as the POS app).
-                            keyboardType: TextInputType.visiblePassword,
-                            enableSuggestions: false,
-                            autocorrect: false,
-                            onSubmitted: (_) => busy ? null : _submit(),
-                            style: const TextStyle(color: Colors.white),
-                            cursorColor: Colors.white,
-                            decoration: dashInput(
-                              'Password',
-                              icon: Icons.lock,
-                              suffix: IconButton(
-                                icon: Icon(obscure ? Icons.visibility : Icons.visibility_off, color: Colors.white70),
-                                onPressed: () => setState(() => obscure = !obscure),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Login to bet',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: .85),
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                          decoration: Dash.glassBox(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (error != null)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade50,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    error!,
+                                    style: const TextStyle(
+                                      color: Colors.red,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              TextField(
+                                controller: _u,
+                                autocorrect: false,
+                                textInputAction: TextInputAction.next,
+                                style: const TextStyle(color: Colors.white),
+                                cursorColor: Colors.white,
+                                decoration: dashInput(
+                                  'Username',
+                                  icon: Icons.person,
+                                ),
                               ),
-                            ),
-                          ),
-                          // Remember me: stay signed in after closing the app, and keep the username.
-                          Theme(
-                            data: Theme.of(context).copyWith(unselectedWidgetColor: Colors.white70),
-                            child: CheckboxListTile(
-                              value: remember,
-                              onChanged: (v) => setState(() => remember = v ?? true),
-                              title: const Text('Remember me (မှတ်ထားမည်)', style: TextStyle(color: Colors.white)),
-                              controlAffinity: ListTileControlAffinity.leading,
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              activeColor: Colors.white,
-                              checkColor: Dash.ink,
-                              side: const BorderSide(color: Colors.white70, width: 1.5),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(30),
-                              onTap: busy ? null : _submit,
-                              child: Ink(
-                                decoration: BoxDecoration(gradient: Dash.highlight, borderRadius: BorderRadius.circular(30)),
-                                child: SizedBox(
-                                  height: 52,
-                                  child: Center(
-                                    child: busy
-                                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Dash.ink))
-                                        : const Row(mainAxisSize: MainAxisSize.min, children: [
-                                            Icon(Icons.login, color: Dash.ink),
-                                            SizedBox(width: 8),
-                                            Text('Login', style: TextStyle(color: Dash.ink, fontSize: 17, fontWeight: FontWeight.w800)),
-                                          ]),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _p,
+                                obscureText: obscure,
+                                // visiblePassword + no suggestions: avoids an Android OEM keyboard bug where an
+                                // obscured field's keyboard fails to open (same as the POS app).
+                                keyboardType: TextInputType.visiblePassword,
+                                enableSuggestions: false,
+                                autocorrect: false,
+                                onSubmitted: (_) => busy ? null : _submit(),
+                                style: const TextStyle(color: Colors.white),
+                                cursorColor: Colors.white,
+                                decoration: dashInput(
+                                  'Password',
+                                  icon: Icons.lock,
+                                  suffix: IconButton(
+                                    icon: Icon(
+                                      obscure
+                                          ? Icons.visibility
+                                          : Icons.visibility_off,
+                                      color: Colors.white70,
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => obscure = !obscure),
                                   ),
                                 ),
                               ),
-                            ),
+                              // Remember me: stay signed in after closing the app, and keep the username.
+                              Theme(
+                                data: Theme.of(context).copyWith(
+                                  unselectedWidgetColor: Colors.white70,
+                                ),
+                                child: CheckboxListTile(
+                                  value: remember,
+                                  onChanged: (v) =>
+                                      setState(() => remember = v ?? true),
+                                  title: const Text(
+                                    'Remember me (မှတ်ထားမည်)',
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  activeColor: Colors.white,
+                                  checkColor: Dash.ink,
+                                  side: const BorderSide(
+                                    color: Colors.white70,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(30),
+                                  onTap: busy ? null : _submit,
+                                  child: Ink(
+                                    decoration: BoxDecoration(
+                                      gradient: Dash.highlight,
+                                      borderRadius: BorderRadius.circular(30),
+                                    ),
+                                    child: SizedBox(
+                                      height: 52,
+                                      child: Center(
+                                        child: busy
+                                            ? const SizedBox(
+                                                width: 22,
+                                                height: 22,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Dash.ink,
+                                                    ),
+                                              )
+                                            : const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.login,
+                                                    color: Dash.ink,
+                                                  ),
+                                                  SizedBox(width: 8),
+                                                  Text(
+                                                    'Login',
+                                                    style: TextStyle(
+                                                      color: Dash.ink,
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ]),
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              top: 8,
-              right: 12,
-              child: GlassIconButton(icon: Icons.settings, tooltip: 'Online Server', onPressed: _editServer),
-            ),
-          ]),
+              Positioned(
+                top: 8,
+                right: 12,
+                child: GlassIconButton(
+                  icon: Icons.settings,
+                  tooltip: 'Online Server',
+                  onPressed: _editServer,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

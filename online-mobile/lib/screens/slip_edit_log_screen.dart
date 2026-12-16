@@ -42,26 +42,45 @@ class _SlipEditLogScreenState extends State<SlipEditLogScreen> {
   @override
   Widget build(BuildContext context) {
     return DashScaffold(
-      title: const Text('ပြင်/ဖျက် စာရင်း', style: TextStyle(fontWeight: FontWeight.w700)),
+      title: const Text(
+        'ပြင်/ဖျက် စာရင်း',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
       body: loading
           ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : RefreshIndicator(
               onRefresh: _load,
               child: error != null
-                  ? ListView(children: [
-                      Padding(padding: const EdgeInsets.all(24), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))),
-                    ])
-                  : logs.isEmpty
-                      ? ListView(children: const [
-                          SizedBox(height: 120),
-                          Center(child: Text('ပြင်ဆင်/ဖျက်ထားသော စလစ် မရှိပါ', style: TextStyle(color: Colors.white70))),
-                        ])
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                          itemCount: logs.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (ctx, i) => _LogCard(log: logs[i]),
+                  ? ListView(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                         ),
+                      ],
+                    )
+                  : logs.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(
+                          child: Text(
+                            'ပြင်ဆင်/ဖျက်ထားသော စလစ် မရှိပါ',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      itemCount: logs.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (ctx, i) => _LogCard(log: logs[i]),
+                    ),
             ),
     );
   }
@@ -81,45 +100,82 @@ class _LogCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: Dash.glassBox(radius: 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('${log['slip_no']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
-          const SizedBox(width: 8),
-          DecoratedBox(
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-            child: cancelled ? const StatusChip('ဖျက်', Color(0xFFDC2626)) : const StatusChip('ပြင်', Color(0xFFD97706)),
-          ),
-          const Spacer(),
-          Text('+${session.money(asInt(log['refund']))}', style: const TextStyle(color: Dash.green, fontWeight: FontWeight.w800)),
-        ]),
-        const SizedBox(height: 2),
-        Text('${log['term_description'] ?? '-'}  ·  ${dateTime(log['created_at'])}', style: dim),
-        if (lines.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          for (final l in lines)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Row(children: [
-                SizedBox(width: 56, child: Text('${l['number']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
-                Expanded(
-                  child: Text(
-                    asInt(l['after']) == 0
-                        ? '${l['before']} ယူနစ် → ဖျက်'
-                        : '${l['before']} ယူနစ် → ${l['after']} ယူနစ်',
-                    style: white,
-                  ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '${log['slip_no']}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
                 ),
-              ]),
-            ),
+              ),
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: cancelled
+                    ? const StatusChip('ဖျက်', Color(0xFFDC2626))
+                    : const StatusChip('ပြင်', Color(0xFFD97706)),
+              ),
+              const Spacer(),
+              Text(
+                '+${session.money(asInt(log['refund']))}',
+                style: const TextStyle(
+                  color: Dash.green,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${log['term_description'] ?? '-'}  ·  ${dateTime(log['created_at'])}',
+            style: dim,
+          ),
+          if (lines.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            for (final l in lines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 56,
+                      child: Text(
+                        '${l['number']}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        asInt(l['after']) == 0
+                            ? '${l['before']} ယူနစ် → ဖျက်'
+                            : '${l['before']} ယူနစ် → ${l['after']} ယူနစ်',
+                        style: white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            cancelled
+                ? 'စလစ် ${session.money(asInt(log['net_before']))} ကျပ် ဖျက်ပြီး ပြန်အမ်းပြီး'
+                : '${session.money(asInt(log['net_before']))} → ${session.money(asInt(log['net_after']))} ကျပ်  ·  ${session.money(asInt(log['refund']))} ကျပ် ပြန်အမ်းပြီး',
+            style: dim,
+          ),
         ],
-        const SizedBox(height: 4),
-        Text(
-          cancelled
-              ? 'စလစ် ${session.money(asInt(log['net_before']))} ကျပ် ဖျက်ပြီး ပြန်အမ်းပြီး'
-              : '${session.money(asInt(log['net_before']))} → ${session.money(asInt(log['net_after']))} ကျပ်  ·  ${session.money(asInt(log['refund']))} ကျပ် ပြန်အမ်းပြီး',
-          style: dim,
-        ),
-      ]),
+      ),
     );
   }
 }

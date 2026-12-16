@@ -18,8 +18,11 @@ class ShanFelt extends StatelessWidget {
   final Widget? child;
   final GameTableKind kind;
 
-  static BoxDecoration decoration(double width, double height, {GameTableKind kind = GameTableKind.shan}) =>
-      GameTableStyle.felt(kind, width, height);
+  static BoxDecoration decoration(
+    double width,
+    double height, {
+    GameTableKind kind = GameTableKind.shan,
+  }) => GameTableStyle.felt(kind, width, height);
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +33,10 @@ class ShanFelt extends StatelessWidget {
       child: child == null
           ? null
           : Padding(
-              padding: EdgeInsets.symmetric(horizontal: width * .08, vertical: height * .10),
+              padding: EdgeInsets.symmetric(
+                horizontal: width * .08,
+                vertical: height * .10,
+              ),
               child: child,
             ),
     );

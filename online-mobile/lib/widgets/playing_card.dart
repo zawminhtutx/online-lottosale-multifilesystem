@@ -69,12 +69,17 @@ class PlayingCardView extends StatelessWidget {
             Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  border: Border.all(color: ShanPalette.goldSoft.withValues(alpha: .35), width: 1),
+                  border: Border.all(
+                    color: ShanPalette.goldSoft.withValues(alpha: .35),
+                    width: 1,
+                  ),
                 ),
               ),
             ),
             if (joker && rummyJokerArtwork)
-              Positioned.fill(child: _RummyJokerArtwork(red: red, height: height))
+              Positioned.fill(
+                child: _RummyJokerArtwork(red: red, height: height),
+              )
             else ...[
               Positioned(
                 left: height * .075,
@@ -147,10 +152,26 @@ class _RummyJokerArtwork extends StatelessWidget {
   final double height;
 
   static const _monochrome = ColorFilter.matrix(<double>[
-    .2126, .7152, .0722, 0, 0,
-    .2126, .7152, .0722, 0, 0,
-    .2126, .7152, .0722, 0, 0,
-    0, 0, 0, 1, 0,
+    .2126,
+    .7152,
+    .0722,
+    0,
+    0,
+    .2126,
+    .7152,
+    .0722,
+    0,
+    0,
+    .2126,
+    .7152,
+    .0722,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
   ]);
 
   @override
@@ -158,32 +179,66 @@ class _RummyJokerArtwork extends StatelessWidget {
     label: red ? 'Red Joker' : 'Black Joker',
     child: ClipRRect(
       borderRadius: BorderRadius.circular(height * .035),
-      child: LayoutBuilder(builder: (context, constraints) {
-        final width = constraints.maxWidth, cardHeight = constraints.maxHeight;
-        final imageWidth = width * 1152 / 375;
-        final imageHeight = cardHeight * 864 / 533;
-        Widget artwork = ClipRect(child: OverflowBox(
-          alignment: Alignment.topLeft,
-          minWidth: imageWidth, maxWidth: imageWidth,
-          minHeight: imageHeight, maxHeight: imageHeight,
-          child: Transform.translate(
-            offset: Offset(-width * 388 / 375, -cardHeight * 165 / 533),
-            child: gameAsset('assets/rummy/joker.jpeg', width: imageWidth, height: imageHeight, fit: BoxFit.fill),
-          ),
-        ));
-        if (!red) artwork = ColorFiltered(colorFilter: _monochrome, child: artwork);
-        return Stack(fit: StackFit.expand, children: [
-          artwork,
-          Positioned(top: height * .035, right: height * .035, child: Container(
-            key: ValueKey(red ? 'rummy-red-joker' : 'rummy-black-joker'),
-            width: height * .18, height: height * .18,
-            decoration: BoxDecoration(color: red ? const Color(0xffc5263a) : const Color(0xff17202e),
-              shape: BoxShape.circle, border: Border.all(color: Colors.white, width: .7)),
-            alignment: Alignment.center,
-            child: Text('J', style: TextStyle(color: Colors.white, fontSize: height * .12, height: 1, fontWeight: FontWeight.bold)),
-          )),
-        ]);
-      }),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth,
+              cardHeight = constraints.maxHeight;
+          final imageWidth = width * 1152 / 375;
+          final imageHeight = cardHeight * 864 / 533;
+          Widget artwork = ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              minWidth: imageWidth,
+              maxWidth: imageWidth,
+              minHeight: imageHeight,
+              maxHeight: imageHeight,
+              child: Transform.translate(
+                offset: Offset(-width * 388 / 375, -cardHeight * 165 / 533),
+                child: gameAsset(
+                  'assets/rummy/joker.jpeg',
+                  width: imageWidth,
+                  height: imageHeight,
+                  fit: BoxFit.fill,
+                ),
+              ),
+            ),
+          );
+          if (!red)
+            artwork = ColorFiltered(colorFilter: _monochrome, child: artwork);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              artwork,
+              Positioned(
+                top: height * .035,
+                right: height * .035,
+                child: Container(
+                  key: ValueKey(red ? 'rummy-red-joker' : 'rummy-black-joker'),
+                  width: height * .18,
+                  height: height * .18,
+                  decoration: BoxDecoration(
+                    color: red
+                        ? const Color(0xffc5263a)
+                        : const Color(0xff17202e),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: .7),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'J',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: height * .12,
+                      height: 1,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     ),
   );
 }
@@ -215,7 +270,13 @@ class PlayingCardBack extends StatelessWidget {
           errorBuilder: (_, _, _) => ColoredBox(
             color: ShanPalette.backRedDark,
             child: Center(
-              child: Text('♠', style: TextStyle(color: ShanPalette.gold, fontSize: height * .34)),
+              child: Text(
+                '♠',
+                style: TextStyle(
+                  color: ShanPalette.gold,
+                  fontSize: height * .34,
+                ),
+              ),
             ),
           ),
         ),

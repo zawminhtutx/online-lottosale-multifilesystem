@@ -37,15 +37,25 @@ class MyanmarRummyWinHand extends StatelessWidget {
     final groups = groupsOf(winningHand);
     final discard = discardOf(winningHand);
     if (groups.isEmpty && discard == null) {
-      return const Text('နိုင်ဖဲ မရရှိပါ', style: TextStyle(color: Colors.white70));
+      return const Text(
+        'နိုင်ဖဲ မရရှိပါ',
+        style: TextStyle(color: Colors.white70),
+      );
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (title != null) ...[
-          Text(title!, textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: compact ? 14 : 18)),
+          Text(
+            title!,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: compact ? 14 : 18,
+            ),
+          ),
           SizedBox(height: compact ? 6 : 10),
         ],
         for (var i = 0; i < groups.length; i++) ...[
@@ -56,22 +66,38 @@ class MyanmarRummyWinHand extends StatelessWidget {
             runSpacing: compact ? 3 : 5,
             children: [
               for (final card in groups[i])
-                PlayingCardView(card: card, height: cardHeight, rummyJokerArtwork: true),
+                PlayingCardView(
+                  card: card,
+                  height: cardHeight,
+                  rummyJokerArtwork: true,
+                ),
             ],
           ),
         ],
         if (discard != null) ...[
           SizedBox(height: compact ? 8 : 14),
-          Text('ပစ်ဖဲ', style: TextStyle(color: Colors.white.withValues(alpha: .75), fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(
+            'ပစ်ဖဲ',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: .75),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 4),
-          PlayingCardView(card: discard, height: cardHeight * 0.92, rummyJokerArtwork: true),
+          PlayingCardView(
+            card: discard,
+            height: cardHeight * 0.92,
+            rummyJokerArtwork: true,
+          ),
         ],
       ],
     );
   }
 }
 
-Future<void> showRummyWinningHandDialog(BuildContext context, {
+Future<void> showRummyWinningHandDialog(
+  BuildContext context, {
   required Map winningHand,
   required String winnerName,
 }) {
@@ -91,8 +117,14 @@ Future<void> showRummyWinningHandDialog(BuildContext context, {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text('$winnerName • Game win ဖဲ',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
+                      child: Text(
+                        '$winnerName • Game win ဖဲ',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                        ),
+                      ),
                     ),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
@@ -103,20 +135,22 @@ Future<void> showRummyWinningHandDialog(BuildContext context, {
               ),
               const Divider(color: Colors.white24, height: 1),
               Expanded(
-                child: LayoutBuilder(builder: (context, box) {
-                  final tall = box.maxHeight;
-                  final cardHeight = (tall / 5).clamp(56.0, 110.0);
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                    child: Center(
-                      child: MyanmarRummyWinHand(
-                        winningHand: winningHand,
-                        cardHeight: cardHeight,
-                        title: 'ဖဲအုပ်စုများ',
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final tall = box.maxHeight;
+                    final cardHeight = (tall / 5).clamp(56.0, 110.0);
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                      child: Center(
+                        child: MyanmarRummyWinHand(
+                          winningHand: winningHand,
+                          cardHeight: cardHeight,
+                          title: 'ဖဲအုပ်စုများ',
+                        ),
                       ),
-                    ),
-                  );
-                }),
+                    );
+                  },
+                ),
               ),
             ],
           ),

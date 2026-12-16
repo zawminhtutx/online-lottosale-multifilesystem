@@ -1,0 +1,26 @@
+loaded_h_0((function(_){var window=this;
+_.v("kF2o2b");
+_.og(_.O2a,class extends _.Wr{constructor(){super();this.ka=_.qP({x5:""})}updateMagiStateParams(a){this.ka.value=a}JRc(a){this.ka.subscribe(b=>{a.Uhd(b)})}});
+_.x();
+_.v("liAz7d");
+_.tbt=new _.kg(_.P2a);
+_.x();
+_.wIg=function(){return _.qn("center_col")};
+var Nkg,Lkg,Mkg;
+_.Okg=function(){var a=_.wj?_.pn("center_col"):_.pn("rcnt");if(a===null)return[];var b=new Set;for(var c of Lkg){var d=Array.prototype.slice.call(a.querySelectorAll(c[0]),0);for(var e of d)if(c.length===2&&c[1]==="PARENT")d=e.parentElement,d!==null&&b.add(d);else if(c.length===2&&c[1]==="DESCENDANTS"){if(d=e.childNodes,d!==null)for(var f of d)b.add(f)}else b.add(e)}a=Array.from(b);b=[];for(c=0;c<a.length;c++){if(!(a[c]instanceof HTMLElement))continue;e=a[c];f=!0;d=e.getBoundingClientRect();if(e.offsetParent===
+null||d.width===0||d.height===0)f=!1;if(f)for(d=0;d<a.length;d++)if(c!==d&&_.ih(a[d],e)){f=!1;break}if(f)for(let g of Mkg){if(g.length===2&&g[1]==="ANCESTORS")e.querySelector(g[0])!==null&&(f=!1);else if(g.length===2&&g[1]==="DESCENDANTS")for(d=e.parentElement;d;){if(d.matches(g[0])){f=!1;break}d=d.parentElement}else if(g.length===2&&g[1]==="PARENT"){if(d=e.childNodes,d!==null)for(let h of d)if(h.matches(g[0])){f=!1;break}}else if(e.matches(g[0])){f=!1;break}if(!f)break}f&&b.push(e)}return Nkg(b)};
+Nkg=function(a){var b=[..._.tn("*")];return a.sort((c,d)=>b.indexOf(c)-b.indexOf(d))};
+Lkg=[["#rso > div:not(.ULSxyf):not([jsname='TlEBqd']):not(.MjjYud):not(.hlcw0c)[class]"],["#rso div.ULSxyf:not(:only-of-type):not(:last-of-type)"],["#rso div.MjjYud:not(:only-of-type):not(:last-of-type):not(:has(div.grvXqb))"],["#rso div.hlcw0c:not(:only-of-type):not(:last-of-type)"],["#rso div.ULSxyf:not(:only-of-type):last-of-type:not(:nth-of-type(2))"],["#rso div.MjjYud:not(:only-of-type):last-of-type:not(:nth-of-type(2)):not(:has(div.grvXqb))"],["#rso div.hlcw0c:not(:only-of-type):last-of-type:not(:nth-of-type(2))"],
+["#bres"],["[jsname='xQjRM']"],[".g-blk"],["[jsname='GDPwke'] div.MjjYud"],[".e6hL7d","DESCENDANTS"],[".kkCXT"],[".cu-container"],["#tvcap"],["#bottomads"],["[jsname='Ypkwb']"],["#rhs .pCnXsf"]];Mkg=[];
+_.xIg=function(){return _.TKa("rcnt")};_.yIg=function(){return _.xIg()||_.wIg()};
+_.lIg=!!(_.jj[105]&256);_.mIg=!!(_.jj[105]&512);_.nIg=!!(_.jj[105]&1024);_.oIg=!!(_.jj[105]&2048);_.pIg=!!(_.jj[105]&4096);_.qIg=!!(_.jj[105]&8192);_.rIg=!!(_.jj[105]>>14&1);_.sIg=!!(_.jj[105]>>15&1);_.tIg=!!(_.jj[105]>>18&1);_.uIg={pJe:"appbar",U_e:"ee",yef:"mode",h3e:"fb",Alf:"rhs",abf:"lhs",Cpf:"sge",VJe:"atvcap",Wof:"stb",mpf:"dark",fhf:"osrp_c",ewf:"uib",hhf:"osrp_h",jhf:"osrp_st_tabs",jYe:"dthm",adf:"mgq",qXe:"ctor",Guf:"taw",QNe:"cq",aAd:"emb",u0e:"emb_cb",K8e:"imlt",Iif:"pff_map",YIe:"aic",Nsf:"ssp",cbf:"lb",Avf:"tophf"};_.vIg=Object.values(_.uIg);
+var iKg,gKg;_.hKg=function(){return document.querySelector("[jsname=xcvsnc]")?document.querySelector("[jsname=xcvsnc]"):_.jcb?document.querySelector("[data-st-tgt=fb"):_.pn(gKg)};_.jKg=function(a,b){var c=_.hKg();c?iKg(c,a,b):_.xIg()&&_.ug(_.vn("rfiSsc"),d=>{iKg(d,a,b,!0)})};
+iKg=function(a,b,c,d=!1){a=_.tn("A",a);for(let f of a){if(d&&(f.classList.contains("zItAnd")&&!f.classList.contains("FOU1zf")||f.classList.contains("nPDzT")&&!f.classList.contains("LatpMc")))break;if(a=f.getAttribute("href"))if(a.startsWith("/url")&&b==="q"){var e=_.kd(a,"q");if(!e)continue;e=_.ld(e,b,c);f.setAttribute("href",_.ld(a,"q",e))}else f.setAttribute("href",_.ld(a,b,c))}};gKg=_.xIg()?"pTwnEc":"hdtb-sc";
+_.v("pnOULd");
+_.og(_.Q2a,class extends _.Wr{static Ra(){return{service:{navigation:_.kC,tOa:_.tbt}}}constructor(a){super();this.Ub=a.service.navigation;this.tOa=a.service.tOa}updateLinks(a){_.jKg("q",a)}navigateTo(a,b=!1){this.Ub.navigateTo(a,b)}hideMobileModeSelector(){if(!_.xIg()){var a=_.hKg();a&&(a.style.display="none")}}showMobileModeSelector(){if(!_.xIg()){var a=_.hKg();a&&(a.style.display="")}}updateSrpSuggestionGroup(){}updateMagiStateParams(a){this.tOa.updateMagiStateParams({x5:a})}fetch(a,b){return _.pLc(a,
+{urlParams:b})}});
+
+
+_.x();
+}));
+// Google Inc.

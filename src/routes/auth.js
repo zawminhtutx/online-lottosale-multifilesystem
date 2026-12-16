@@ -29,6 +29,16 @@ router.get('/brand', brandLimiter, async (req, res) => {
   res.json({ logo: logo || null });
 });
 
+// The mobile welcome screen accepts only a master account key. It deliberately returns the small
+// public brand record, never account credentials or the master's downline.
+router.get('/master', brandLimiter, async (req, res) => {
+  const username = z.object({ username: z.string().trim().max(60).optional() }).parse(req.query).username ?? '';
+  if (!username) return res.status(404).json({ error: 'Master not found' });
+  const master = await one(db, "SELECT username, name, name_mm, logo FROM users WHERE username = ? AND role = 'master' AND status = 'active'", [username]);
+  if (!master) return res.status(404).json({ error: 'Master not found' });
+  res.json({ username: master.username, name: master.name_mm || master.name || master.username, logo: master.logo || null });
+});
+
 router.post('/login', loginLimiter, async (req, res) => {
   const { username, password } = z.object({ username: z.string().min(1), password: z.string().min(1) }).parse(req.body);
   const user = await one(db, `SELECT ${PUBLIC_USER_COLUMNS}, password_hash FROM users WHERE username = ?`, [username]);

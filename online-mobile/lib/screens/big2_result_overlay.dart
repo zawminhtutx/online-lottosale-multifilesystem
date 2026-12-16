@@ -24,10 +24,13 @@ class Big2ResultOverlay extends StatefulWidget {
 
   /// Played their last card: the game is theirs.
   final bool won;
+
   /// What the game came to for this player, before the house's cut: + to them, − from them.
   final int delta;
+
   /// The house's cut of the pot, where they won one.
   final int fee;
+
   /// What they were left holding — nought for the winner.
   final int cardsLeft;
   final int walletBefore;
@@ -38,9 +41,12 @@ class Big2ResultOverlay extends StatefulWidget {
   State<Big2ResultOverlay> createState() => _Big2ResultOverlayState();
 }
 
-class _Big2ResultOverlayState extends State<Big2ResultOverlay> with SingleTickerProviderStateMixin {
+class _Big2ResultOverlayState extends State<Big2ResultOverlay>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _run = AnimationController(
-    duration: const Duration(milliseconds: 1400), vsync: this)..forward();
+    duration: const Duration(milliseconds: 1400),
+    vsync: this,
+  )..forward();
 
   @override
   void dispose() {
@@ -73,45 +79,101 @@ class _Big2ResultOverlayState extends State<Big2ResultOverlay> with SingleTicker
               builder: (context, _) {
                 final t = Curves.easeOutCubic.transform(_run.value);
                 // The wallet counts from what it held to what it holds.
-                final wallet = widget.walletBefore + ((widget.walletAfter - widget.walletBefore) * t).round();
+                final wallet =
+                    widget.walletBefore +
+                    ((widget.walletAfter - widget.walletBefore) * t).round();
                 return Container(
                   padding: const EdgeInsets.fromLTRB(26, 18, 26, 14),
                   decoration: BoxDecoration(
-                    gradient: const RadialGradient(colors: [Color(0xff14463c), Color(0xff06201b)]),
+                    gradient: const RadialGradient(
+                      colors: [Color(0xff14463c), Color(0xff06201b)],
+                    ),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: tone, width: 2),
-                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 18, offset: Offset(0, 6))],
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black54,
+                        blurRadius: 18,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
                   ),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Transform.scale(
-                      scale: 0.7 + 0.3 * t,
-                      child: Text(widget.won ? 'WIN' : 'LOSE',
-                        style: TextStyle(color: tone, fontSize: 44, fontWeight: FontWeight.w900, letterSpacing: 3)),
-                    ),
-                    Text(widget.won ? 'ဖဲ အရင်ကုန်ပါသည်' : 'ကဒ်ကျန် ${widget.cardsLeft} ချပ်',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                    const SizedBox(height: 10),
-                    Text('${widget.delta >= 0 ? '+' : '−'}${shanPointLabel(widget.delta.abs())} point',
-                      style: TextStyle(color: tone, fontSize: 24, fontWeight: FontWeight.bold)),
-                    if (widget.fee > 0)
-                      Text('အကောက် ${shanPointLabel(widget.fee)} — ပွဲဝင်ကြေးမှ',
-                        style: const TextStyle(color: Colors.white54, fontSize: 11)),
-                    const SizedBox(height: 10),
-                    // The chips, going up into the wallet or down out of it, one after another.
-                    SizedBox(
-                      height: 34,
-                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        for (var i = 0; i < _chips; i += 1) _chip(i, t, widget.won),
-                      ]),
-                    ),
-                    const SizedBox(height: 6),
-                    Text('Wallet: ${shanPointLabel(wallet)} point',
-                      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
-                    Text('${paid >= 0 ? 'ပေါင်းထည့်' : 'နုတ်ယူ'} ${shanPointLabel(paid.abs())} point',
-                      style: TextStyle(color: paid >= 0 ? const Color(0xff9effc9) : red, fontSize: 12)),
-                    const SizedBox(height: 4),
-                    TextButton(onPressed: widget.onClose, child: const Text('ပိတ်မည်')),
-                  ]),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Transform.scale(
+                        scale: 0.7 + 0.3 * t,
+                        child: Text(
+                          widget.won ? 'WIN' : 'LOSE',
+                          style: TextStyle(
+                            color: tone,
+                            fontSize: 44,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 3,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        widget.won
+                            ? 'ဖဲ အရင်ကုန်ပါသည်'
+                            : 'ကဒ်ကျန် ${widget.cardsLeft} ချပ်',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '${widget.delta >= 0 ? '+' : '−'}${shanPointLabel(widget.delta.abs())} point',
+                        style: TextStyle(
+                          color: tone,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (widget.fee > 0)
+                        Text(
+                          'အကောက် ${shanPointLabel(widget.fee)} — ပွဲဝင်ကြေးမှ',
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 11,
+                          ),
+                        ),
+                      const SizedBox(height: 10),
+                      // The chips, going up into the wallet or down out of it, one after another.
+                      SizedBox(
+                        height: 34,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            for (var i = 0; i < _chips; i += 1)
+                              _chip(i, t, widget.won),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Wallet: ${shanPointLabel(wallet)} point',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        '${paid >= 0 ? 'ပေါင်းထည့်' : 'နုတ်ယူ'} ${shanPointLabel(paid.abs())} point',
+                        style: TextStyle(
+                          color: paid >= 0 ? const Color(0xff9effc9) : red,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      TextButton(
+                        onPressed: widget.onClose,
+                        child: const Text('ပိတ်မည်'),
+                      ),
+                    ],
+                  ),
                 );
               },
             ),
@@ -139,9 +201,17 @@ class _Big2ResultOverlayState extends State<Big2ResultOverlay> with SingleTicker
             shape: BoxShape.circle,
             color: won ? const Color(0xffe4b43c) : const Color(0xffb14c4c),
             border: Border.all(color: Colors.white70, width: 2),
-            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 2, offset: Offset(0, 1))],
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black38,
+                blurRadius: 2,
+                offset: Offset(0, 1),
+              ),
+            ],
           ),
-          child: const Center(child: Icon(Icons.circle, size: 6, color: Colors.white70)),
+          child: const Center(
+            child: Icon(Icons.circle, size: 6, color: Colors.white70),
+          ),
         ),
       ),
     );

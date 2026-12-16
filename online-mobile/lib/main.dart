@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/home_shell.dart';
-import 'screens/login_screen.dart';
+import 'screens/welcome_screen.dart';
 import 'services/session.dart';
 import 'widgets/connection_status.dart';
 
@@ -11,7 +11,9 @@ import 'widgets/connection_status.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final session = Session();
-  runApp(ChangeNotifierProvider.value(value: session, child: const OnlineLottoApp()));
+  runApp(
+    ChangeNotifierProvider.value(value: session, child: const OnlineLottoApp()),
+  );
   await session.load();
 }
 
@@ -49,17 +51,29 @@ class OnlineLottoApp extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1100),
               child: MediaQuery(
-                data: media.copyWith(textScaler: media.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.3)),
-                // Over every screen, on every route: whether the line is still answering.
-                child: Stack(children: [
-                  child ?? const SizedBox.shrink(),
-                  const Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: SafeArea(child: Align(alignment: Alignment.topCenter, child: ConnectionStatus())),
+                data: media.copyWith(
+                  textScaler: media.textScaler.clamp(
+                    minScaleFactor: 0.9,
+                    maxScaleFactor: 1.3,
                   ),
-                ]),
+                ),
+                // Over every screen, on every route: whether the line is still answering.
+                child: Stack(
+                  children: [
+                    child ?? const SizedBox.shrink(),
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConnectionStatus(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -68,8 +82,8 @@ class OnlineLottoApp extends StatelessWidget {
       home: !session.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : session.user == null
-              ? const LoginScreen()
-              : const HomeShell(),
+          ? const WelcomeScreen()
+          : const HomeShell(),
     );
   }
 }

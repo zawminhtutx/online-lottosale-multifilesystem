@@ -37,7 +37,9 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
 
   Future<List<Map<String, dynamic>>> _load() async {
     final result = await Api.instance.get('/shan/online');
-    return (result as List).map((row) => Map<String, dynamic>.from(row as Map)).toList();
+    return (result as List)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList();
   }
 
   Future<void> _refresh() async {
@@ -68,20 +70,34 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
         future: _players,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator(color: Colors.white));
+            return const Center(
+              child: CircularProgressIndicator(color: Colors.white),
+            );
           }
           if (snapshot.hasError) {
             return Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('Online စာရင်း ရယူ၍မရပါ', style: TextStyle(color: Colors.white70)),
-                TextButton(onPressed: _refresh, child: const Text('ပြန်ကြိုးစားမည်')),
-              ]),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Online စာရင်း ရယူ၍မရပါ',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  TextButton(
+                    onPressed: _refresh,
+                    child: const Text('ပြန်ကြိုးစားမည်'),
+                  ),
+                ],
+              ),
             );
           }
           final players = snapshot.data ?? [];
           if (players.isEmpty) {
             return const Center(
-              child: Text('အခြား online ကစားသူ မရှိသေးပါ', style: TextStyle(color: Colors.white70)),
+              child: Text(
+                'အခြား online ကစားသူ မရှိသေးပါ',
+                style: TextStyle(color: Colors.white70),
+              ),
             );
           }
           return RefreshIndicator(
@@ -100,8 +116,12 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
               itemBuilder: (context, index) {
                 final player = players[index];
                 final username = '${player['username'] ?? ''}';
-                final display = '${player['name_mm'] ?? player['name'] ?? username}';
-                final avatar = PlayerAvatars.forUser(player['id'], username: username);
+                final display =
+                    '${player['name_mm'] ?? player['name'] ?? username}';
+                final avatar = PlayerAvatars.forUser(
+                  player['id'],
+                  username: username,
+                );
                 return Material(
                   color: const Color(0xff143326),
                   borderRadius: BorderRadius.circular(16),
@@ -109,7 +129,10 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
                     borderRadius: BorderRadius.circular(16),
                     onTap: null,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       child: Row(
                         children: [
                           CircleAvatar(
@@ -147,7 +170,11 @@ class _OnlinePlayersScreenState extends State<OnlinePlayersScreen> {
                               ],
                             ),
                           ),
-                          const Icon(Icons.circle, color: Color(0xff34d399), size: 12),
+                          const Icon(
+                            Icons.circle,
+                            color: Color(0xff34d399),
+                            size: 12,
+                          ),
                         ],
                       ),
                     ),

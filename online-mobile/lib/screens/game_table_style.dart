@@ -18,6 +18,7 @@ class GameTableTheme {
   final Color nightBg;
   final Color nightMid;
   final BoxDecoration background;
+
   /// Soft cast over the shared felt asset so games do not look identical.
   final Color? feltTint;
 
@@ -92,14 +93,15 @@ abstract final class GameTableStyle {
   );
 
   static GameTableTheme theme(GameTableKind kind) => switch (kind) {
-        GameTableKind.shan => shan,
-        GameTableKind.big2 => big2,
-        GameTableKind.boogyi => boogyi,
-        GameTableKind.russian => russian,
-        GameTableKind.rummy => rummy,
-      };
+    GameTableKind.shan => shan,
+    GameTableKind.big2 => big2,
+    GameTableKind.boogyi => boogyi,
+    GameTableKind.russian => russian,
+    GameTableKind.rummy => rummy,
+  };
 
-  static BoxDecoration backgroundFor(GameTableKind kind) => theme(kind).background;
+  static BoxDecoration backgroundFor(GameTableKind kind) =>
+      theme(kind).background;
 
   static BoxDecoration felt(GameTableKind kind, double width, double height) {
     final t = theme(kind);
@@ -119,5 +121,6 @@ abstract final class GameTableStyle {
   // ---- Back-compat aliases (Shan defaults) ----
   static BoxDecoration get background => shan.background;
   static BoxDecoration get shanBackground => shan.background;
-  static BoxDecoration shanFelt(double width, double height) => felt(GameTableKind.shan, width, height);
+  static BoxDecoration shanFelt(double width, double height) =>
+      felt(GameTableKind.shan, width, height);
 }

@@ -28,11 +28,17 @@ const _myanmarDigits = ['၀', '၁', '၂', '၃', '၄', '၅', '၆', '၇', 
 
 /// Spoken ဘူကြီး call once အောက်ဖဲ is ဆယ်ပြည့်. ဘူကြီး and ဘူးလေး name themselves;
 /// otherwise the upper pair's ပေါက် (1–9).
-String? boogyiSpokenFile({required bool valid, required bool boogyi, required bool buLay, int? poke}) {
+String? boogyiSpokenFile({
+  required bool valid,
+  required bool boogyi,
+  required bool buLay,
+  int? poke,
+}) {
   if (boogyi || (valid && poke == 0)) return 'ဘူကြီး.wav';
   if (!valid) return null;
   if (buLay) return 'ဘူလေး.wav';
-  if (poke != null && poke >= 1 && poke <= 9) return '${_myanmarDigits[poke]}ပေါက်.wav';
+  if (poke != null && poke >= 1 && poke <= 9)
+    return '${_myanmarDigits[poke]}ပေါက်.wav';
   return null;
 }
 
@@ -58,9 +64,15 @@ int _seatDelta(Map seat) {
 /// Showdown calls. A banker who catches a player says ဖမ်းမယ် first, then that
 /// player's ပေါက် when အောက်ဖဲ is ဆယ်ပြည့်. Other hands are called after.
 List<String> boogyiShowdownCalls(Iterable seats, {required int bankerId}) {
-  final rows = [for (final seat in seats) if (seat is Map) Map<Object?, Object?>.from(seat)];
-  bool banker(Map seat) => _flag(seat['is_banker']) || (bankerId != 0 && _seatId(seat) == bankerId);
-  rows.sort((a, b) => (_pokeValue(a['seat']) ?? 0) - (_pokeValue(b['seat']) ?? 0));
+  final rows = [
+    for (final seat in seats)
+      if (seat is Map) Map<Object?, Object?>.from(seat),
+  ];
+  bool banker(Map seat) =>
+      _flag(seat['is_banker']) || (bankerId != 0 && _seatId(seat) == bankerId);
+  rows.sort(
+    (a, b) => (_pokeValue(a['seat']) ?? 0) - (_pokeValue(b['seat']) ?? 0),
+  );
   String? call(Map seat) => boogyiSpokenFile(
     valid: _flag(seat['valid_bottom']),
     boogyi: _flag(seat['boogyi']),
@@ -68,12 +80,16 @@ List<String> boogyiShowdownCalls(Iterable seats, {required int bankerId}) {
     poke: _pokeValue(seat['poke']),
   );
   final files = <String>[];
-  for (final seat in rows.where((seat) => !banker(seat) && _seatDelta(seat) < 0)) {
+  for (final seat in rows.where(
+    (seat) => !banker(seat) && _seatDelta(seat) < 0,
+  )) {
     files.add('catch.wav');
     final file = call(seat);
     if (file != null) files.add(file);
   }
-  for (final seat in rows.where((seat) => banker(seat) || _seatDelta(seat) >= 0)) {
+  for (final seat in rows.where(
+    (seat) => banker(seat) || _seatDelta(seat) >= 0,
+  )) {
     final file = call(seat);
     if (file != null) files.add(file);
   }
@@ -192,7 +208,11 @@ class SoundService {
   // The deck is no longer being worked: a player who walks off the table mid-shuffle does not carry
   // the sound of it out with them.
   Future<void> stopShuffle() async {
-    try { await _shuffle.stop(); } catch (_) { /* nothing was playing, or there is no backend */ }
+    try {
+      await _shuffle.stop();
+    } catch (_) {
+      /* nothing was playing, or there is no backend */
+    }
   }
 
   // A card landing on the felt: dealt to a seat, or played into the trick by anybody at the table.
@@ -217,7 +237,8 @@ class SoundService {
   Future<void> crowdCheer() => _play(_crowd, 'sounds/crowd-cheers.mp3');
 
   // Explicit win sting for settlement when this reader won.
-  Future<void> winnerFanfare() => _play(_winner, 'sounds/winner-game-sound.mp3');
+  Future<void> winnerFanfare() =>
+      _play(_winner, 'sounds/winner-game-sound.mp3');
 
   // Loss horn when this reader lost the hand.
   Future<void> losingHorn() => _play(_horn, 'sounds/losing-horn.mp3');
@@ -261,6 +282,10 @@ class SoundService {
   }
 
   Future<void> stopMatchOpen() async {
-    try { await _matchOpen.stop(); } catch (_) { /* nothing was playing */ }
+    try {
+      await _matchOpen.stop();
+    } catch (_) {
+      /* nothing was playing */
+    }
   }
 }

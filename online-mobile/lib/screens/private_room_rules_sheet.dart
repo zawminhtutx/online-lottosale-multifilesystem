@@ -40,9 +40,15 @@ Future<Map<String, dynamic>?> showShanRatesSheet(
   String title = 'လျော်ငွေ အဆ',
   String? subtitle,
 }) async {
-  final pair = TextEditingController(text: '${asInt(rates['pair_times'] ?? 2)}');
-  final three = TextEditingController(text: '${asInt(rates['three_suit_times'] ?? 3)}');
-  final trips = TextEditingController(text: '${asInt(rates['trips_times'] ?? 5)}');
+  final pair = TextEditingController(
+    text: '${asInt(rates['pair_times'] ?? 2)}',
+  );
+  final three = TextEditingController(
+    text: '${asInt(rates['three_suit_times'] ?? 3)}',
+  );
+  final trips = TextEditingController(
+    text: '${asInt(rates['trips_times'] ?? 5)}',
+  );
   final pairB = _bound(bounds, 'pair_times', 1, 20);
   final threeB = _bound(bounds, 'three_suit_times', 1, 20);
   final tripsB = _bound(bounds, 'trips_times', 1, 20);
@@ -50,7 +56,8 @@ Future<Map<String, dynamic>?> showShanRatesSheet(
     context: context,
     kind: GameTableKind.shan,
     title: title,
-    subtitle: subtitle ?? 'ကပ် / အပွင့်တူ / တူဂဏန်း — နောက်ဒိုင်အလှည့်မှ အသက်ဝင်မည်',
+    subtitle:
+        subtitle ?? 'ကပ် / အပွင့်တူ / တူဂဏန်း — နောက်ဒိုင်အလှည့်မှ အသက်ဝင်မည်',
     fields: (ctx, _) => [
       _section('လျော်ငွေ အဆ'),
       _intField(pair, 'ကပ် (pair)', hint: '${pairB.$1}–${pairB.$2}'),
@@ -68,7 +75,9 @@ Future<Map<String, dynamic>?> showShanRatesSheet(
       return Map<String, dynamic>.from(next);
     },
   );
-  pair.dispose(); three.dispose(); trips.dispose();
+  pair.dispose();
+  three.dispose();
+  trips.dispose();
   return result;
 }
 
@@ -78,11 +87,21 @@ Future<Map<String, dynamic>?> showBig2RulesSheet(
   required Map terms,
   String title = 'စည်းမျဉ်း / အလျော်အဆ',
 }) async {
-  final perCard = TextEditingController(text: '${asInt(room['per_card'] ?? terms['per_card'])}');
-  final base = TextEditingController(text: '${asInt(room['base_stake'] ?? terms['base_stake'])}');
-  var settleAll = room['settle_all'] == true || (room['settle_all'] == null && terms['settle_all'] == true);
-  final maxCard = asInt(terms['per_card_max']) > 0 ? asInt(terms['per_card_max']) : 10000;
-  final maxBase = asInt(terms['base_stake_max']) > 0 ? asInt(terms['base_stake_max']) : 100000;
+  final perCard = TextEditingController(
+    text: '${asInt(room['per_card'] ?? terms['per_card'])}',
+  );
+  final base = TextEditingController(
+    text: '${asInt(room['base_stake'] ?? terms['base_stake'])}',
+  );
+  var settleAll =
+      room['settle_all'] == true ||
+      (room['settle_all'] == null && terms['settle_all'] == true);
+  final maxCard = asInt(terms['per_card_max']) > 0
+      ? asInt(terms['per_card_max'])
+      : 10000;
+  final maxBase = asInt(terms['base_stake_max']) > 0
+      ? asInt(terms['base_stake_max'])
+      : 100000;
   final result = await showGameRulesDrawer<Map<String, dynamic>>(
     context: context,
     kind: GameTableKind.big2,
@@ -108,7 +127,8 @@ Future<Map<String, dynamic>?> showBig2RulesSheet(
       return {'per_card': pc, 'base_stake': bs, 'settle_all': settleAll};
     },
   );
-  perCard.dispose(); base.dispose();
+  perCard.dispose();
+  base.dispose();
   return result;
 }
 
@@ -118,14 +138,31 @@ Future<Map<String, dynamic>?> showRussianRulesSheet(
   required Map terms,
   String title = 'စည်းမျဉ်း / အလျော်အဆ',
 }) async {
-  final top = TextEditingController(text: '${asInt(room['top_rate'] ?? terms['top_rate'])}');
-  final mid = TextEditingController(text: '${asInt(room['middle_rate'] ?? terms['middle_rate'])}');
-  final bot = TextEditingController(text: '${asInt(room['bottom_rate'] ?? terms['bottom_rate'])}');
-  final trips = TextEditingController(text: '${asInt(room['top_trips_times'] ?? terms['top_trips_times'])}');
-  final quads = TextEditingController(text: '${asInt(room['quads_times'] ?? terms['quads_times'])}');
-  final sf = TextEditingController(text: '${asInt(room['straight_flush_times'] ?? terms['straight_flush_times'])}');
-  final rateMax = asInt(terms['rate_max']) > 0 ? asInt(terms['rate_max']) : 10000;
-  final timesMax = asInt(terms['times_max']) > 0 ? asInt(terms['times_max']) : 20;
+  final top = TextEditingController(
+    text: '${asInt(room['top_rate'] ?? terms['top_rate'])}',
+  );
+  final mid = TextEditingController(
+    text: '${asInt(room['middle_rate'] ?? terms['middle_rate'])}',
+  );
+  final bot = TextEditingController(
+    text: '${asInt(room['bottom_rate'] ?? terms['bottom_rate'])}',
+  );
+  final trips = TextEditingController(
+    text: '${asInt(room['top_trips_times'] ?? terms['top_trips_times'])}',
+  );
+  final quads = TextEditingController(
+    text: '${asInt(room['quads_times'] ?? terms['quads_times'])}',
+  );
+  final sf = TextEditingController(
+    text:
+        '${asInt(room['straight_flush_times'] ?? terms['straight_flush_times'])}',
+  );
+  final rateMax = asInt(terms['rate_max']) > 0
+      ? asInt(terms['rate_max'])
+      : 10000;
+  final timesMax = asInt(terms['times_max']) > 0
+      ? asInt(terms['times_max'])
+      : 20;
   final result = await showGameRulesDrawer<Map<String, dynamic>>(
     context: context,
     kind: GameTableKind.russian,
@@ -155,7 +192,12 @@ Future<Map<String, dynamic>?> showRussianRulesSheet(
       return Map<String, dynamic>.from(next);
     },
   );
-  top.dispose(); mid.dispose(); bot.dispose(); trips.dispose(); quads.dispose(); sf.dispose();
+  top.dispose();
+  mid.dispose();
+  bot.dispose();
+  trips.dispose();
+  quads.dispose();
+  sf.dispose();
   return result;
 }
 
@@ -167,15 +209,32 @@ Future<Map<String, dynamic>?> showBoogyiRulesSheet(
   String title = 'စည်းမျဉ်း / အလျော်အဆ',
 }) async {
   final payout = Map<String, dynamic>.from(
-    rates ?? room['payout_rates'] as Map? ?? terms['payout_rates'] as Map? ?? const {},
+    rates ??
+        room['payout_rates'] as Map? ??
+        terms['payout_rates'] as Map? ??
+        const {},
   );
-  final betMin = TextEditingController(text: '${asInt(room['bet_min'] ?? terms['bet_min'])}');
-  final betMax = TextEditingController(text: '${asInt(room['bet_max'] ?? terms['bet_max'])}');
-  final suit = TextEditingController(text: '${asInt(payout['suit_or_pair_times'] ?? 2)}');
-  final five = TextEditingController(text: '${asInt(payout['suited_five_times'] ?? 5)}');
-  final bu = TextEditingController(text: '${asInt(payout['bu_lay_times'] ?? 3)}');
-  final boo = TextEditingController(text: '${asInt(payout['boogyi_times'] ?? 5)}');
-  final houseMax = asInt(terms['bet_max']) > 0 ? asInt(terms['bet_max']) : 10000;
+  final betMin = TextEditingController(
+    text: '${asInt(room['bet_min'] ?? terms['bet_min'])}',
+  );
+  final betMax = TextEditingController(
+    text: '${asInt(room['bet_max'] ?? terms['bet_max'])}',
+  );
+  final suit = TextEditingController(
+    text: '${asInt(payout['suit_or_pair_times'] ?? 2)}',
+  );
+  final five = TextEditingController(
+    text: '${asInt(payout['suited_five_times'] ?? 5)}',
+  );
+  final bu = TextEditingController(
+    text: '${asInt(payout['bu_lay_times'] ?? 3)}',
+  );
+  final boo = TextEditingController(
+    text: '${asInt(payout['boogyi_times'] ?? 5)}',
+  );
+  final houseMax = asInt(terms['bet_max']) > 0
+      ? asInt(terms['bet_max'])
+      : 10000;
   final result = await showGameRulesDrawer<Map<String, dynamic>>(
     context: context,
     kind: GameTableKind.boogyi,
@@ -205,7 +264,12 @@ Future<Map<String, dynamic>?> showBoogyiRulesSheet(
       return Map<String, dynamic>.from(next);
     },
   );
-  betMin.dispose(); betMax.dispose(); suit.dispose(); five.dispose(); bu.dispose(); boo.dispose();
+  betMin.dispose();
+  betMax.dispose();
+  suit.dispose();
+  five.dispose();
+  bu.dispose();
+  boo.dispose();
   return result;
 }
 
@@ -217,7 +281,9 @@ Future<Map<String, dynamic>?> showRummyRulesSheet(
 }) async {
   final fee = TextEditingController(text: '${asInt(settings['gameFee'])}');
   final lone = TextEditingController(text: '${asInt(settings['loneRate'])}');
-  var minPure = asInt(settings['minPureRuns']) < 1 ? 1 : asInt(settings['minPureRuns']).clamp(1, 2);
+  var minPure = asInt(settings['minPureRuns']) < 1
+      ? 1
+      : asInt(settings['minPureRuns']).clamp(1, 2);
   var maxJokers = asInt(settings['maxJokersPerMeld']).clamp(0, 4);
   var wrongShow = settings['wrongShowContinues'] != false;
   var allowDiscard = settings['allowDiscardDrawn'] != false;
@@ -277,15 +343,21 @@ Future<Map<String, dynamic>?> showRummyRulesSheet(
           'allowDiscardDrawn': allowDiscard,
           'allowAllJokers': allowAllJokers,
           'requirePure': true,
-          'loneCards': settings['loneCards'] ?? {
-            'faces': ((policy['loneCards'] as Map?)?['allowedFaces'] as List? ?? const []),
-            'includeJokers': (policy['loneCards'] as Map?)?['allowJokers'] == true,
-          },
+          'loneCards':
+              settings['loneCards'] ??
+              {
+                'faces':
+                    ((policy['loneCards'] as Map?)?['allowedFaces'] as List? ??
+                    const []),
+                'includeJokers':
+                    (policy['loneCards'] as Map?)?['allowJokers'] == true,
+              },
         },
       };
     },
   );
-  fee.dispose(); lone.dispose();
+  fee.dispose();
+  lone.dispose();
   return result;
 }
 
@@ -295,7 +367,11 @@ Future<T?> showGameRulesDrawer<T>({
   required GameTableKind kind,
   required String title,
   String? subtitle,
-  required List<Widget> Function(BuildContext context, void Function(VoidCallback fn) setLocal) fields,
+  required List<Widget> Function(
+    BuildContext context,
+    void Function(VoidCallback fn) setLocal,
+  )
+  fields,
   required T? Function() onSave,
 }) {
   final theme = GameTableStyle.theme(kind);
@@ -338,7 +414,10 @@ Future<T?> showGameRulesDrawer<T>({
     transitionBuilder: (ctx, anim, secondary, child) {
       final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
       return SlideTransition(
-        position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero).animate(curved),
+        position: Tween<Offset>(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(curved),
         child: FadeTransition(opacity: curved, child: child),
       );
     },
@@ -357,7 +436,11 @@ class _RulesDrawerPanel<T> extends StatefulWidget {
   final GameTableTheme theme;
   final String title;
   final String? subtitle;
-  final List<Widget> Function(BuildContext context, void Function(VoidCallback fn) setLocal) fields;
+  final List<Widget> Function(
+    BuildContext context,
+    void Function(VoidCallback fn) setLocal,
+  )
+  fields;
   final T? Function() onSave;
 
   @override
@@ -376,7 +459,10 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final width = math.min(420.0, math.max(300.0, size.width * (size.width > size.height ? .42 : .92)));
+    final width = math.min(
+      420.0,
+      math.max(300.0, size.width * (size.width > size.height ? .42 : .92)),
+    );
     // Parent AnimatedPadding already reserved keyboard space — fill that slot only.
     return Material(
       color: Colors.transparent,
@@ -395,10 +481,17 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
               ],
             ),
             border: Border(
-              left: BorderSide(color: ShanPalette.rail.withValues(alpha: .55), width: 1.4),
+              left: BorderSide(
+                color: ShanPalette.rail.withValues(alpha: .55),
+                width: 1.4,
+              ),
             ),
             boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: .45), blurRadius: 24, offset: const Offset(-8, 0)),
+              BoxShadow(
+                color: Colors.black.withValues(alpha: .45),
+                blurRadius: 24,
+                offset: const Offset(-8, 0),
+              ),
             ],
           ),
           child: Column(
@@ -407,10 +500,16 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: ShanPalette.rail.withValues(alpha: .28))),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: ShanPalette.rail.withValues(alpha: .28),
+                    ),
+                  ),
                   gradient: LinearGradient(
                     colors: [
-                      (widget.theme.feltTint ?? ShanPalette.rail).withValues(alpha: .22),
+                      (widget.theme.feltTint ?? ShanPalette.rail).withValues(
+                        alpha: .22,
+                      ),
                       ShanPalette.rail.withValues(alpha: .12),
                       Colors.transparent,
                     ],
@@ -426,7 +525,8 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
                         borderRadius: BorderRadius.circular(4),
                         boxShadow: [
                           BoxShadow(
-                            color: (widget.theme.feltTint ?? ShanPalette.gold).withValues(alpha: .35),
+                            color: (widget.theme.feltTint ?? ShanPalette.gold)
+                                .withValues(alpha: .35),
                             blurRadius: 8,
                           ),
                         ],
@@ -437,24 +537,35 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(widget.title,
+                          Text(
+                            widget.title,
                             style: const TextStyle(
                               color: ShanPalette.cream,
                               fontWeight: FontWeight.w800,
                               fontSize: 16,
                               letterSpacing: .2,
-                            )),
+                            ),
+                          ),
                           if (widget.subtitle != null) ...[
                             const SizedBox(height: 3),
-                            Text(widget.subtitle!,
-                              style: TextStyle(color: Colors.white.withValues(alpha: .62), fontSize: 11.5, height: 1.25)),
+                            Text(
+                              widget.subtitle!,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: .62),
+                                fontSize: 11.5,
+                                height: 1.25,
+                              ),
+                            ),
                           ],
                         ],
                       ),
                     ),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
-                      icon: Icon(Icons.close, color: Colors.white.withValues(alpha: .75)),
+                      icon: Icon(
+                        Icons.close,
+                        color: Colors.white.withValues(alpha: .75),
+                      ),
                     ),
                   ],
                 ),
@@ -462,7 +573,8 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
               Expanded(
                 child: ListView(
                   controller: _scroll,
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
                   children: widget.fields(context, setState),
                 ),
@@ -476,9 +588,13 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
                         onPressed: () => Navigator.pop(context),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white70,
-                          side: BorderSide(color: Colors.white.withValues(alpha: .22)),
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: .22),
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                         child: const Text('ပယ်ဖျက်'),
                       ),
@@ -495,9 +611,14 @@ class _RulesDrawerPanelState<T> extends State<_RulesDrawerPanel<T>> {
                           backgroundColor: ShanPalette.rail,
                           foregroundColor: const Color(0xff1a1408),
                           padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
-                        child: const Text('သိမ်းမည်', style: TextStyle(fontWeight: FontWeight.w800)),
+                        child: const Text(
+                          'သိမ်းမည်',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ),
                   ],
@@ -515,9 +636,20 @@ Widget _section(String label) => Padding(
   padding: const EdgeInsets.only(top: 6, bottom: 10),
   child: Row(
     children: [
-      Icon(Icons.circle, size: 7, color: ShanPalette.gold.withValues(alpha: .85)),
+      Icon(
+        Icons.circle,
+        size: 7,
+        color: ShanPalette.gold.withValues(alpha: .85),
+      ),
       const SizedBox(width: 8),
-      Text(label, style: const TextStyle(color: ShanPalette.gold, fontWeight: FontWeight.w800, fontSize: 12.5)),
+      Text(
+        label,
+        style: const TextStyle(
+          color: ShanPalette.gold,
+          fontWeight: FontWeight.w800,
+          fontSize: 12.5,
+        ),
+      ),
     ],
   ),
 );
@@ -532,11 +664,22 @@ Widget _note(String text) => Padding(
       borderRadius: BorderRadius.circular(10),
       border: Border.all(color: ShanPalette.rail.withValues(alpha: .22)),
     ),
-    child: Text(text, style: TextStyle(color: Colors.white.withValues(alpha: .65), fontSize: 11.5, height: 1.3)),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: Colors.white.withValues(alpha: .65),
+        fontSize: 11.5,
+        height: 1.3,
+      ),
+    ),
   ),
 );
 
-Widget _intField(TextEditingController c, String label, {String? hint}) => Padding(
+Widget _intField(
+  TextEditingController c,
+  String label, {
+  String? hint,
+}) => Padding(
   padding: const EdgeInsets.only(bottom: 10),
   child: TextField(
     controller: c,
@@ -545,13 +688,20 @@ Widget _intField(TextEditingController c, String label, {String? hint}) => Paddi
     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
     // Extra room so Flutter scrolls this field above the IME inside the drawer ListView.
     scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 140),
-    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+    style: const TextStyle(
+      color: Colors.white,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+    ),
     cursorColor: ShanPalette.gold,
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,
       labelStyle: TextStyle(color: Colors.white.withValues(alpha: .7)),
-      hintStyle: TextStyle(color: Colors.white.withValues(alpha: .35), fontSize: 12),
+      hintStyle: TextStyle(
+        color: Colors.white.withValues(alpha: .35),
+        fontSize: 12,
+      ),
       filled: true,
       fillColor: Colors.black.withValues(alpha: .28),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -579,10 +729,23 @@ Widget _switchTile({
     dense: true,
     activeThumbColor: ShanPalette.gold,
     activeTrackColor: ShanPalette.rail.withValues(alpha: .45),
-    title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600)),
+    title: Text(
+      title,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
     subtitle: subtitle == null
         ? null
-        : Text(subtitle, style: TextStyle(color: Colors.white.withValues(alpha: .55), fontSize: 11.5)),
+        : Text(
+            subtitle,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: .55),
+              fontSize: 11.5,
+            ),
+          ),
     value: value,
     onChanged: onChanged,
   ),
@@ -614,9 +777,12 @@ Widget _dropdownInt({
       ),
     ),
     items: [
-      for (final e in items.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+      for (final e in items.entries)
+        DropdownMenuItem(value: e.key, child: Text(e.value)),
     ],
-    onChanged: (v) { if (v != null) onChanged(v); },
+    onChanged: (v) {
+      if (v != null) onChanged(v);
+    },
   ),
 );
 

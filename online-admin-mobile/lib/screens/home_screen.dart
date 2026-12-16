@@ -26,7 +26,6 @@ import 'big2_screen.dart';
 import 'boogyi_screen.dart';
 import 'russian_screen.dart';
 import 'rummy_admin_screen.dart';
-import 'player_game_room_screen.dart';
 import 'game_room_screen.dart';
 import 'wallet_report_screen.dart';
 
@@ -68,7 +67,6 @@ const _adminOnlyTiles = {'Masters', 'Admins', 'ရှမ်းကိုးမီ
 // `if`, which once handed the admin every master tile and handed the masters none at all.
 bool showsTile(Session session, String label) {
   if (session.isAdmin) return _adminTiles.contains(label);
-  if (label == 'Game Room') return session.isMaster || session.isAgent;
   if (_adminOnlyTiles.contains(label)) return false;
   if (_pointCardTiles.contains(label)) return session.sellsPointCards;
   if (_bookTiles.contains(label)) return session.isBook;
@@ -80,8 +78,8 @@ bool showsTile(Session session, String label) {
 final _allTiles = <_Tile>[
   _Tile('အရောင်း', Icons.point_of_sale, const Color(0xFF7C3AED), (_) => const ActiveTermsScreen()),
   _Tile('အဝယ်', Icons.shopping_bag_outlined, const Color(0xFF0E7490), (_) => const PurchaseTermsScreen()),
-  _Tile('စလစ်များ', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
   _Tile('အပါတ်စဥ်', Icons.event_note, const Color(0xFF4338CA), (_) => const TermsScreen()),
+  _Tile('စလစ်များ', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
   _Tile('စာရင်းများ', Icons.bar_chart, const Color(0xFFEF4444), (_) => const ReportScreen()),
   _Tile('ငွေစာရင်း', Icons.account_balance_wallet_outlined, const Color(0xFF059669), (_) => const _WalletActionsScreen(), requests: true),
   _Tile('ဂိမ်းပွိုင့်\nငွေစာရင်း', Icons.casino_outlined, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
@@ -91,7 +89,6 @@ final _allTiles = <_Tile>[
   _Tile('အလျော်အဆ', Icons.emoji_events, const Color(0xFFCA8A04), (_) => const PrizeRatesScreen()),
   _Tile('အလျော်အဆတွဲ', Icons.link, const Color(0xFF7C3AED), (_) => const PrizeAssignScreen()),
   _Tile('ရှမ်းကိုးမီး', Icons.casino, const Color(0xFF15803D), (_) => const GameRoomScreen()),
-  _Tile('Game Room', Icons.sports_esports, const Color(0xFF0369A1), (_) => const PlayerGameRoomScreen()),
   _Tile('ဘစ်ဂျူး', Icons.filter_2, const Color(0xFF0F766E), (_) => const Big2Screen()),
   _Tile('ဘူကြီး', Icons.style_outlined, const Color(0xFF1D4ED8), (_) => const BoogyiScreen()),
   _Tile('ရာရှင်', Icons.filter_3, const Color(0xFF115E59), (_) => const RussianScreen()),
@@ -206,12 +203,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
               ],
-            ),
-          if (session.isMaster || session.isAgent)
-            IconButton(
-              icon: const Icon(Icons.sports_esports),
-              tooltip: 'Game Room',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlayerGameRoomScreen())),
             ),
           if (session.isMaster)
             IconButton(

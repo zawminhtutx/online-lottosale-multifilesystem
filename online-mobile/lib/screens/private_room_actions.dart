@@ -17,7 +17,10 @@ Future<String?> showOwnedPrivateRoomActions(
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
-            title: const Text('Room ဝင်မည်', style: TextStyle(color: Colors.white)),
+            title: const Text(
+              'Room ဝင်မည်',
+              style: TextStyle(color: Colors.white),
+            ),
             onTap: () => Navigator.pop(ctx, 'enter'),
           ),
           ListTile(
@@ -26,7 +29,10 @@ Future<String?> showOwnedPrivateRoomActions(
           ),
           if (canDelete)
             ListTile(
-              title: const Text('Room ဖျက်မည်', style: TextStyle(color: Colors.redAccent)),
+              title: const Text(
+                'Room ဖျက်မည်',
+                style: TextStyle(color: Colors.redAccent),
+              ),
               onTap: () => Navigator.pop(ctx, 'close'),
             ),
         ],
@@ -37,7 +43,8 @@ Future<String?> showOwnedPrivateRoomActions(
 
 /// Real players only (bots excluded via people_count / player_count when present).
 int privateRoomPeopleCount(Map room) {
-  final v = room['people_count'] ?? room['player_count'] ?? room['member_count'] ?? 0;
+  final v =
+      room['people_count'] ?? room['player_count'] ?? room['member_count'] ?? 0;
   return v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 }
 
@@ -48,8 +55,14 @@ Future<bool> confirmDeletePrivateRoom(BuildContext context, Map room) async {
       title: const Text('Room ဖျက်မည်'),
       content: Text('${roomTitleOf(room)} ကို ဖျက်မလား။'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('ပယ်ဖျက်')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ဖျက်မည်')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('ပယ်ဖျက်'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('ဖျက်မည်'),
+        ),
       ],
     ),
   );
@@ -79,8 +92,12 @@ Future<void> invitePrivateRoomBySharingId(
   if (target == null || !context.mounted) return;
   await Clipboard.setData(ClipboardData(text: '$roomId'));
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    duration: const Duration(seconds: 5),
-    content: Text('${target.who} ကို ဖိတ်ရန် Room ID: $roomId ကူးပြီးပါပြီ — ဝင်ခိုင်းပါ'),
-  ));
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      duration: const Duration(seconds: 5),
+      content: Text(
+        '${target.who} ကို ဖိတ်ရန် Room ID: $roomId ကူးပြီးပါပြီ — ဝင်ခိုင်းပါ',
+      ),
+    ),
+  );
 }

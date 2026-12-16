@@ -34,7 +34,8 @@ class HomeShell extends StatefulWidget {
 
 ImageProvider? _houseLogo(String? logo) {
   final s = logo ?? '';
-  if (s.startsWith('http://') || s.startsWith('https://')) return NetworkImage(s);
+  if (s.startsWith('http://') || s.startsWith('https://'))
+    return NetworkImage(s);
   final comma = s.indexOf(',');
   if (!s.startsWith('data:image') || comma < 0) return null;
   try {
@@ -49,37 +50,77 @@ class _HomeShellState extends State<HomeShell> {
   bool _gameEnabled = const bool.fromEnvironment('SHAN_LOCAL_GAME');
   Timer? _gameTimer;
   static final _items = <_MenuItem>[
-    _MenuItem('အရောင်း', Icons.casino, const Color(0xFF7C3AED), (_) => const ActiveTermsScreen()),
-    _MenuItem('စလစ်', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
-    _MenuItem('စာရင်းများကြည့်', Icons.percent, const Color(0xFFEF4444), (_) => const ReportScreen()),
-    _MenuItem('ပေါက်ဂဏန်း', Icons.emoji_events, const Color(0xFFA855F7), (_) => const WinNumberScreen()),
+    _MenuItem(
+      'အရောင်း',
+      Icons.casino,
+      const Color(0xFF7C3AED),
+      (_) => const ActiveTermsScreen(),
+    ),
+    _MenuItem(
+      'စလစ်',
+      Icons.receipt_long,
+      const Color(0xFF10B981),
+      (_) => const SlipsScreen(),
+    ),
+    _MenuItem(
+      'စာရင်းများကြည့်',
+      Icons.percent,
+      const Color(0xFFEF4444),
+      (_) => const ReportScreen(),
+    ),
+    _MenuItem(
+      'ပေါက်ဂဏန်း',
+      Icons.emoji_events,
+      const Color(0xFFA855F7),
+      (_) => const WinNumberScreen(),
+    ),
   ];
-  static final _gameItem = _MenuItem('Game Room', Icons.style, const Color(0xFFB45309), (_) => const GameSelectionScreen());
+  static final _gameItem = _MenuItem(
+    'Game Room',
+    Icons.style,
+    const Color(0xFFB45309),
+    (_) => const GameSelectionScreen(),
+  );
   // No menu button any more: tapping the balance card opens the profile (deposit / withdraw
   // requests, wallet history, password, Bluetooth printer).
-  static final _profile = _MenuItem('ကိုယ်ရေးအချက်အလက်', Icons.person, const Color(0xFF0EA5E9), (_) => const ProfileScreen());
+  static final _profile = _MenuItem(
+    'ကိုယ်ရေးအချက်အလက်',
+    Icons.person,
+    const Color(0xFF0EA5E9),
+    (_) => const ProfileScreen(),
+  );
 
   @override
   void initState() {
     super.initState();
     final name = '${context.read<Session>().user?['username'] ?? ''}'.trim();
-    if (name.isNotEmpty && Api.instance.brandUser == name) houseLogo = Api.instance.brandLogo;
+    if (name.isNotEmpty && Api.instance.brandUser == name)
+      houseLogo = Api.instance.brandLogo;
     context.read<Session>().refresh();
     _loadHouseLogo();
     _refreshGameMode();
-    _gameTimer = Timer.periodic(const Duration(seconds: 15), (_) => _refreshGameMode());
+    _gameTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _refreshGameMode(),
+    );
   }
 
   Future<void> _refreshGameMode() async {
     if (const bool.fromEnvironment('SHAN_LOCAL_GAME')) return;
     try {
       final features = await Api.instance.get('/shan/features') as Map;
-      if (mounted) setState(() => _gameEnabled = features['online_public_room'] == true);
-    } catch (_) { /* Keep the last confirmed state while offline. */ }
+      if (mounted)
+        setState(() => _gameEnabled = features['online_public_room'] == true);
+    } catch (_) {
+      /* Keep the last confirmed state while offline. */
+    }
   }
 
   @override
-  void dispose() { _gameTimer?.cancel(); super.dispose(); }
+  void dispose() {
+    _gameTimer?.cancel();
+    super.dispose();
+  }
 
   // The picture of the master above this user: the agent's master, or the master
   // the user hangs under directly. No picture keeps the letter avatar.
@@ -87,7 +128,9 @@ class _HomeShellState extends State<HomeShell> {
     final name = '${context.read<Session>().user?['username'] ?? ''}'.trim();
     if (name.isEmpty) return;
     try {
-      final r = await Api.instance.get('/auth/brand?username=${Uri.encodeQueryComponent(name)}');
+      final r = await Api.instance.get(
+        '/auth/brand?username=${Uri.encodeQueryComponent(name)}',
+      );
       final raw = r is Map ? r['logo']?.toString() : null;
       final logo = (raw == null || raw.isEmpty) ? null : raw;
       try {
@@ -103,8 +146,14 @@ class _HomeShellState extends State<HomeShell> {
       builder: (ctx) => AlertDialog(
         title: const Text('ထွက်မှာလား?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထွက်ရန်')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ထွက်ရန်'),
+          ),
         ],
       ),
     );
@@ -113,7 +162,10 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _open(_MenuItem item) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: item.builder));
-    if (mounted) { context.read<Session>().refresh(); _refreshGameMode(); }
+    if (mounted) {
+      context.read<Session>().refresh();
+      _refreshGameMode();
+    }
   }
 
   @override
@@ -122,9 +174,17 @@ class _HomeShellState extends State<HomeShell> {
     // Indigo gradient dashboard: every menu item is the same glass tile.
     return DashScaffold(
       actions: [
-        GlassIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: session.refresh),
+        GlassIconButton(
+          icon: Icons.refresh,
+          tooltip: 'Refresh',
+          onPressed: session.refresh,
+        ),
         const SizedBox(width: 8),
-        GlassIconButton(icon: Icons.logout, tooltip: 'ထွက်ရန်', onPressed: _logout),
+        GlassIconButton(
+          icon: Icons.logout,
+          tooltip: 'ထွက်ရန်',
+          onPressed: _logout,
+        ),
         const SizedBox(width: 16),
       ],
       body: RefreshIndicator(
@@ -132,23 +192,35 @@ class _HomeShellState extends State<HomeShell> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
           children: [
-            GestureDetector(onTap: () => _open(_profile), child: _BalanceCard(session: session, logo: houseLogo)),
+            GestureDetector(
+              onTap: () => _open(_profile),
+              child: _BalanceCard(session: session, logo: houseLogo),
+            ),
             const SizedBox(height: 14),
-            LayoutBuilder(builder: (ctx, constraints) {
-              final crossAxisCount = Responsive.columnsForWidth(constraints.maxWidth, idealCellWidth: 170, minCount: 2, maxCount: 5);
-              return GridView.count(
-                crossAxisCount: crossAxisCount,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.92,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  for (final m in _items) _MenuTile(item: m, onTap: () => _open(m)),
-                  if (_gameEnabled) _MenuTile(item: _gameItem, onTap: () => _open(_gameItem)),
-                ],
-              );
-            }),
+            LayoutBuilder(
+              builder: (ctx, constraints) {
+                final crossAxisCount = Responsive.columnsForWidth(
+                  constraints.maxWidth,
+                  idealCellWidth: 170,
+                  minCount: 2,
+                  maxCount: 5,
+                );
+                return GridView.count(
+                  crossAxisCount: crossAxisCount,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.92,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (final m in _items)
+                      _MenuTile(item: m, onTap: () => _open(m)),
+                    if (_gameEnabled)
+                      _MenuTile(item: _gameItem, onTap: () => _open(_gameItem)),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),
@@ -172,34 +244,76 @@ class _BalanceCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: Dash.glassBorder, width: 1.2),
       ),
-      child: Row(children: [
-        CircleAvatar(
-          radius: 24,
-          backgroundColor: Colors.white.withValues(alpha: .2),
-          backgroundImage: mark,
-          child: mark == null
-              ? Text(session.name.isEmpty ? '?' : session.name.substring(0, 1).toUpperCase(),
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))
-              : null,
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(session.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-            Text('@${session.user?['username'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-          ]),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: .18), borderRadius: BorderRadius.circular(30)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            const Text('လက်ကျန်ငွေ', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
-            Text('${session.money(session.balance)} ကျပ်',
-                style: TextStyle(color: negative ? Colors.red.shade100 : Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
-            if (session.unlimited) const Text('∞ အကန့်အသတ်မဲ့', style: TextStyle(color: Colors.white70, fontSize: 11)),
-          ]),
-        ),
-      ]),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 24,
+            backgroundColor: Colors.white.withValues(alpha: .2),
+            backgroundImage: mark,
+            child: mark == null
+                ? Text(
+                    session.name.isEmpty
+                        ? '?'
+                        : session.name.substring(0, 1).toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 20,
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  session.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                Text(
+                  '@${session.user?['username'] ?? ''}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .18),
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Text(
+                  'လက်ကျန်ငွေ',
+                  style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                ),
+                Text(
+                  '${session.money(session.balance)} ကျပ်',
+                  style: TextStyle(
+                    color: negative ? Colors.red.shade100 : Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                  ),
+                ),
+                if (session.unlimited)
+                  const Text(
+                    '∞ အကန့်အသတ်မဲ့',
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -226,16 +340,29 @@ class _MenuTile extends StatelessWidget {
               children: [
                 Icon(item.icon, color: Colors.white, size: 40),
                 const SizedBox(height: 10),
-                Text(item.label,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                Text(
+                  item.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .18), shape: BoxShape.circle),
-                  child: const Icon(Icons.arrow_forward, color: Colors.white, size: 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.arrow_forward,
+                    color: Colors.white,
+                    size: 18,
+                  ),
                 ),
               ],
             ),

@@ -33,11 +33,19 @@ class ShanCardFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (card == null) {
-      return ShanCardBack(height: height, assetPath: assetPath ?? ShanAssets.cardBack);
+      return ShanCardBack(
+        height: height,
+        assetPath: assetPath ?? ShanAssets.cardBack,
+      );
     }
     if (assetPath != null) {
       return _framed(
-        child: Image.asset(assetPath!, package: gameAssetPackage, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paintedFace()),
+        child: Image.asset(
+          assetPath!,
+          package: gameAssetPackage,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _paintedFace(),
+        ),
       );
     }
     return _framed(child: _paintedFace());
@@ -70,8 +78,10 @@ class ShanCardFace extends StatelessWidget {
 
   Widget _paintedFace() {
     final suit = suits['${card!['suit']}'] ?? '';
-    final joker = card!['joker'] == true || '${card!['rank']}'.toUpperCase() == 'JOKER';
-    final red = suit == '♥' || suit == '♦' || (joker && card!['color'] == 'red');
+    final joker =
+        card!['joker'] == true || '${card!['rank']}'.toUpperCase() == 'JOKER';
+    final red =
+        suit == '♥' || suit == '♦' || (joker && card!['color'] == 'red');
     final ink = red ? ShanPalette.crimson : ShanPalette.ink;
     final rank = joker ? 'JK' : '${card!['rank']}';
     return ColoredBox(
@@ -82,7 +92,10 @@ class ShanCardFace extends StatelessWidget {
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                border: Border.all(color: ShanPalette.goldSoft.withValues(alpha: .35), width: 1),
+                border: Border.all(
+                  color: ShanPalette.goldSoft.withValues(alpha: .35),
+                  width: 1,
+                ),
               ),
             ),
           ),
@@ -145,7 +158,11 @@ class ShanCardFace extends StatelessWidget {
 }
 
 class ShanCardBack extends StatelessWidget {
-  const ShanCardBack({super.key, required this.height, this.assetPath = ShanAssets.cardBack});
+  const ShanCardBack({
+    super.key,
+    required this.height,
+    this.assetPath = ShanAssets.cardBack,
+  });
   final double height;
   final String? assetPath;
 
@@ -160,52 +177,67 @@ class ShanCardBack extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: radius,
         border: Border.all(color: ShanPalette.goldSoft, width: 1.4),
-        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 5, offset: Offset(1, 2))],
+        boxShadow: const [
+          BoxShadow(color: Colors.black54, blurRadius: 5, offset: Offset(1, 2)),
+        ],
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: Image.asset(path, package: gameAssetPackage, fit: BoxFit.cover, errorBuilder: (_, _, _) => _paint(width, height, radius)),
+        child: Image.asset(
+          path,
+          package: gameAssetPackage,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _paint(width, height, radius),
+        ),
       ),
     );
   }
 
   Widget _paint(double width, double height, BorderRadius radius) => Container(
-        width: width,
-        height: height,
-        padding: EdgeInsets.all(height * .04),
-        decoration: BoxDecoration(
-          color: ShanPalette.cream,
-          borderRadius: radius,
-          boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(1, 2))],
+    width: width,
+    height: height,
+    padding: EdgeInsets.all(height * .04),
+    decoration: BoxDecoration(
+      color: ShanPalette.cream,
+      borderRadius: radius,
+      boxShadow: const [
+        BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(1, 2)),
+      ],
+    ),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [ShanPalette.backRed, ShanPalette.backRedDark],
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [ShanPalette.backRed, ShanPalette.backRedDark],
+        borderRadius: BorderRadius.circular(height * .04),
+        border: Border.all(color: ShanPalette.goldSoft, width: height * .018),
+      ),
+      child: Center(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Icon(
+              Icons.auto_awesome,
+              color: ShanPalette.gold.withValues(alpha: .35),
+              size: height * .45,
             ),
-            borderRadius: BorderRadius.circular(height * .04),
-            border: Border.all(color: ShanPalette.goldSoft, width: height * .018),
-          ),
-          child: Center(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Icon(Icons.auto_awesome, color: ShanPalette.gold.withValues(alpha: .35), size: height * .45),
-                Text(
-                  '♠',
-                  style: TextStyle(
-                    color: ShanPalette.gold,
-                    fontSize: height * .34,
-                    shadows: const [Shadow(color: Color(0xff4b1725), blurRadius: 2)],
-                  ),
-                ),
-              ],
+            Text(
+              '♠',
+              style: TextStyle(
+                color: ShanPalette.gold,
+                fontSize: height * .34,
+                shadows: const [
+                  Shadow(color: Color(0xff4b1725), blurRadius: 2),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Deal-from-deck + optional flip on arrival.
@@ -242,7 +274,9 @@ class ShanDealCard extends StatelessWidget {
         final flipT = card?['pending'] == true
             ? 0.0
             : flipToFace && card != null
-            ? Curves.easeInOutCubic.transform(((local - .58) / .42).clamp(0.0, 1.0))
+            ? Curves.easeInOutCubic.transform(
+                ((local - .58) / .42).clamp(0.0, 1.0),
+              )
             : 1.0;
         final showFace = flipT >= .5;
         final scaleX = ((flipT - .5).abs() * 2).clamp(0.04, 1.0);
@@ -250,9 +284,13 @@ class ShanDealCard extends StatelessWidget {
         return Opacity(
           opacity: local <= 0.02 ? 0 : 1,
           child: Transform.translate(
-            offset: fromDeck ? Offset(arc * (delayIndex.isEven ? -1 : 1), -140 * (1 - fly)) : Offset.zero,
+            offset: fromDeck
+                ? Offset(arc * (delayIndex.isEven ? -1 : 1), -140 * (1 - fly))
+                : Offset.zero,
             child: Transform.rotate(
-              angle: fromDeck ? (.35 * (1 - fly)) * (delayIndex.isEven ? -1 : 1) : 0,
+              angle: fromDeck
+                  ? (.35 * (1 - fly)) * (delayIndex.isEven ? -1 : 1)
+                  : 0,
               child: Transform.scale(
                 scale: .55 + .45 * fly,
                 child: Transform(

@@ -23,10 +23,15 @@ class Api {
 
   static const _serverKey = 'online_server_url';
   static const _tokenKey = 'online_token';
-  static const _rememberKey = 'online_remember_username'; // set while "Remember me" is on
+  static const _rememberKey =
+      'online_remember_username'; // set while "Remember me" is on
   static const _brandUserKey = 'online_brand_user';
   static const _brandLogoKey = 'online_brand_logo';
-  static const defaultServer = String.fromEnvironment('API_URL', defaultValue: 'https://online-lottosale-multifilesystem.onrender.com');
+  static const _masterBrandsKey = 'online_master_brands';
+  static const defaultServer = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'https://online-lottosale-multifilesystem.onrender.com',
+  );
 
   String _server = defaultServer;
   String? _token;
@@ -35,6 +40,7 @@ class Api {
   // Last master logo shown for a username, so the next visit can paint it before the server answers.
   String brandUser = '';
   String? brandLogo;
+  List<Map<String, dynamic>> masterBrands = [];
   // Called when the server rejects the token (expired / account closed) so the app can sign out.
   void Function()? onUnauthorized;
 
@@ -54,7 +60,11 @@ class Api {
   String? get token => _token;
 
   // An embedding app can reuse its current login without changing saved credentials.
-  void useSession({required String server, required String? token, void Function()? onUnauthorized}) {
+  void useSession({
+    required String server,
+    required String? token,
+    void Function()? onUnauthorized,
+  }) {
     _server = server;
     _token = token;
     this.onUnauthorized = onUnauthorized;
@@ -69,6 +79,12 @@ class Api {
     rememberedUsername = prefs.getString(_rememberKey) ?? '';
     brandUser = prefs.getString(_brandUserKey) ?? '';
     brandLogo = prefs.getString(_brandLogoKey);
+    try {
+      final raw = jsonDecode(prefs.getString(_masterBrandsKey) ?? '[]') as List;
+      masterBrands = raw.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+    } catch (_) {
+      masterBrands = [];
+    }
   }
 
   Future<void> saveBrandLogo(String username, String? logo) async {
@@ -83,12 +99,24 @@ class Api {
     }
   }
 
+  Future<void> saveMasterBrand(Map<String, dynamic> master) async {
+    final username = '${master['username'] ?? ''}';
+    if (username.isEmpty) return;
+    masterBrands = [
+      Map<String, dynamic>.from(master),
+      for (final row in masterBrands) if ('${row['username']}'.toUpperCase() != username.toUpperCase()) row,
+    ];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_masterBrandsKey, jsonEncode(masterBrands));
+  }
+
   Future<void> setServer(String url) async {
     var u = url.trim();
     while (u.endsWith('/')) {
       u = u.substring(0, u.length - 1);
     }
-    if (u.isNotEmpty && !u.startsWith('http://') && !u.startsWith('https://')) u = 'http://$u';
+    if (u.isNotEmpty && !u.startsWith('http://') && !u.startsWith('https://'))
+      u = 'http://$u';
     _server = u.isEmpty ? defaultServer : u;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_serverKey, _server);
@@ -117,23 +145,38 @@ class Api {
 
   // Server messages (English) shown in Myanmar where we know them — same list as the web app.
   static const _messages = {
-    'Invalid username or password': 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မှားနေသည်',
+    'Invalid username or password':
+        'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မှားနေသည်',
     'Account is not active': 'အကောင့် ပိတ်ထားသည်',
     'Invalid or expired token': 'ဝင်ရောက်မှု သက်တမ်းကုန်သွားပြီ၊ ပြန်ဝင်ပါ',
     'Insufficient balance': 'လက်ကျန်ငွေ မလုံလောက်ပါ',
-    'Betting is closed for this term': 'ဤအပါတ်စဥ်အတွက် ထိုးကြေး ပိတ်ပြီးဖြစ်သည်',
+    'Betting is closed for this term':
+        'ဤအပါတ်စဥ်အတွက် ထိုးကြေး ပိတ်ပြီးဖြစ်သည်',
     'Validation failed': 'ဖြည့်သွင်းချက် မှားနေသည်',
     'Current password is wrong': 'လက်ရှိ စကားဝှက် မှားနေသည်',
-    'Nothing to save: every number is closed, full or at its limit': 'ထိုးထားသော ဂဏန်း တစ်ကွက်မှ မရပါ (ပိတ်ဂဏန်း / ဘရိတ်ပြည့် / ကန့်သတ်ချက်ပြည့်) — စလစ် မသိမ်းပါ',
-    'A delete request for this slip is already waiting': 'ဤစလစ်အတွက် ဖျက်ရန် request ပို့ထားပြီး — admin approve ကို စောင့်ပါ',
+    'Nothing to save: every number is closed, full or at its limit':
+        'ထိုးထားသော ဂဏန်း တစ်ကွက်မှ မရပါ (ပိတ်ဂဏန်း / ဘရိတ်ပြည့် / ကန့်သတ်ချက်ပြည့်) — စလစ် မသိမ်းပါ',
+    'A delete request for this slip is already waiting':
+        'ဤစလစ်အတွက် ဖျက်ရန် request ပို့ထားပြီး — admin approve ကို စောင့်ပါ',
     'Term already has results': 'ပေါက်ဂဏန်း ထွက်ပြီး၍ ဖျက်မရပါ',
   };
   static final _patterns = <(RegExp, String Function(Match))>[
-    (RegExp(r'^(.+) (\d+): only (\d+) unit\(s\) left$'), (m) => '${m[1]} ${m[2]} — ယူနစ် ${m[3]} သာ ကျန်ပါသည်'),
-    (RegExp(r'^(.+) (\d+): your limit is (\d+) unit\(s\), (\d+) left$'),
-        (m) => '${m[1]} ${m[2]} — သင့်ကန့်သတ်ချက် ${m[3]} ယူနစ်၊ ${m[4]} သာ ကျန်ပါသည်'),
-    (RegExp(r'^(.+) (\d+) is a hot number: at most (\d+)% of your total bets \((\d+) Ks\)$'),
-        (m) => '${m[1]} ${m[2]} သည် ဟော့ဂဏန်း — သင့်စုစုပေါင်းထိုးကြေး၏ ${m[3]}% (${m[4]} Ks) အထိသာ ထိုးနိုင်သည်'),
+    (
+      RegExp(r'^(.+) (\d+): only (\d+) unit\(s\) left$'),
+      (m) => '${m[1]} ${m[2]} — ယူနစ် ${m[3]} သာ ကျန်ပါသည်',
+    ),
+    (
+      RegExp(r'^(.+) (\d+): your limit is (\d+) unit\(s\), (\d+) left$'),
+      (m) =>
+          '${m[1]} ${m[2]} — သင့်ကန့်သတ်ချက် ${m[3]} ယူနစ်၊ ${m[4]} သာ ကျန်ပါသည်',
+    ),
+    (
+      RegExp(
+        r'^(.+) (\d+) is a hot number: at most (\d+)% of your total bets \((\d+) Ks\)$',
+      ),
+      (m) =>
+          '${m[1]} ${m[2]} သည် ဟော့ဂဏန်း — သင့်စုစုပေါင်းထိုးကြေး၏ ${m[3]}% (${m[4]} Ks) အထိသာ ထိုးနိုင်သည်',
+    ),
   ];
   static String translate(String msg) {
     final known = _messages[msg];
@@ -157,7 +200,9 @@ class Api {
       final req = http.Request(method, uri)..headers.addAll(headers);
       if (body != null) req.body = jsonEncode(body);
       // 60s so a Render free-tier cold start (server was asleep, ~50s to wake) still succeeds.
-      res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 60)));
+      res = await http.Response.fromStream(
+        await req.send().timeout(const Duration(seconds: 60)),
+      );
       _lineIsUp();
     } on TimeoutException {
       offline.value = true;
@@ -176,20 +221,28 @@ class Api {
       data = null;
     }
     if (res.statusCode >= 400) {
-      if (res.statusCode == 401 && path != '/auth/login') onUnauthorized?.call();
+      if (res.statusCode == 401 && path != '/auth/login')
+        onUnauthorized?.call();
       final err = data is Map ? data['error'] as String? : null;
       final issues = data is Map && data['issues'] is List
-          ? (data['issues'] as List).map((i) => i is Map ? i['message'] : '$i').join('; ')
+          ? (data['issues'] as List)
+                .map((i) => i is Map ? i['message'] : '$i')
+                .join('; ')
           : null;
       final message = translate(err ?? 'Request failed (${res.statusCode})');
-      throw ApiException(issues != null && issues.isNotEmpty ? '$message — $issues' : message, res.statusCode);
+      throw ApiException(
+        issues != null && issues.isNotEmpty ? '$message — $issues' : message,
+        res.statusCode,
+      );
     }
     return data;
   }
 
   Future<dynamic> get(String path) => request('GET', path);
-  Future<dynamic> post(String path, [Object? body]) => request('POST', path, body: body ?? const {});
-  Future<dynamic> patch(String path, [Object? body]) => request('PATCH', path, body: body ?? const {});
+  Future<dynamic> post(String path, [Object? body]) =>
+      request('POST', path, body: body ?? const {});
+  Future<dynamic> patch(String path, [Object? body]) =>
+      request('PATCH', path, body: body ?? const {});
 }
 
 // Small readers for JSON rows (numbers arrive as int or double).

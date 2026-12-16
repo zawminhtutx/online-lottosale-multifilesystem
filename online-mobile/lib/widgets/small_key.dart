@@ -14,7 +14,16 @@ class SmallKey extends StatelessWidget {
   final double fontSize;
   // Number keys and R are bold (Poppins Bold); every other key stays Poppins Light.
   final bool bold;
-  const SmallKey({super.key, required this.color, required this.text, required this.textColor, this.onTap, this.height = 38, this.fontSize = 15, this.bold = false});
+  const SmallKey({
+    super.key,
+    required this.color,
+    required this.text,
+    required this.textColor,
+    this.onTap,
+    this.height = 38,
+    this.fontSize = 15,
+    this.bold = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -29,14 +38,24 @@ class SmallKey extends StatelessWidget {
             onTap: onTap,
             child: Container(
               height: height,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFDCDAF7))),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFDCDAF7)),
+              ),
               alignment: Alignment.center,
               // Keypad keys in Poppins Light 300, or Bold for number keys and R (Myanmar labels
               // fall back to the system font).
-              child: Text(text,
-                  style: bold
-                      ? TextStyle(fontFamily: 'PoppinsBold', fontWeight: FontWeight.w700, color: textColor, fontSize: fontSize)
-                      : numberStyle(color: textColor, fontSize: fontSize)),
+              child: Text(
+                text,
+                style: bold
+                    ? TextStyle(
+                        fontFamily: 'PoppinsBold',
+                        fontWeight: FontWeight.w700,
+                        color: textColor,
+                        fontSize: fontSize,
+                      )
+                    : numberStyle(color: textColor, fontSize: fontSize),
+              ),
             ),
           ),
         ),

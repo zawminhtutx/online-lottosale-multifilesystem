@@ -26,7 +26,8 @@ void configureGameAssets({String? package}) {
   cache.loadedFiles.clear();
 }
 
-ImageProvider gameAssetImage(String path) => AssetImage(path, package: gameAssetPackage);
+ImageProvider gameAssetImage(String path) =>
+    AssetImage(path, package: gameAssetPackage);
 
 Widget gameAsset(
   String path, {
@@ -34,16 +35,15 @@ Widget gameAsset(
   BoxFit? fit,
   double? width,
   double? height,
-}) =>
-    Image.asset(
-      path,
-      key: key,
-      package: gameAssetPackage,
-      fit: fit,
-      width: width,
-      height: height,
-      errorBuilder: (_, __, ___) => ColoredBox(
-        color: const Color(0xff1a3328),
-        child: SizedBox(width: width, height: height),
-      ),
-    );
+}) => Image.asset(
+  path,
+  key: key,
+  package: gameAssetPackage,
+  fit: fit,
+  width: width,
+  height: height,
+  errorBuilder: (_, __, ___) => ColoredBox(
+    color: const Color(0xff1a3328),
+    child: SizedBox(width: width, height: height),
+  ),
+);

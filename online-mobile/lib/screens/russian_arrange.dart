@@ -22,17 +22,20 @@ const russianHandSize = 13;
 /// One card, as a string, the same way the server keys them. Two cards of a deck never share one.
 String russianCardKey(RussianCard card) => '${card['rank']}${card['suit']}';
 
-bool russianSameCard(RussianCard a, RussianCard b) => russianCardKey(a) == russianCardKey(b);
+bool russianSameCard(RussianCard a, RussianCard b) =>
+    russianCardKey(a) == russianCardKey(b);
 
 /// What a player is building: the three tiers, and whatever is still in their hand.
 ///
 /// It is a value, not a controller — the screen holds one and replaces it, so that the server's
 /// answer can simply overwrite it when a draft comes back from a reconnect.
 class RussianArrangement {
-  RussianArrangement({required this.hand, Map<String, List<RussianCard>>? tiers})
-      : tiers = {
-          for (final row in russianTiers) row.tier: [...?tiers?[row.tier]],
-        };
+  RussianArrangement({
+    required this.hand,
+    Map<String, List<RussianCard>>? tiers,
+  }) : tiers = {
+         for (final row in russianTiers) row.tier: [...?tiers?[row.tier]],
+       };
 
   /// The thirteen cards this seat was dealt, in the order the server listed them.
   final List<RussianCard> hand;
@@ -46,7 +49,8 @@ class RussianArrangement {
   bool swap(RussianCard first, RussianCard second) {
     final from = tierOf(first);
     final to = tierOf(second);
-    if (from == null || to == null || russianSameCard(first, second)) return false;
+    if (from == null || to == null || russianSameCard(first, second))
+      return false;
     final a = tiers[from]!;
     final b = tiers[to]!;
     final i = a.indexWhere((card) => russianSameCard(card, first));
@@ -58,15 +62,20 @@ class RussianArrangement {
   }
 
   /// Reads a draft the server sent back — which is how a dropped connection costs a player nothing.
-  factory RussianArrangement.fromDraft(List<RussianCard> hand, Map? draft) => RussianArrangement(
+  factory RussianArrangement.fromDraft(List<RussianCard> hand, Map? draft) =>
+      RussianArrangement(
         hand: hand,
         tiers: {
           for (final row in russianTiers)
-            row.tier: ((draft?[row.tier] as List?) ?? const []).cast<RussianCard>().toList(),
+            row.tier: ((draft?[row.tier] as List?) ?? const [])
+                .cast<RussianCard>()
+                .toList(),
         },
       );
 
-  List<RussianCard> get placed => [for (final row in russianTiers) ...tiers[row.tier]!];
+  List<RussianCard> get placed => [
+    for (final row in russianTiers) ...tiers[row.tier]!,
+  ];
 
   /// The cards not yet in a tier, in the order they were dealt.
   List<RussianCard> get rail {
@@ -75,7 +84,8 @@ class RussianArrangement {
   }
 
   int get placedCount => placed.length;
-  bool get complete => russianTiers.every((row) => tiers[row.tier]!.length == row.size);
+  bool get complete =>
+      russianTiers.every((row) => tiers[row.tier]!.length == row.size);
 
   int roomIn(String tier) {
     final size = russianTiers.firstWhere((row) => row.tier == tier).size;
@@ -84,7 +94,8 @@ class RussianArrangement {
 
   String? tierOf(RussianCard card) {
     for (final row in russianTiers) {
-      if (tiers[row.tier]!.any((placed) => russianSameCard(placed, card))) return row.tier;
+      if (tiers[row.tier]!.any((placed) => russianSameCard(placed, card)))
+        return row.tier;
     }
     return null;
   }
@@ -121,9 +132,9 @@ class RussianArrangement {
 
   /// The body of POST /russian/games/:id/arrange.
   Map<String, dynamic> toBody({bool submit = false}) => {
-        for (final row in russianTiers) row.tier: tiers[row.tier],
-        if (submit) 'submit': true,
-      };
+    for (final row in russianTiers) row.tier: tiers[row.tier],
+    if (submit) 'submit': true,
+  };
 
   /// Whether this is worth sending at all: an empty draft the server already has is not.
   bool sameAs(RussianArrangement other) {
@@ -140,7 +151,12 @@ class RussianArrangement {
 }
 
 /// The suit characters the other two tables already draw cards with.
-const russianSuitSymbol = {'spades': '♠', 'hearts': '♥', 'diamonds': '♦', 'clubs': '♣'};
+const russianSuitSymbol = {
+  'spades': '♠',
+  'hearts': '♥',
+  'diamonds': '♦',
+  'clubs': '♣',
+};
 
 bool russianRedSuit(Object? suit) => suit == 'hearts' || suit == 'diamonds';
 
@@ -162,6 +178,9 @@ Color russianTierTone({required bool full, required bool foul}) {
 Alignment russianSeatPosition(int index, int count) {
   if (count <= 1) return const Alignment(0, -.92);
   if (count == 2) return Alignment(index == 0 ? -.82 : .82, .02);
-  return [const Alignment(-.82, -.12), const Alignment(0, -.92), const Alignment(.82, -.12)]
-      [index.clamp(0, 2)];
+  return [
+    const Alignment(-.82, -.12),
+    const Alignment(0, -.92),
+    const Alignment(.82, -.12),
+  ][index.clamp(0, 2)];
 }

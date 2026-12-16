@@ -8,7 +8,11 @@ class DisplayText extends StatelessWidget {
   // field's usual convention) — see pattern_keypad_sheet.dart's _fieldBox call sites.
   final TextAlign textAlign;
 
-  const DisplayText({super.key, required this.text, this.textAlign = TextAlign.center});
+  const DisplayText({
+    super.key,
+    required this.text,
+    this.textAlign = TextAlign.center,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +36,10 @@ class DisplayText extends StatelessWidget {
       child: Text(
         text,
         textAlign: textAlign,
-        style: numberStyle(fontSize: 18, color: const Color(0xFF1E1B4B)), // Poppins Light: number / unit being typed
+        style: numberStyle(
+          fontSize: 18,
+          color: const Color(0xFF1E1B4B),
+        ), // Poppins Light: number / unit being typed
       ),
     );
   }

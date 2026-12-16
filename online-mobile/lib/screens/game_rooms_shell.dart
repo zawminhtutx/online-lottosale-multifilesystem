@@ -59,15 +59,24 @@ class GameRoomsShell extends StatefulWidget {
     return name.isEmpty ? fallback : name;
   }
 
-  static Future<bool> confirmLeave(BuildContext context, {String message = 'Game Room သို့ ပြန်ထွက်မည်။'}) async {
+  static Future<bool> confirmLeave(
+    BuildContext context, {
+    String message = 'Game Room သို့ ပြန်ထွက်မည်။',
+  }) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('ထွက်မှာလား?'),
         content: Text(message),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('မထွက်ပါ')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ထွက်မည်')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('မထွက်ပါ'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ထွက်မည်'),
+          ),
         ],
       ),
     );
@@ -75,24 +84,33 @@ class GameRoomsShell extends StatefulWidget {
   }
 
   /// After create: snackbar with Room ID (no dialog).
-  static void announceCreatedRoom(BuildContext context, {required Object? roomId, String? name}) {
+  static void announceCreatedRoom(
+    BuildContext context, {
+    required Object? roomId,
+    String? name,
+  }) {
     if (roomId == null || !context.mounted) return;
-    final label = (name != null && name.trim().isNotEmpty) ? name.trim() : 'စားပွဲ';
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      duration: const Duration(seconds: 6),
-      content: Text('$label ဖွင့်ပြီး — Room ID: $roomId'),
-      action: SnackBarAction(
-        label: 'ID ကူးမည်',
-        onPressed: () => Clipboard.setData(ClipboardData(text: '$roomId')),
+    final label = (name != null && name.trim().isNotEmpty)
+        ? name.trim()
+        : 'စားပွဲ';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text('$label ဖွင့်ပြီး — Room ID: $roomId'),
+        action: SnackBarAction(
+          label: 'ID ကူးမည်',
+          onPressed: () => Clipboard.setData(ClipboardData(text: '$roomId')),
+        ),
       ),
-    ));
+    );
   }
 
   @override
   State<GameRoomsShell> createState() => _GameRoomsShellState();
 }
 
-class _GameRoomsShellState extends State<GameRoomsShell> with WidgetsBindingObserver {
+class _GameRoomsShellState extends State<GameRoomsShell>
+    with WidgetsBindingObserver {
   bool _allowPop = false;
   bool _asking = false;
 
@@ -126,7 +144,10 @@ class _GameRoomsShellState extends State<GameRoomsShell> with WidgetsBindingObse
   Future<void> _leave() async {
     if (_allowPop || _asking) return;
     _asking = true;
-    final ok = await GameRoomsShell.confirmLeave(context, message: widget.leaveMessage);
+    final ok = await GameRoomsShell.confirmLeave(
+      context,
+      message: widget.leaveMessage,
+    );
     _asking = false;
     if (!ok || !mounted) return;
     setState(() => _allowPop = true);
@@ -176,12 +197,27 @@ InputDecoration gameRoomFieldDecoration({required String label, String? hint}) {
     isDense: true,
     filled: true,
     fillColor: const Color(0xff0a1a14),
-    labelStyle: TextStyle(color: Colors.white.withValues(alpha: .72), fontSize: 12),
-    hintStyle: TextStyle(color: Colors.white.withValues(alpha: .35), fontSize: 12),
+    labelStyle: TextStyle(
+      color: Colors.white.withValues(alpha: .72),
+      fontSize: 12,
+    ),
+    hintStyle: TextStyle(
+      color: Colors.white.withValues(alpha: .35),
+      fontSize: 12,
+    ),
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withValues(alpha: .18))),
-    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withValues(alpha: .18))),
-    focusedBorder: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10)), borderSide: BorderSide(color: Color(0xffc9a227), width: 1.2)),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: Colors.white.withValues(alpha: .18)),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: Colors.white.withValues(alpha: .18)),
+    ),
+    focusedBorder: const OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+      borderSide: BorderSide(color: Color(0xffc9a227), width: 1.2),
+    ),
   );
 }
 
@@ -219,7 +255,9 @@ class GameRoomInlineForms extends StatefulWidget {
 }
 
 class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
-  void _refresh() { if (mounted) setState(() {}); }
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
@@ -250,14 +288,20 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
 
   @override
   Widget build(BuildContext context) {
-    final createEnabled = !widget.busy && widget.onCreate != null &&
+    final createEnabled =
+        !widget.busy &&
+        widget.onCreate != null &&
         (!widget.requireName || widget.nameController.text.trim().isNotEmpty);
-    final joinEnabled = !widget.busy && widget.onJoin != null &&
+    final joinEnabled =
+        !widget.busy &&
+        widget.onJoin != null &&
         (int.tryParse(widget.roomIdController.text.trim()) ?? 0) > 0;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xffc9a227).withValues(alpha: .35)),
+        border: Border.all(
+          color: const Color(0xffc9a227).withValues(alpha: .35),
+        ),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -270,13 +314,35 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
         children: [
           Row(
             children: [
-              Icon(Icons.add_home_work_outlined, size: 16, color: const Color(0xffc9a227).withValues(alpha: .9)),
+              Icon(
+                Icons.add_home_work_outlined,
+                size: 16,
+                color: const Color(0xffc9a227).withValues(alpha: .9),
+              ),
               const SizedBox(width: 6),
-              Text('စားပွဲ ဖွင့်မည်', style: TextStyle(color: Colors.white.withValues(alpha: .9), fontWeight: FontWeight.w800, fontSize: 12)),
+              Text(
+                'စားပွဲ ဖွင့်မည်',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: .9),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
               const Spacer(),
-              Icon(Icons.pin_outlined, size: 16, color: Colors.white.withValues(alpha: .7)),
+              Icon(
+                Icons.pin_outlined,
+                size: 16,
+                color: Colors.white.withValues(alpha: .7),
+              ),
               const SizedBox(width: 6),
-              Text('Room ID ဝင်မည်', style: TextStyle(color: Colors.white.withValues(alpha: .9), fontWeight: FontWeight.w800, fontSize: 12)),
+              Text(
+                'Room ID ဝင်မည်',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: .9),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -290,7 +356,10 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
                   enabled: !widget.busy,
                   maxLength: 60,
                   style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: gameRoomFieldDecoration(label: 'စားပွဲအမည်', hint: 'ဥပမာ သူငယ်ချင်းများ').copyWith(counterText: ''),
+                  decoration: gameRoomFieldDecoration(
+                    label: 'စားပွဲအမည်',
+                    hint: 'ဥပမာ သူငယ်ချင်းများ',
+                  ).copyWith(counterText: ''),
                 ),
               ),
               const SizedBox(width: 8),
@@ -303,9 +372,18 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
                   decoration: gameRoomFieldDecoration(label: 'နာရီ'),
                   items: [
                     for (var n = 1; n <= widget.maxHours; n++)
-                      DropdownMenuItem(value: n, child: Text('$n နာရီ${widget.hourPrice > 0 ? ' · ${n * widget.hourPrice}' : ''}')),
+                      DropdownMenuItem(
+                        value: n,
+                        child: Text(
+                          '$n နာရီ${widget.hourPrice > 0 ? ' · ${n * widget.hourPrice}' : ''}',
+                        ),
+                      ),
                   ],
-                  onChanged: widget.busy ? null : (v) { if (v != null) widget.onHoursChanged(v); },
+                  onChanged: widget.busy
+                      ? null
+                      : (v) {
+                          if (v != null) widget.onHoursChanged(v);
+                        },
                 ),
               ),
               const SizedBox(width: 8),
@@ -318,9 +396,14 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
                     foregroundColor: const Color(0xff1a1408),
                     disabledBackgroundColor: Colors.white12,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  child: const Text('ဖွင့်မည်', style: TextStyle(fontWeight: FontWeight.w800)),
+                  child: const Text(
+                    'ဖွင့်မည်',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
               Container(
@@ -337,8 +420,13 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   style: const TextStyle(color: Colors.white, fontSize: 13),
-                  onSubmitted: (_) { if (joinEnabled) widget.onJoin?.call(); },
-                  decoration: gameRoomFieldDecoration(label: 'Room ID', hint: 'နံပါတ်'),
+                  onSubmitted: (_) {
+                    if (joinEnabled) widget.onJoin?.call();
+                  },
+                  decoration: gameRoomFieldDecoration(
+                    label: 'Room ID',
+                    hint: 'နံပါတ်',
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -351,9 +439,14 @@ class _GameRoomInlineFormsState extends State<GameRoomInlineForms> {
                     foregroundColor: Colors.white,
                     disabledBackgroundColor: Colors.white12,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  child: const Text('ဝင်မည်', style: TextStyle(fontWeight: FontWeight.w800)),
+                  child: const Text(
+                    'ဝင်မည်',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
             ],
@@ -386,7 +479,15 @@ class GameRoomSectionTitle extends StatelessWidget {
             borderRadius: BorderRadius.circular(2),
           ),
         ),
-        Text(text, style: TextStyle(color: Colors.white.withValues(alpha: .88), fontWeight: FontWeight.w700, fontSize: 12.5, letterSpacing: .2)),
+        Text(
+          text,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: .88),
+            fontWeight: FontWeight.w700,
+            fontSize: 12.5,
+            letterSpacing: .2,
+          ),
+        ),
       ],
     ),
   );
@@ -414,8 +515,10 @@ class GameRoomGridTile extends StatelessWidget {
   final Widget? trailing;
   final bool enabled;
   final Color tint;
+
   /// When set, private rooms use this instead of the default gold.
   final Color? privateAccent;
+
   /// Reserved; private tiles always play a people-badge entrance pulse.
   final bool pulsePeople;
 
@@ -423,7 +526,9 @@ class GameRoomGridTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(12);
     // Gold private / green public — same house look across Shan, Big2, Boogyi, Russian, Rummy.
-    final accent = publicRoom ? tint : (privateAccent ?? const Color(0xffc9a227));
+    final accent = publicRoom
+        ? tint
+        : (privateAccent ?? const Color(0xffc9a227));
     final peopleBadge = Container(
       width: 34,
       height: 34,
@@ -437,7 +542,11 @@ class GameRoomGridTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: publicRoom
           ? gameAsset(GameRoomsShell.publicIcon, fit: BoxFit.cover)
-          : Icon(Icons.groups_rounded, color: Color.lerp(Colors.white, accent, .15) ?? Colors.white, size: 18),
+          : Icon(
+              Icons.groups_rounded,
+              color: Color.lerp(Colors.white, accent, .15) ?? Colors.white,
+              size: 18,
+            ),
     );
     return Opacity(
       opacity: enabled ? 1 : 0.42,
@@ -460,7 +569,11 @@ class GameRoomGridTile extends StatelessWidget {
                 ],
               ),
               boxShadow: [
-                BoxShadow(color: Colors.black.withValues(alpha: .28), blurRadius: 8, offset: const Offset(0, 3)),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .28),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
               ],
             ),
             child: Padding(
@@ -475,7 +588,10 @@ class GameRoomGridTile extends StatelessWidget {
                           tween: Tween(begin: 0, end: 1),
                           duration: const Duration(milliseconds: 650),
                           curve: Curves.easeOutBack,
-                          builder: (context, t, child) => Transform.scale(scale: .72 + .28 * t, child: child),
+                          builder: (context, t, child) => Transform.scale(
+                            scale: .72 + .28 * t,
+                            child: child,
+                          ),
                           child: peopleBadge,
                         )
                       else
@@ -483,15 +599,36 @@ class GameRoomGridTile extends StatelessWidget {
                       const Spacer(),
                       if (trailing != null) trailing!,
                       if (trailing == null && enabled)
-                        Icon(Icons.north_east_rounded, size: 14, color: Colors.white.withValues(alpha: .4)),
+                        Icon(
+                          Icons.north_east_rounded,
+                          size: 14,
+                          color: Colors.white.withValues(alpha: .4),
+                        ),
                     ],
                   ),
                   const Spacer(),
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12, height: 1.15)),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      height: 1.15,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.white.withValues(alpha: .62), fontSize: 9.5, height: 1.2)),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: .62),
+                      fontSize: 9.5,
+                      height: 1.2,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -504,7 +641,12 @@ class GameRoomGridTile extends StatelessWidget {
 
 /// Empty-state tile in a grid.
 class GameRoomGridEmpty extends StatelessWidget {
-  const GameRoomGridEmpty({super.key, required this.title, required this.subtitle, this.publicRoom = false});
+  const GameRoomGridEmpty({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.publicRoom = false,
+  });
   final String title;
   final String subtitle;
   final bool publicRoom;
@@ -521,50 +663,56 @@ class GameRoomGridEmpty extends StatelessWidget {
 
 /// Scrollable landscape lobby: inline create/join header + dense room cards.
 class GameRoomLobbyScroll extends StatelessWidget {
-  const GameRoomLobbyScroll({
-    super.key,
-    required this.sections,
-    this.header,
-  });
+  const GameRoomLobbyScroll({super.key, required this.sections, this.header});
 
   final Widget? header;
   final List<(String title, List<Widget> tiles)> sections;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final w = constraints.maxWidth;
-      final roomCross = w >= 1100 ? 6 : w >= 900 ? 5 : w >= 700 ? 4 : 3;
-      return CustomScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        slivers: [
-          if (header != null)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              sliver: SliverToBoxAdapter(child: header),
-            ),
-          // Only render sections that have rooms — empty user-created lists stay hidden.
-          for (final section in sections.where((s) => s.$2.isNotEmpty)) ...[
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
-              sliver: SliverToBoxAdapter(child: GameRoomSectionTitle(section.$1)),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: roomCross,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  mainAxisExtent: 88,
-                ),
-                delegate: SliverChildListDelegate(section.$2),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final roomCross = w >= 1100
+            ? 6
+            : w >= 900
+            ? 5
+            : w >= 700
+            ? 4
+            : 3;
+        return CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            if (header != null)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                sliver: SliverToBoxAdapter(child: header),
               ),
-            ),
+            // Only render sections that have rooms — empty user-created lists stay hidden.
+            for (final section in sections.where((s) => s.$2.isNotEmpty)) ...[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
+                sliver: SliverToBoxAdapter(
+                  child: GameRoomSectionTitle(section.$1),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: roomCross,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 88,
+                  ),
+                  delegate: SliverChildListDelegate(section.$2),
+                ),
+              ),
+            ],
           ],
-        ],
-      );
-    });
+        );
+      },
+    );
   }
 }
 

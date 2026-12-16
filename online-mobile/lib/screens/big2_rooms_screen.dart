@@ -37,7 +37,8 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
     super.initState();
     _load();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted && !busy && ModalRoute.of(context)?.isCurrent == true) _load(quiet: true);
+      if (mounted && !busy && ModalRoute.of(context)?.isCurrent == true)
+        _load(quiet: true);
     });
   }
 
@@ -70,7 +71,10 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() { error = '$e'; loading = false; });
+      setState(() {
+        error = '$e';
+        loading = false;
+      });
       if (!quiet) return;
     }
   }
@@ -83,7 +87,10 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       await action();
       await session.refresh();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => busy = false);
       await _load();
@@ -97,26 +104,37 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
       terms: terms,
       title: 'အခန်းဖွင့် စည်းမျဉ်း / အဆ',
     );
-    if (next != null && mounted) setState(() => _createRules = {..._createRules, ...next});
+    if (next != null && mounted)
+      setState(() => _createRules = {..._createRules, ...next});
   }
 
   Future<void> _create() async {
     Map? created;
     final name = _name.text.trim();
     await _act(() async {
-      created = await Api.instance.post('/big2/rooms', {
-        if (name.isNotEmpty) 'name': name,
-        'seats': _seats,
-        'per_card': asInt(_createRules['per_card'] ?? terms['per_card']),
-        'base_stake': asInt(_createRules['base_stake'] ?? terms['base_stake']),
-        'settle_all': _createRules['settle_all'] == true,
-        'rent_hours': _rentHours,
-        'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
-      }) as Map;
+      created =
+          await Api.instance.post('/big2/rooms', {
+                if (name.isNotEmpty) 'name': name,
+                'seats': _seats,
+                'per_card': asInt(
+                  _createRules['per_card'] ?? terms['per_card'],
+                ),
+                'base_stake': asInt(
+                  _createRules['base_stake'] ?? terms['base_stake'],
+                ),
+                'settle_all': _createRules['settle_all'] == true,
+                'rent_hours': _rentHours,
+                'rent_price': (rent['hour_price'] as num?)?.toInt() ?? 0,
+              })
+              as Map;
     });
     if (mounted && created != null) {
       _name.clear();
-      GameRoomsShell.announceCreatedRoom(context, roomId: created!['id'], name: name);
+      GameRoomsShell.announceCreatedRoom(
+        context,
+        roomId: created!['id'],
+        name: name,
+      );
     }
   }
 
@@ -155,22 +173,31 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
 
   Future<void> _open(Map room) async {
     if (room['kind'] == 'public') {
-      final accepted = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => const RoomRulesGate(game: 'ဘစ်ဂျူး (Big 2)'),
-      ));
+      final accepted = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => const RoomRulesGate(game: 'ဘစ်ဂျူး (Big 2)'),
+        ),
+      );
       if (accepted != true || !mounted) return;
     }
     if (room['joined'] != true) {
       try {
         await Api.instance.post('/big2/rooms/${room['id']}/join', {});
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        if (mounted)
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$e')));
         await _load();
         return;
       }
     }
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Big2TableScreen(roomId: asInt(room['id']))));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Big2TableScreen(roomId: asInt(room['id'])),
+      ),
+    );
     if (mounted) {
       GameRoomsShell.lockLandscape();
       await _load();
@@ -180,62 +207,100 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
   @override
   Widget build(BuildContext context) {
     final me = context.watch<Session>().user?['id'];
-    final publicRooms = rooms.cast<Map>().where((r) => r['kind'] == 'public').toList();
-    final privateRooms = rooms.cast<Map>().where((r) => r['kind'] != 'public').toList();
+    final publicRooms = rooms
+        .cast<Map>()
+        .where((r) => r['kind'] == 'public')
+        .toList();
+    final privateRooms = rooms
+        .cast<Map>()
+        .where((r) => r['kind'] != 'public')
+        .toList();
     final hourPrice = (rent['hour_price'] as num?)?.toInt() ?? 0;
     return GameRoomsShell(
       title: 'ဘစ်ဂျူး (Big 2)',
       actions: [
-        IconButton(onPressed: busy ? null : () => _load(), icon: const Icon(Icons.refresh), color: Colors.white),
+        IconButton(
+          onPressed: busy ? null : () => _load(),
+          icon: const Icon(Icons.refresh),
+          color: Colors.white,
+        ),
       ],
       body: loading
           ? const Center(child: CircularProgressIndicator(color: Colors.white))
           : error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('ဘစ်ဂျူး ဖွင့်မရပါ: $error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))))
-              : GameRoomLobbyScroll(
-                  header: GameRoomInlineForms(
-                    nameController: _name,
-                    roomIdController: _roomId,
-                    rentHours: _rentHours,
-                    onHoursChanged: (v) => setState(() => _rentHours = v),
-                    hourPrice: hourPrice,
-                    busy: busy,
-                    onCreate: _create,
-                    onJoin: _joinById,
-                    extras: Row(children: [
-                      SizedBox(
-                        width: 100,
-                        child: DropdownButtonFormField<int>(
-                          initialValue: _seats,
-                          dropdownColor: const Color(0xff143326),
-                          style: const TextStyle(color: Colors.white, fontSize: 12),
-                          decoration: gameRoomFieldDecoration(label: 'ထိုင်ခုံ'),
-                          items: [for (var n = 2; n <= 4; n++) DropdownMenuItem(value: n, child: Text('$n ဦး'))],
-                          onChanged: busy ? null : (v) { if (v != null) setState(() => _seats = v); },
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'ဘစ်ဂျူး ဖွင့်မရပါ: $error',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+            )
+          : GameRoomLobbyScroll(
+              header: GameRoomInlineForms(
+                nameController: _name,
+                roomIdController: _roomId,
+                rentHours: _rentHours,
+                onHoursChanged: (v) => setState(() => _rentHours = v),
+                hourPrice: hourPrice,
+                busy: busy,
+                onCreate: _create,
+                onJoin: _joinById,
+                extras: Row(
+                  children: [
+                    SizedBox(
+                      width: 100,
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _seats,
+                        dropdownColor: const Color(0xff143326),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
                         ),
+                        decoration: gameRoomFieldDecoration(label: 'ထိုင်ခုံ'),
+                        items: [
+                          for (var n = 2; n <= 4; n++)
+                            DropdownMenuItem(value: n, child: Text('$n ဦး')),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (v) {
+                                if (v != null) setState(() => _seats = v);
+                              },
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: gameRulesCreateButton(
-                          onPressed: busy ? null : _editCreateRules,
-                          summary:
-                              'ကဒ် ${asInt(_createRules['per_card'] ?? terms['per_card'])}'
-                              ' · ဝင် ${asInt(_createRules['base_stake'] ?? terms['base_stake'])}',
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: gameRulesCreateButton(
+                        onPressed: busy ? null : _editCreateRules,
+                        summary:
+                            'ကဒ် ${asInt(_createRules['per_card'] ?? terms['per_card'])}'
+                            ' · ဝင် ${asInt(_createRules['base_stake'] ?? terms['base_stake'])}',
                       ),
-                    ]),
-                  ),
-                  sections: [
-                    ('အများသုံး အခန်းများ', [for (final room in publicRooms) _roomTile(room, me)]),
-                    ('ကစားသမား စားပွဲများ', [for (final room in privateRooms) _roomTile(room, me)]),
+                    ),
                   ],
                 ),
+              ),
+              sections: [
+                (
+                  'အများသုံး အခန်းများ',
+                  [for (final room in publicRooms) _roomTile(room, me)],
+                ),
+                (
+                  'ကစားသမား စားပွဲများ',
+                  [for (final room in privateRooms) _roomTile(room, me)],
+                ),
+              ],
+            ),
     );
   }
 
   Widget _roomTile(Map room, Object? me) {
     final public = room['kind'] == 'public';
-    final canOpen = !(busy || asInt(room['seats_left']) == 0 && room['joined'] != true);
+    final canOpen =
+        !(busy || asInt(room['seats_left']) == 0 && room['joined'] != true);
     return GameRoomGridTile(
       publicRoom: public,
       title: GameRoomsShell.roomTitle(room),
@@ -257,7 +322,9 @@ class _Big2RoomsScreenState extends State<Big2RoomsScreen> {
               icon: const Icon(Icons.copy, color: Colors.white70, size: 16),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: '${room['id']}'));
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Room ID ကူးပြီးပါပြီ')),
+                );
               },
             )
           : null,

@@ -1558,7 +1558,7 @@ class _ResultsTabState extends State<_ResultsTab> {
         CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
           value: _telegramSummary, onChanged: busy ? null : (v) => setState(() => _telegramSummary = v ?? false),
           title: const Text('Ledger စာရင်းပို့')),
-        TextField(controller: _telegramDiscount, enabled: _telegramSummary && !busy,
+        TextField(controller: _telegramDiscount, enabled: !busy,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Discount %', helperText: 'စုစုပေါင်းရောင်းကြေးမှ ကော်နှင့် လျော်ငွေ နုတ်မည်')),
         FilledButton.icon(

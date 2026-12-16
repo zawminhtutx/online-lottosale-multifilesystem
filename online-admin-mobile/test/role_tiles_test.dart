@@ -30,14 +30,12 @@ void main() {
 
   test('a master runs the whole book, and sells cards once switched on', () {
     expect(dashboardTileLabels(signedInAs('master')), [
-      'အရောင်း', 'အဝယ်', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', wallet,
-      walletReport, playerDealers, 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ', 'Game Room',
+      'အရောင်း', 'အဝယ်', 'အပါတ်စဥ်', 'စလစ်များ', 'စာရင်းများ', wallet,
+      walletReport, playerDealers, 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ',
     ]);
     expect(dashboardTileLabels(signedInAs('master', pointCards: 1)), contains(pointCards));
     // The masters and the game room are the admin's, never a master's own.
     expect(dashboardTileLabels(signedInAs('master')), isNot(contains('Masters')));
-    expect(dashboardTileLabels(signedInAs('master')), contains('Game Room'));
-    expect(dashboardTileLabels(signedInAs('agent')), contains('Game Room'));
     // ဘစ်ဂျူး and ရာရှင် are the house's own games, arranged by the admin alone.
     for (final game in ['ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ']) {
       expect(dashboardTileLabels(signedInAs('master')), isNot(contains(game)));
@@ -48,7 +46,7 @@ void main() {
   test('an agent has no agents, no purchases, no terms and no prize rates of its own', () {
     expect(dashboardTileLabels(signedInAs('agent')), [
       'အရောင်း', 'စလစ်များ', 'စာရင်းများ', wallet,
-      walletReport, playerDealers, 'ကော်မရှင်', 'အလျော်အဆတွဲ', 'Game Room',
+      walletReport, playerDealers, 'ကော်မရှင်', 'အလျော်အဆတွဲ',
     ]);
     // အပါတ်စဥ် belongs to the master that opens it; an agent only sells into it.
     expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('အပါတ်စဥ်')));

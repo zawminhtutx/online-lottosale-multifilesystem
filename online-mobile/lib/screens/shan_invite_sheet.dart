@@ -22,7 +22,8 @@ class InviteTarget {
   final String who;
 }
 
-String inviteeName(Map player) => '${player['name_mm'] ?? player['name'] ?? player['username']}';
+String inviteeName(Map player) =>
+    '${player['name_mm'] ?? player['name'] ?? player['username']}';
 
 Future<InviteTarget?> pickShanInvitee(
   BuildContext context, {
@@ -30,7 +31,9 @@ Future<InviteTarget?> pickShanInvitee(
   Set<Object?> seated = const {},
   String subtitle = 'ဖိတ်ထားသူ၏ Room စာရင်းတွင် ဤကစားခန်း ပေါ်လာမည်',
 }) {
-  final guests = online.where((player) => !seated.contains((player as Map)['id'])).toList();
+  final guests = online
+      .where((player) => !seated.contains((player as Map)['id']))
+      .toList();
   return showModalBottomSheet<InviteTarget>(
     context: context,
     isScrollControlled: true, // the keyboard must not sit over the name box
@@ -74,75 +77,96 @@ class _InviteSheetState extends State<_InviteSheet> {
           }).toList();
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            dense: true,
-            title: const Text('ဖိတ်ကြားမည့် ကစားသမား', style: TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(widget.subtitle),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _name,
-                  autofocus: true,
-                  textInputAction: TextInputAction.send,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _sendTyped(),
-                  decoration: const InputDecoration(
-                    labelText: 'Username',
-                    hintText: 'ဥပမာ ko.aung',
-                    prefixText: '@',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              dense: true,
+              title: const Text(
+                'ဖိတ်ကြားမည့် ကစားသမား',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(widget.subtitle),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _name,
+                      autofocus: true,
+                      textInputAction: TextInputAction.send,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _sendTyped(),
+                      decoration: const InputDecoration(
+                        labelText: 'Username',
+                        hintText: 'ဥပမာ ko.aung',
+                        prefixText: '@',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _name.text.trim().isEmpty ? null : _sendTyped,
+                    child: const Text('ဖိတ်မည်'),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Online ကစားသမား ${widget.guests.length} ဦး',
+                  style: Theme.of(context).textTheme.labelLarge,
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _name.text.trim().isEmpty ? null : _sendTyped,
-                child: const Text('ဖိတ်မည်'),
-              ),
-            ]),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Online ကစားသမား ${widget.guests.length} ဦး',
-                  style: Theme.of(context).textTheme.labelLarge),
             ),
-          ),
-          Flexible(
-            child: shown.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                    child: Text(widget.guests.isEmpty
-                        ? 'ယခု online ကစားသမား မရှိသေးပါ — username ရိုက်ထည့်ပြီး ဖိတ်နိုင်သည်'
-                        : 'ရှာသည့်အမည်နှင့် ကိုက်သော online ကစားသမား မရှိပါ — အပေါ်မှ ဖိတ်မည် ကို နှိပ်နိုင်သည်'),
-                  )
-                : ListView(shrinkWrap: true, children: [
-                    for (final player in shown)
-                      ListTile(
-                        leading: PlayerAvatar(
-                          userId: (player as Map)['id'],
-                          username: player['username'],
-                          radius: 18,
-                        ),
-                        title: Text(inviteeName(player)),
-                        subtitle: Text('@${player['username']}'),
-                        trailing: TextButton(
-                          child: const Text('ဖိတ်မည်'),
-                          onPressed: () => Navigator.pop(
-                              context, InviteTarget({'user_id': player['id']}, inviteeName(player))),
-                        ),
+            Flexible(
+              child: shown.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      child: Text(
+                        widget.guests.isEmpty
+                            ? 'ယခု online ကစားသမား မရှိသေးပါ — username ရိုက်ထည့်ပြီး ဖိတ်နိုင်သည်'
+                            : 'ရှာသည့်အမည်နှင့် ကိုက်သော online ကစားသမား မရှိပါ — အပေါ်မှ ဖိတ်မည် ကို နှိပ်နိုင်သည်',
                       ),
-                  ]),
-          ),
-        ]),
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final player in shown)
+                          ListTile(
+                            leading: PlayerAvatar(
+                              userId: (player as Map)['id'],
+                              username: player['username'],
+                              radius: 18,
+                            ),
+                            title: Text(inviteeName(player)),
+                            subtitle: Text('@${player['username']}'),
+                            trailing: TextButton(
+                              child: const Text('ဖိတ်မည်'),
+                              onPressed: () => Navigator.pop(
+                                context,
+                                InviteTarget({
+                                  'user_id': player['id'],
+                                }, inviteeName(player)),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
