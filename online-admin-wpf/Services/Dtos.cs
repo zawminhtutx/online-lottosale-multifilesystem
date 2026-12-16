@@ -14,6 +14,7 @@ public sealed class UserDto
     public string Role { get; set; } = "";
     public decimal Balance { get; set; }
     public int Unlimited { get; set; }
+    public int Dealer { get; set; }
     public int PrizeSetId { get; set; }
     public int SaleOver { get; set; }
     public string Status { get; set; } = "active";
@@ -231,5 +232,6 @@ public sealed class PurchaseItem
 public sealed class PurchaseRequest
 {
     public List<PurchaseItem> Items { get; set; } = [];
+    public int DealerId { get; set; }
     public string? Note { get; set; }
 }

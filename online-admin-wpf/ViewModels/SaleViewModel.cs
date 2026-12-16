@@ -155,11 +155,12 @@ public partial class SaleViewModel : ObservableObject
             Customers.Clear();
             if (_session.IsUser) Customers.Add(_session.User);
             else if (customersTask?.Result is { } customers)
-                foreach (var u in customers.Where(x => x.Status == "active")) Customers.Add(u);
+                foreach (var u in customers.Where(x => x.Status == "active" && (!IsBuy || x.Dealer == 1))) Customers.Add(u);
             Types.Clear();
             foreach (var bt in meta.BetTypes.Where(b => b.IsActive != 0)) Types.Add(bt);
             SelectedCustomer = Customers.FirstOrDefault();
             CustomerId = SelectedCustomer?.Username ?? "";
+            if (IsBuy && SelectedCustomer is null) Show("user dealer(ဒိုင်) ထည့်ပါ", true);
             var pick = _session.ActiveTerm
                 ?? _session.FolderTerms.FirstOrDefault(t => t.Status == "open")
                 ?? (_session.IsUser ? null : _session.FolderTerms.FirstOrDefault());
@@ -357,6 +358,7 @@ public partial class SaleViewModel : ObservableObject
     {
         if (SelectedTerm is null) { Show("အပါတ်စဥ် ရွေးပါ", true); return; }
         if (!IsBuy && SelectedCustomer is null) { Show("Customer နှင့် အပါတ်စဥ် ရွေးပါ", true); return; }
+        if (IsBuy && SelectedCustomer is null) { Show("user dealer(ဒိုင်) ထည့်ပါ", true); return; }
         var lines = CartRows.Where(r => !r.IsChild).ToList();
         if (lines.Count == 0) { Show("ဂဏန်း မထည့်ရသေးပါ", true); return; }
         try
@@ -372,6 +374,7 @@ public partial class SaleViewModel : ObservableObject
                 await _session.Api.PostAsync<object>($"api/terms/{SelectedTerm.Id}/purchases", new PurchaseRequest
                 {
                     Items = items,
+                    DealerId = SelectedCustomer!.Id,
                     Note = string.IsNullOrWhiteSpace(PurchaseNote) ? null : PurchaseNote.Trim(),
                 });
             }
@@ -622,12 +625,15 @@ public partial class SaleViewModel : ObservableObject
         {
             var u = sold.GetValueOrDefault(n);
             var ex = cap > 0 && u > cap ? u - cap : 0;
+            // On the sale ledger, Unit is the sellable portion only. Keep any amount above
+            // the break in the separate ကျွံ column instead of displaying it as Unit.
+            var displayedUnit = IsSale && cap > 0 ? Math.Min(u, cap) : u;
             all += u;
             extra += ex;
             LedgerRows.Add(new LedgerRow
             {
                 Number = n,
-                UnitValue = u,
+                UnitValue = displayedUnit,
                 ExtraValue = ex,
                 State = u == 0 ? "empty" : ex > 0 ? "over" : "ok",
             });

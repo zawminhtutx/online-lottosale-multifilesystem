@@ -297,6 +297,13 @@
                                         Visibility="{Binding CanAddCustomer, Converter={StaticResource BoolToVis}}"/>
                             </Grid>
                             <StackPanel Margin="0,0,0,8" Visibility="{Binding IsBuy, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="ဒိုင် (Dealer)" Style="{StaticResource Caption}"/>
+                                <ComboBox ItemsSource="{Binding Customers}" SelectedItem="{Binding SelectedCustomer}"
+                                          DisplayMemberPath="Username" IsEnabled="{Binding CanPickCustomer}"
+                                          FontFamily="{StaticResource MonoFont}" FontSize="17" FontWeight="SemiBold" Padding="8,4"
+                                          ToolTip="အဝယ်ယူမည့် ဒိုင်ကို ရွေးပါ"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,0,8" Visibility="{Binding IsBuy, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Note" Style="{StaticResource Caption}"/>
                                 <TextBox Text="{Binding PurchaseNote, UpdateSourceTrigger=PropertyChanged}" MaxLength="500"
                                          FontSize="16" Padding="8,5" ToolTip="အဝယ်မှတ်ချက်"/>
@@ -588,7 +595,7 @@
                         </ListView.ItemContainerStyle>
                         <ListView.View>
                             <GridView x:Name="LedgerGrid">
-                                <GridViewColumn Width="34">
+                                <GridViewColumn x:Name="LedgerStateColumn" Width="34">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <Ellipse x:Name="Ball" Width="12" Height="12" Fill="{StaticResource Line}"/>
@@ -609,7 +616,7 @@
                                     </GridViewColumn.CellTemplate>
                                     <GridViewColumnHeader Content="Number ⇅" Cursor="Hand" Command="{Binding SortLedgerCommand}" CommandParameter="num"/>
                                 </GridViewColumn>
-                                <GridViewColumn Width="90">
+                                <GridViewColumn x:Name="LedgerUnitColumn" Width="90">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate><TextBlock Text="{Binding Unit}" Style="{StaticResource LedgerText}" TextAlignment="Right" MinWidth="70"/></DataTemplate>
                                     </GridViewColumn.CellTemplate>

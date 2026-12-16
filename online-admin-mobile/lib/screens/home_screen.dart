@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api.dart';
+import '../services/format.dart';
 import '../services/live.dart';
 import '../services/responsive.dart';
 import '../services/session.dart';
@@ -36,6 +37,39 @@ class _Tile {
   final WidgetBuilder builder;
   final bool requests;
   const _Tile(this.label, this.icon, this.color, this.builder, {this.requests = false});
+}
+
+String _membershipDate(Object? value, {bool expires = false}) {
+  final start = parseDate(value);
+  if (start == null) return '-';
+  final date = expires
+      ? DateTime(start.year + 1, start.month, start.day)
+      : start;
+  return '${date.day.toString().padLeft(2, '0')}-${date.month.toString().padLeft(2, '0')}-${date.year}';
+}
+
+class _MembershipDateBadge extends StatelessWidget {
+  const _MembershipDateBadge({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: .16),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          '$label: $value',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
 }
 
 // Admin opens master accounts and nothing else. A master runs its own book and its own agents and
@@ -165,6 +199,7 @@ class _HomeScreenState extends State<HomeScreen> {
         asInt(((o?['accounts'] as List?) ?? const []).cast<Map>().where((a) => a['role'] == role).map((a) => a[key]).firstOrNull);
     int terms(String status) =>
         asInt(((o?['terms'] as List?) ?? const []).cast<Map>().where((a) => a['status'] == status).map((a) => a['count']).firstOrNull);
+    final accountOpenedAt = session.user?['created_at'];
     return Scaffold(
       appBar: AppBar(
         title: const SizedBox.shrink(),
@@ -231,7 +266,25 @@ class _HomeScreenState extends State<HomeScreen> {
               Row(children: [
                 const Icon(Icons.admin_panel_settings, color: Colors.white70),
                 const SizedBox(width: 8),
-                Expanded(child: Text(session.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16))),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(session.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                      if (session.isMaster) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            _MembershipDateBadge(label: 'Start Date', value: _membershipDate(accountOpenedAt)),
+                            _MembershipDateBadge(label: 'End Date', value: _membershipDate(accountOpenedAt, expires: true)),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
                 if (error != null) const Icon(Icons.cloud_off, color: Colors.orangeAccent, size: 18),
               ]),
               if (!session.isAdmin) ...[

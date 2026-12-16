@@ -46,6 +46,13 @@ public partial class SaleView : UserControl
     {
         Vm = vm;
         DataContext = vm;
+        // The buy ledger is an excess list: only Number and ကျွံ are relevant.
+        // Hide the sale-only status marker and Unit column without changing the sale ledger.
+        if (vm.IsBuy)
+        {
+            LedgerStateColumn.Width = 0;
+            LedgerUnitColumn.Width = 0;
+        }
         vm.FocusRequested += target => Dispatcher.BeginInvoke(() =>
         {
             switch (target)
