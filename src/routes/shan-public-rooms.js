@@ -19,6 +19,28 @@ import { closeAdminShanRoom, closePublicRoom, createPublicRoom, joinPublicRoom, 
 export const router = Router();
 const idSchema = z.coerce.number().int().positive();
 
+// A Turso write connection can occasionally disappear between statements in a
+// transaction. Public-room seating is idempotent (the member insert is
+// INSERT OR IGNORE and an existing banker turn is retained), so retrying this
+// particular operation is safe: a request that committed just before a lost
+// response simply reads back the same seat on its next attempt.
+const isTransientDatabaseError = (error) => /(?:fetch failed|UND_ERR|ECONN(?:RESET|REFUSED|TIMEDOUT)?|connect timeout|socket|database is locked|SQLITE_BUSY)/i
+  .test(`${error?.code ?? ''} ${error?.message ?? ''} ${error?.cause?.code ?? ''} ${error?.cause?.message ?? ''}`);
+
+async function joinPublicRoomReliably(roomId, userId) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await withTransaction((tx) => joinPublicRoom(tx, roomId, userId));
+    } catch (error) {
+      lastError = error;
+      if (!isTransientDatabaseError(error) || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
 // banker_mode: who banks this room — အလှည့်ကျ (rotation) or Bot တစ်ဦးတည်း (bot_only). The admin picks
 // it per room when opening one, rather than once for the whole system (db/migrations/041).
 const createSchema = z.object({
@@ -89,6 +111,6 @@ router.get('/lobby', requireRole('user', 'agent', 'master'), gameEnabled, async 
 
 router.post('/lobby/:roomId/join', requireRole('user', 'agent', 'master'), gameEnabled, async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
-  const joined = await withTransaction((tx) => joinPublicRoom(tx, roomId, req.user.id));
+  const joined = await joinPublicRoomReliably(roomId, req.user.id);
   res.json({ ...joined, room: await publicRoom(db, roomId) });
 });
