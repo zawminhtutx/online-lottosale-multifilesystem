@@ -539,6 +539,41 @@ class _BetScreenState extends State<BetScreen> {
         if (!expandedEntries.remove(e)) expandedEntries.add(e);
       });
 
+  Future<bool> _showSaveConfirmDialog(Session session, Map<String, dynamic> quote) async {
+    final items = (quote['items'] as List? ?? const []).cast<Map>();
+    final discounts = items.map((item) => (item['discount'] as num? ?? 0).toDouble()).toSet();
+    final discountPct = discounts.length == 1
+        ? '${discounts.first % 1 == 0 ? discounts.first.toInt() : discounts.first.toStringAsFixed(1)}%'
+        : discounts.map((pct) => '${pct % 1 == 0 ? pct.toInt() : pct.toStringAsFixed(1)}%').join(', ');
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ထိုးမည်လား?'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          _confirmRow('Username', '${customer?['username'] ?? ''}'),
+          _confirmRow('ကော်မရှင်', discountPct),
+          _confirmRow('Total Unit', session.money(grandUnits)),
+          _confirmRow('စုစုပေါင်းထိုးငွေ', '${session.money(asInt(quote['gross_amount']))} Ks'),
+          _confirmRow('ကော်မရှင်နုတ်ငွေ', '− ${session.money(asInt(quote['discount_amount']))} Ks'),
+          _confirmRow('ထိုးငွေ (ကော်မရှင်နုတ်)', '${session.money(asInt(quote['net_amount']))} Ks'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  Widget _confirmRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Text(label, style: const TextStyle(color: Colors.grey)),
+      Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+    ]),
+  );
+
   Future<void> submit() async {
     if (busy || cart.isEmpty || customerId == null) return;
     _checkClosed();
@@ -547,8 +582,17 @@ class _BetScreenState extends State<BetScreen> {
       return;
     }
     final session = context.read<Session>();
-    setState(() => busy = true);
     try {
+      final quote = Map<String, dynamic>.from(await Api.instance.post('/tickets', {
+        'term_id': widget.termId,
+        'user_id': customerId,
+        'entries': _entries(cart),
+        'dry_run': true,
+        if ((session.canSaveOver || manages(term) || asInt(customer?['sale_over']) == 1) && saveOver) 'save_over': true,
+      }) as Map);
+      final confirmed = await _showSaveConfirmDialog(session, quote);
+      if (!mounted || !confirmed) return;
+      setState(() => busy = true);
       final ticket = Map<String, dynamic>.from(await Api.instance.post('/tickets', {
         'term_id': widget.termId,
         'user_id': customerId,

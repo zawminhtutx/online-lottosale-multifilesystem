@@ -1899,8 +1899,22 @@ class _PurchaseTabState extends State<_PurchaseTab> {
     ];
     if (items.isEmpty) return errorSnack(context, 'ဝယ်မည့် ယူနစ် ထည့်ပါ');
     final units = items.fold<int>(0, (a, i) => a + (i['units'] as int));
-    if (!await confirm(context, 'အဝယ်ရိုက်မလား?',
-        message: 'ဂဏန်း ${items.length} လုံး · ${money(units)} ယူနစ် (${money(units * asInt(data!['unit_price']))} Ks)', ok: 'အဝယ်ရိုက်မည်')) {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('အဝယ်ရိုက်မလား?'),
+        content: Text([
+          'ဂဏန်း ${items.length} လုံး · ${money(units)} ယူနစ်',
+          '${money(units * asInt(data!['unit_price']))} Ks',
+          if (dealerId != null) 'ဒိုင် ${dealers.where((dealer) => asInt(dealer['id']) == dealerId).map((dealer) => dealer['username']).firstOrNull ?? ''}',
+        ].join('\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('OK')),
+        ],
+      ),
+    );
+    if (confirmed != true) {
       return;
     }
     setState(() => busy = true);
