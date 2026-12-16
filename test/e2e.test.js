@@ -1871,16 +1871,17 @@ test('float transfer: masters squared back onto the money the admin handed them'
   assert.ok(!(await view()).masters.some((x) => x.id === user1.id));
   assert.equal((await call('POST', '/api/wallet/float-reset', admin, { user_ids: [user1.id] })).status, 400);
 
-  // A master squares its own agents and users without spending its balance; an agent does it for
-  // its users out of its own balance. Each level sees only the accounts straight under it.
+  // A master squares agents and every user in its tree without spending its balance; an agent does
+  // it for its direct users out of its own balance.
   const muser = all.find((u) => u.username === 'muser');
   await call('POST', '/api/wallet/deposit', admin, { user_id: m.id, amount: 1000000 }); // room to top up
   const mView = async () => (await call('GET', '/api/wallet/float-targets', master)).body;
   const mRow = (v) => v.accounts.find((x) => x.id === magent.id);
+  const mUserRow = (v) => v.accounts.find((x) => x.id === muser.id);
   let mv = await mView();
   assert.ok(mv.accounts.length > 0);
   assert.ok(!mv.accounts.some((a) => a.id === m.id)); // itself is not on its own page
-  assert.ok(!mv.accounts.some((a) => a.id === muser.id)); // nor an account further down
+  assert.ok(mv.accounts.some((a) => a.id === muser.id)); // users below its agents are included
   assert.ok(!(await view()).masters.some((a) => a.id === magent.id)); // and not on the admin's
 
   // Handing it more raises its float with it, so nothing is left to square.
@@ -1888,8 +1889,14 @@ test('float transfer: masters squared back onto the money the admin handed them'
   assert.equal((await call('POST', '/api/wallet/deposit', master, { user_id: magent.id, amount: 3000 })).status, 200);
   assert.equal(mRow(await mView()).delta, before);
   // What the agent then hands down comes off its balance, and the master tops exactly that back up.
+  const userFloatBefore = mUserRow(mv).float_amount;
   assert.equal((await call('POST', '/api/wallet/deposit', await login('magent', 'xxxxxx'), { user_id: muser.id, amount: 1000 })).status, 200);
+  assert.equal((await call('POST', '/api/wallet/deposit', master, { user_id: muser.id, amount: 500 })).status, 200);
+  assert.equal(mUserRow(await mView()).float_amount, userFloatBefore + 1500);
   assert.equal(mRow(await mView()).delta, before + 1000);
+  const masterUserDone = await call('POST', '/api/wallet/float-reset', master, { user_ids: [muser.id] });
+  assert.equal(masterUserDone.status, 200, JSON.stringify(masterUserDone.body));
+  assert.equal(mUserRow(await mView()).delta, 0);
   const masterBal = await bal(master);
   const mDone = await call('POST', '/api/wallet/float-reset', master, { user_ids: [magent.id] });
   assert.equal(mDone.status, 200, JSON.stringify(mDone.body));

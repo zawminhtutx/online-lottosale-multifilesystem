@@ -14,14 +14,15 @@ Session signedInAs(String role, {int pointCards = 0}) =>
 
 const walletReport = 'ဂိမ်းပွိုင့်\nငွေစာရင်း';
 const pointCards = 'ဂိမ်းပွိုင့် ကဒ်';
-const walletRequests = 'ငွေသွင်း/ထုတ်\nတောင်းဆိုမှု';
+const wallet = 'ငွေစာရင်း';
+const playerDealers = 'ထိုးသား၊ ဒိုင်များ';
 // A master's own book: nothing here may reach the admin's dashboard.
-const bookTiles = ['အရောင်း', 'အဝယ်', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', walletRequests, 'ငွေ Transfer', 'Agents', 'Users', 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ'];
+const bookTiles = ['အရောင်း', 'အဝယ်', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', wallet, 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ'];
 
 void main() {
   test('the admin opens masters and the game pages only', () {
     final tiles = dashboardTileLabels(signedInAs('admin'));
-    expect(tiles, [walletReport, pointCards, 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ', 'Masters']);
+    expect(tiles, [walletReport, pointCards, playerDealers, 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ရာရှင်', 'ပိုကာ', 'Masters']);
     for (final leaked in bookTiles) {
       expect(tiles, isNot(contains(leaked)), reason: '$leaked belongs to a master, not the admin');
     }
@@ -29,8 +30,8 @@ void main() {
 
   test('a master runs the whole book, and sells cards once switched on', () {
     expect(dashboardTileLabels(signedInAs('master')), [
-      'အရောင်း', 'အဝယ်', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', walletRequests, 'ငွေ Transfer',
-      walletReport, 'Agents', 'Users', 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ', 'Game Room',
+      'အရောင်း', 'အဝယ်', 'စလစ်များ', 'အပါတ်စဥ်', 'စာရင်းများ', wallet,
+      walletReport, playerDealers, 'ကော်မရှင်', 'အလျော်အဆ', 'အလျော်အဆတွဲ', 'Game Room',
     ]);
     expect(dashboardTileLabels(signedInAs('master', pointCards: 1)), contains(pointCards));
     // The masters and the game room are the admin's, never a master's own.
@@ -46,8 +47,8 @@ void main() {
 
   test('an agent has no agents, no purchases, no terms and no prize rates of its own', () {
     expect(dashboardTileLabels(signedInAs('agent')), [
-      'အရောင်း', 'စလစ်များ', 'စာရင်းများ', walletRequests, 'ငွေ Transfer',
-      walletReport, 'Users', 'ကော်မရှင်', 'အလျော်အဆတွဲ', 'Game Room',
+      'အရောင်း', 'စလစ်များ', 'စာရင်းများ', wallet,
+      walletReport, playerDealers, 'ကော်မရှင်', 'အလျော်အဆတွဲ', 'Game Room',
     ]);
     // အပါတ်စဥ် belongs to the master that opens it; an agent only sells into it.
     expect(dashboardTileLabels(signedInAs('agent')), isNot(contains('အပါတ်စဥ်')));

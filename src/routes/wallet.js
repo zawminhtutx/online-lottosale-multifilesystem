@@ -91,21 +91,33 @@ const floatDaysKey = (actor) => (actor.role === 'admin' ? 'float_transfer_days' 
 const parseDays = (value) => [...new Set(String(value ?? '').split(',').map(Number).filter((n) => n >= 1 && n <= 7))].sort();
 
 // The accounts [actor] tops up, with their float and their balance. The admin's are its masters
-// (its cash only moves in and out of those, see above); a master's and an agent's are the accounts
-// straight under them, which are the ones they hand money to.
+// (its cash only moves in and out of those, see above). An agent has only its direct users. A
+// master can settle every agent and user in its tree. A nested user's float includes cash from its
+// immediate agent and any cash the master handed it directly.
 function floatRows(client, actor) {
   const admin = actor.role === 'admin';
+  const master = actor.role === 'master';
   const sum = admin
     ? `SELECT SUM(w.amount) FROM wallet_transactions w
          WHERE w.user_id = u.id AND w.float_reset = 0 AND w.type IN ('deposit', 'withdraw')`
     : `SELECT SUM(w.amount) FROM wallet_transactions w
-         WHERE w.user_id = u.id AND w.float_reset = 0 AND w.counterparty_id = ?
+         WHERE w.user_id = u.id AND w.float_reset = 0 AND w.counterparty_id ${master ? 'IN (u.parent_id, ?)' : '= ?'}
            AND w.type IN ('transfer_in', 'transfer_out')`;
-  const where = admin ? `u.role = 'master'` : `u.parent_id = ? AND u.role <> 'admin'`;
-  const args = admin ? [] : [actor.id, actor.id];
+  const tree = `WITH RECURSIVE sub(id) AS (
+    SELECT id FROM users WHERE parent_id = ?
+    UNION ALL
+    SELECT u.id FROM users u JOIN sub s ON u.parent_id = s.id
+  )`;
+  const where = admin
+    ? `u.role = 'master'`
+    : master
+      ? `u.id IN (SELECT id FROM sub) AND u.role <> 'admin'`
+      : `u.parent_id = ? AND u.role <> 'admin'`;
+  const args = admin ? [] : master ? [actor.id, actor.id] : [actor.id, actor.id];
   return all(
     client,
-    `SELECT u.id, u.username, u.name, u.name_mm, u.role, u.status, u.balance, u.unlimited,
+    `${master ? tree : ''}
+     SELECT u.id, u.username, u.name, u.name_mm, u.role, u.status, u.balance, u.unlimited,
             COALESCE((${sum}), 0) AS float_amount
      FROM users u WHERE ${where} AND u.status <> 'closed'
      ORDER BY CASE u.role WHEN 'master' THEN 0 WHEN 'agent' THEN 1 ELSE 2 END, u.username`,

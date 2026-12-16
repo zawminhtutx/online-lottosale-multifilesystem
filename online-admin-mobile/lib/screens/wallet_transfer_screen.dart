@@ -7,7 +7,7 @@ import '../widgets/common.dart';
 import 'accounts_screen.dart' show roleNames;
 
 // ငွေ Transfer — squares the accounts below back onto their float: the admin its masters, a master
-// its own agents and users, an agent its users.
+// its own agents and every user in its tree, an agent its users.
 //
 // An account's float ("ထည့်ပေးထားသော ငွေ") is the money this very upline has handed it. Its balance
 // then drifts with its tree's wins and losses. Transfer puts each ticked account back on that
@@ -45,7 +45,7 @@ class _WalletTransferScreenState extends State<WalletTransferScreen> {
 
   int get today => DateTime.now().weekday;
 
-  // What this screen lists, by signed-in role: the admin's masters, a master's agents and users,
+  // What this screen lists, by signed-in role: the admin's masters, a master's whole tree,
   // an agent's users.
   String get whose {
     final s = context.read<Session>();
@@ -57,7 +57,7 @@ class _WalletTransferScreenState extends State<WalletTransferScreen> {
     chosenDays
       ..clear()
       ..addAll(((r['days'] as List?) ?? const []).map(asInt));
-    // accounts: masters for the admin, agents / users below a master, users below an agent.
+    // accounts: masters for the admin, every agent / user below a master, users below an agent.
     // ('masters' is the name the list had when only the admin had this screen.)
     final list = (r['accounts'] ?? r['masters']) as List;
     final masters = list.map((m) => Map<String, dynamic>.from(m as Map)).toList();

@@ -83,8 +83,7 @@ final _allTiles = <_Tile>[
   _Tile('စလစ်များ', Icons.receipt_long, const Color(0xFF10B981), (_) => const SlipsScreen()),
   _Tile('အပါတ်စဥ်', Icons.event_note, const Color(0xFF4338CA), (_) => const TermsScreen()),
   _Tile('စာရင်းများ', Icons.bar_chart, const Color(0xFFEF4444), (_) => const ReportScreen()),
-  _Tile('ငွေသွင်း/ထုတ်\nတောင်းဆိုမှု', Icons.swap_vert_circle, const Color(0xFF059669), (_) => const WalletRequestsScreen(), requests: true),
-  _Tile('ငွေ Transfer', Icons.swap_horiz, const Color(0xFF0D9488), (_) => const WalletTransferScreen()),
+  _Tile('ငွေစာရင်း', Icons.account_balance_wallet_outlined, const Color(0xFF059669), (_) => const _WalletActionsScreen(), requests: true),
   _Tile('ဂိမ်းပွိုင့်\nငွေစာရင်း', Icons.casino_outlined, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
   _Tile('ဂိမ်းပွိုင့် ကဒ်', Icons.qr_code_2, const Color(0xFF9333EA), (_) => const GamePointVouchersScreen()),
   _Tile('ထိုးသား၊ ဒိုင်များ', Icons.groups, const Color(0xFF0EA5E9), (_) => const _PlayerDealerAccountsScreen()),
@@ -171,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
         asInt(((o?['terms'] as List?) ?? const []).cast<Map>().where((a) => a['status'] == status).map((a) => a['count']).firstOrNull);
     return Scaffold(
       appBar: AppBar(
-        title: Text('Lotto ${session.roleName}'),
+        title: const SizedBox.shrink(),
         actions: [
           if (session.isAdmin)
             IconButton(
@@ -287,6 +286,32 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+class _WalletActionsScreen extends StatelessWidget {
+  const _WalletActionsScreen();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('ငွေစာရင်း')),
+    body: ListView(padding: const EdgeInsets.all(14), children: [
+      ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.swap_vert_circle)),
+        title: const Text('ငွေသွင်း/ထုတ် တောင်းဆိုမှု'),
+        subtitle: const Text('ငွေဖြည့် / ငွေထုတ် တောင်းဆိုမှုများကို အတည်ပြုမည်'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletRequestsScreen())),
+      ),
+      const Divider(),
+      ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.swap_horiz)),
+        title: const Text('ငွေ Transfer'),
+        subtitle: const Text('လက်ကျန်ကို ထည့်ပေးထားသော ငွေအတိုင်း ပြန်ညှိမည်'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletTransferScreen())),
+      ),
+    ]),
+  );
 }
 
 class _PlayerDealerAccountsScreen extends StatelessWidget {
