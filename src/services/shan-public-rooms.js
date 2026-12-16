@@ -34,6 +34,7 @@ async function assertBankrollUsable(tx, bankroll) {
 export async function createPublicRoom(tx, { adminId, name, roomType, bankerBankroll, bankerMode = 'rotation' }) {
   if (!ROOM_TYPES.includes(roomType)) throw badRequest('Invalid room type');
   if (!BANKER_MODES.includes(bankerMode)) throw badRequest('Invalid banker mode');
+  if (roomType === 'vip' && bankerBankroll != null) throw badRequest('VIP room does not use a fixed banker bankroll');
   if (roomType === 'normal' || bankerBankroll != null) await assertBankrollUsable(tx, bankerBankroll);
   const room = await one(tx, `INSERT INTO shan_rooms(owner_id, kind, room_type, banker_bankroll, banker_mode)
     VALUES (?, 'public', ?, ?, ?) RETURNING id, owner_id, kind, room_type, banker_bankroll, banker_mode, status, created_at`,
@@ -50,6 +51,7 @@ export async function updatePublicRoom(tx, roomId, { name, roomType, bankerBankr
   if (!room) throw notFound('Room not found');
   const type = roomType ?? room.room_type;
   if (!ROOM_TYPES.includes(type)) throw badRequest('Invalid room type');
+  if (type === 'vip' && bankerBankroll != null) throw badRequest('VIP room does not use a fixed banker bankroll');
   const mode = bankerMode ?? room.banker_mode;
   if (!BANKER_MODES.includes(mode)) throw badRequest('Invalid banker mode');
   const changesGame = (roomType && roomType !== room.room_type) ||
@@ -58,7 +60,9 @@ export async function updatePublicRoom(tx, roomId, { name, roomType, bankerBankr
   if (changesGame && await one(tx, `SELECT id FROM shan_banker_turns WHERE room_id = ? AND status = 'active'`, [roomId])) {
     throw badRequest('ကစားနေသော ပွဲ ရှိနေသဖြင့် ယခု ပြောင်းလို့မရပါ — ပွဲပြီးမှ ပြန်စမ်းပါ');
   }
-  const bankroll = bankerBankroll ?? room.banker_bankroll;
+  // A VIP banker always names their own stake, so it must never retain the
+  // fixed figure from a room that was previously normal.
+  const bankroll = type === 'vip' ? null : (bankerBankroll ?? room.banker_bankroll);
   if (type === 'normal' || bankroll != null) await assertBankrollUsable(tx, Number(bankroll));
   await tx.execute({ sql: 'UPDATE shan_rooms SET room_type = ?, banker_bankroll = ?, banker_mode = ? WHERE id = ?',
     args: [type, bankroll, mode, roomId] });
@@ -83,13 +87,15 @@ const withSeats = (row) => ({ ...row, seats: ROOM_SEATS, seats_left: Math.max(0,
 
 export async function publicRoom(tx, roomId) {
   const row = await one(tx, `${roomRows} WHERE r.id = ? AND r.kind = 'public'`, [roomId]);
-  return row ? withSeats({ ...row, banker_bankroll: await roomBankerBankroll(tx, row.id) }) : null;
+  return row ? withSeats({ ...row, banker_bankroll: row.room_type === 'normal'
+    ? await roomBankerBankroll(tx, row.id) : null }) : null;
 }
 
 // Every public room the admin has open, newest first. The same list the players are offered.
 export async function listPublicRooms(tx) {
   const rows = await all(tx, `${roomRows} WHERE r.kind = 'public' AND r.status = 'open' ORDER BY r.id DESC`);
-  return Promise.all(rows.map(async (row) => withSeats({ ...row, banker_bankroll: await roomBankerBankroll(tx, row.id) })));
+  return Promise.all(rows.map(async (row) => withSeats({ ...row, banker_bankroll: row.room_type === 'normal'
+    ? await roomBankerBankroll(tx, row.id) : null })));
 }
 
 // Walking in: no invitation, and a hand already being played is watched out, so the walk-in plays
