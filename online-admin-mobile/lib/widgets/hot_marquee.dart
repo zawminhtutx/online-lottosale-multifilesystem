@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 // Nothing shows when the term has no hot numbers.
 class HotMarquee extends StatefulWidget {
   final Map<String, dynamic> term;
-  const HotMarquee({super.key, required this.term});
+  final List<String>? numbers;
+  final String label;
+  const HotMarquee({super.key, required this.term, this.numbers, this.label = '🔥 ဟော့ဂဏန်းများ:'});
 
   @override
   State<HotMarquee> createState() => _HotMarqueeState();
@@ -17,6 +19,10 @@ class _HotMarqueeState extends State<HotMarquee> with SingleTickerProviderStateM
   static const _style = TextStyle(color: Color(0xFFC2410C), fontWeight: FontWeight.w700, fontSize: 13.5);
 
   String get _text {
+    if (widget.numbers != null) {
+      final values = widget.numbers!.toSet().toList()..sort();
+      return values.join(', ');
+    }
     final hot = (widget.term['hot'] as List? ?? const []).cast<Map>();
     final numbers = hot.map((h) => '${h['number']}').toSet().toList()..sort();
     return numbers.join(', '); // each number once, comma-separated (the label stays fixed)
@@ -30,7 +36,8 @@ class _HotMarqueeState extends State<HotMarquee> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    if ((widget.term['hot'] as List? ?? const []).isEmpty) return const SizedBox.shrink();
+    if (widget.numbers == null && (widget.term['hot'] as List? ?? const []).isEmpty) return const SizedBox.shrink();
+    if (widget.numbers != null && widget.numbers!.isEmpty) return const SizedBox.shrink();
     final text = _text;
     return Container(
       height: 32,
@@ -51,7 +58,7 @@ class _HotMarqueeState extends State<HotMarquee> with SingleTickerProviderStateM
               color: Color(0xFFFFEDD5),
               border: Border(right: BorderSide(color: Color(0xFFFDBA74))),
             ),
-            child: const Text('🔥 ဟော့ဂဏန်းများ:', style: _style),
+            child: Text(widget.label, style: _style),
           ),
           Expanded(
             child: LayoutBuilder(builder: (ctx, box) {
@@ -95,11 +102,11 @@ class _HotMarqueeState extends State<HotMarquee> with SingleTickerProviderStateM
   }
 
   void _showNumbers(BuildContext context) {
-    final numbers = (widget.term['hot'] as List? ?? const []).cast<Map>().map((h) => '${h['number']}').toSet().toList()..sort();
+    final numbers = widget.numbers ?? (widget.term['hot'] as List? ?? const []).cast<Map>().map((h) => '${h['number']}').toSet().toList()..sort();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('🔥 ဟော့ဂဏန်းများ'),
+        title: Text(widget.label),
         // Shown like a plain text box: one number per line.
         content: SizedBox(
           width: double.maxFinite,

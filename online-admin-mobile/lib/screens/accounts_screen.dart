@@ -227,7 +227,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
                             u['name'],
                             if ((u['master_name'] ?? '').toString().isNotEmpty) u['master_name'],
                             if ((u['email'] ?? '').toString().isNotEmpty) u['email'],
-                            if (asInt(u['ledger_mail']) == 1) 'Ledger email',
                             // The account above (left out when it is the signed-in master itself).
                             if (widget.role != 'master' && u['parent_username'] != null && asInt(u['parent_id']) != session.id)
                               '${widget.role == 'agent' ? 'Master' : 'အထက်'}: ${u['parent_username']}',
@@ -306,7 +305,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   final _address = TextEditingController();
   bool unlimited = false;
   bool dealer = false;
-  bool ledgerMail = false;
   String? logo;
   String status = 'active';
   int? parentId;
@@ -336,7 +334,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
       _address.text = '${a['address'] ?? ''}';
       unlimited = asInt(a['unlimited']) == 1;
       dealer = asInt(a['dealer']) == 1;
-      ledgerMail = asInt(a['ledger_mail']) == 1;
       final rawLogo = a['logo']?.toString();
       logo = rawLogo == null || rawLogo.isEmpty ? null : rawLogo;
       status = '${a['status']}';
@@ -432,7 +429,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           if (widget.role == 'master') 'master_name': masterName,
           if (widget.role == 'master' && logo != null) 'logo': logo,
           if (!isAdmin && email.isNotEmpty) 'email': email,
-          if (widget.role == 'agent' || widget.role == 'user') 'ledger_mail': ledgerMail,
           if (opt(_nameMm) != null) 'name_mm': opt(_nameMm),
           if (opt(_phone) != null) 'phone': opt(_phone),
           if (opt(_address) != null) 'address': opt(_address),
@@ -448,7 +444,6 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
           if (!isAdmin) 'email': email,
           if (widget.role == 'master') 'master_name': masterName,
           if (widget.role == 'master') 'logo': logo,
-          if (!isSelf && (widget.role == 'agent' || widget.role == 'user')) 'ledger_mail': ledgerMail,
           if (!isSelf) 'status': status,
           if (!isAdmin && !isSelf) 'unlimited': unlimited,
           if (widget.role == 'user' && !isSelf) 'dealer': dealer,
@@ -555,16 +550,25 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
             ),
             gap,
           ],
-          if (!isSelf && (widget.role == 'agent' || widget.role == 'user'))
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: ledgerMail,
-              onChanged: (v) => setState(() => ledgerMail = v),
-              title: const Text('Ledger email', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('အပါတ်စဉ် ပိတ်ချိန်ရောက်ရင် 00-99 နဲ့ 000-999 လယ်ဂျာကို ဒီ email ဆီ ပို့မည်'),
-            ),
           if (widget.role == 'user' && !isSelf)
-            CheckboxListTile(value: dealer, onChanged: (v) => setState(() => dealer = v ?? false), title: const Text('Dealer')),
+            Column(children: [
+              RadioListTile<bool>(
+                contentPadding: EdgeInsets.zero,
+                value: false,
+                groupValue: dealer,
+                onChanged: (v) => setState(() => dealer = v ?? false),
+                title: const Text('ထိုးသား'),
+                subtitle: const Text('ပုံမှန် အရောင်းထိုးမည့် account'),
+              ),
+              RadioListTile<bool>(
+                contentPadding: EdgeInsets.zero,
+                value: true,
+                groupValue: dealer,
+                onChanged: (v) => setState(() => dealer = v ?? false),
+                title: const Text('ဒိုင်'),
+                subtitle: const Text('အဝယ်လက်ခံမည့် dealer account'),
+              ),
+            ]),
           if (!isAdmin && !isSelf)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -673,16 +677,6 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
     try {
       await Api.instance.post('/wallet/$kind', {'user_id': asInt(u['id']), 'amount': value, if (note.text.trim().isNotEmpty) 'note': note.text.trim()});
       if (mounted) snack(context, deposit ? 'ငွေသွင်းပြီးပါပြီ' : 'ငွေထုတ်ပြီးပါပြီ');
-      _load();
-    } catch (e) {
-      if (mounted) errorSnack(context, e);
-    }
-  }
-
-  Future<void> _setLedgerMail(bool on) async {
-    try {
-      await Api.instance.patch('/users/${widget.userId}', {'ledger_mail': on});
-      if (mounted) snack(context, on ? 'Ledger email ဖွင့်ပြီး' : 'Ledger email ပိတ်ပြီး');
       _load();
     } catch (e) {
       if (mounted) errorSnack(context, e);
@@ -819,7 +813,6 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
     final manage = u['can_manage'] != false;
     final canSetSaleOver = manage && !isSelf && ((session.isAdmin && isMaster) || (session.isMaster && (isAgent || u['role'] == 'user')) || (session.isAgent && u['role'] == 'user'));
     final canSetHotEdit = session.isAdmin && manage && !isSelf && isMaster;
-    final canSetLedgerMail = manage && !isSelf && (isAgent || u['role'] == 'user');
     final logo = accountLogo(u['logo']);
     // The admin's own cash only moves in and out of a master (src/routes/wallet.js); a master or an
     // agent hands its own balance to anyone in its tree.
@@ -951,16 +944,6 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
                   onChanged: _setPointCards,
                   title: const Text('ဂိမ်းပွိုင့် ကဒ် ထုတ်ရောင်းခွင့်', style: TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: const Text('ဂိမ်းပွိုင့် ကဒ် (QR) ထုတ်၍ ရောင်းနိုင်သည်။ ပိတ်လိုက်လျှင် ကဒ်အသစ် ထုတ်မရတော့ဘဲ ထုတ်ပြီးကဒ်များကို ဆက်သုံးနိုင်သည်'),
-                ),
-              ]),
-            if (canSetLedgerMail)
-              SectionCard(children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: asInt(u['ledger_mail']) == 1,
-                  onChanged: _setLedgerMail,
-                  title: const Text('Ledger email', style: TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text('အပါတ်စဉ် ပိတ်ချိန်ရောက်ရင် 00-99 နဲ့ 000-999 လယ်ဂျာကို ဒီ email ဆီ ပို့မည်'),
                 ),
               ]),
             if (canSetSaleOver)

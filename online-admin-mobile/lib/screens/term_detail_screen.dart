@@ -12,6 +12,7 @@ import '../services/report_text.dart';
 import '../services/session.dart';
 import '../widgets/common.dart';
 import '../widgets/person_filter.dart';
+import '../widgets/hot_marquee.dart';
 import 'account_report_screen.dart';
 import 'bet_screen.dart';
 import 'slips_screen.dart';
@@ -1764,6 +1765,8 @@ class _PurchaseTabState extends State<_PurchaseTab> {
   final _note = TextEditingController();
   bool busy = false;
   String? error;
+  List<Map<String, dynamic>> dealers = [];
+  int? dealerId;
 
   bool get editable => ['open', 'closed'].contains(data?['status']);
 
@@ -1771,6 +1774,13 @@ class _PurchaseTabState extends State<_PurchaseTab> {
   void initState() {
     super.initState();
     _load();
+    Api.instance.get('/users?role=user').then((rows) {
+      if (!mounted) return;
+      setState(() {
+        dealers = (rows as List).map((row) => Map<String, dynamic>.from(row as Map))
+            .where((user) => asInt(user['dealer']) == 1 && user['status'] == 'active').toList();
+      });
+    }).catchError((_) {});
   }
 
   @override
@@ -1898,6 +1908,7 @@ class _PurchaseTabState extends State<_PurchaseTab> {
       final d = Map<String, dynamic>.from(await Api.instance.post('/terms/${widget.term['id']}/purchases', {
         'items': items,
         'multiplier': {for (final e in odds.entries) '${e.key}': int.tryParse(e.value.text.trim()) ?? 0},
+        if (dealerId != null) 'dealer_id': dealerId,
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       }) as Map);
       if (!mounted) return;
@@ -1939,6 +1950,11 @@ class _PurchaseTabState extends State<_PurchaseTab> {
             child: Padding(padding: EdgeInsets.all(12), child: Text('ပေါက်သီး ထည့်ပြီးနောက် အဝယ် အသစ် မရိုက်နိုင်ပါ။')),
           ),
         SectionCard(title: 'ကျွံဂဏန်းများ — အဝယ်', children: [
+          HotMarquee(
+            term: widget.term,
+            numbers: [for (final l in lines) if ((l.excess ?? 0) > 0) l.number],
+            label: 'ကျွံဂဏန်းများ:',
+          ),
           Text('ဘရိတ်ထက် ပိုထိုးထားသော ယူနစ်များ။ ဝယ်မည့် ယူနစ်ကို ပြင်နိုင်သည် (ကျွံထက် ပိုဝယ်လို့ရ၊ 0 = မဝယ်)။',
               style: TextStyle(color: Colors.grey[700], fontSize: 12.5)),
           const SizedBox(height: 8),
@@ -1997,6 +2013,18 @@ class _PurchaseTabState extends State<_PurchaseTab> {
               ),
           ]),
           const SizedBox(height: 10),
+          DropdownButtonFormField<int?>(
+            initialValue: dealerId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'ဒိုင် ရွေးရန်', border: OutlineInputBorder(), isDense: true),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('— ဒိုင် မရွေးသေး —')),
+              for (final dealer in dealers)
+                DropdownMenuItem(value: asInt(dealer['id']), child: Text('${dealer['username']} · ${dealer['name'] ?? ''}')),
+            ],
+            onChanged: editable ? (value) => setState(() => dealerId = value) : null,
+          ),
+          const SizedBox(height: 10),
           TextField(
             controller: _note,
             enabled: editable,
@@ -2025,6 +2053,7 @@ class _PurchaseTabState extends State<_PurchaseTab> {
                 dateTime(p['created_at']),
                 '${money(asInt(p['amount']))} Ks',
                 if (asInt(p['win']) > 0) 'ဆုငွေ ${money(asInt(p['win']))}',
+                if (p['dealer_username'] != null) 'ဒိုင် ${p['dealer_username']}',
                 if (p['note'] != null) '${p['note']}',
               ].join(' · ')),
               trailing: editable

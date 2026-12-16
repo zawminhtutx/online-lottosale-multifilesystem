@@ -58,7 +58,7 @@ class _PurchaseTermsScreenState extends State<PurchaseTermsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('အဝယ်'),
+        title: const Text('အဝယ် — အပါတ်စဥ်ရွေးရန်'),
         actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
       ),
       body: loading
@@ -77,7 +77,7 @@ class _PurchaseTermsScreenState extends State<PurchaseTermsScreen> {
                           return ListTile(
                             leading: const CircleAvatar(child: Icon(Icons.shopping_bag_outlined)),
                             title: Text('${t['description']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('${t['game']} · ပိတ် ${timeOnly(t['close_at'])}'),
+                            subtitle: Text('${t['game']} · ကျွံဂဏန်းများ / အဝယ်ရိုက်ရန် · ပိတ် ${timeOnly(t['close_at'])}'),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: () => _openPurchase(t),
                           );

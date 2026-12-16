@@ -11,7 +11,6 @@ import 'commissions_screen.dart';
 import 'prize_assign_screen.dart';
 import 'prize_rates_screen.dart';
 import 'profile_screen.dart';
-import 'ledger_email_screen.dart';
 import 'report_screen.dart';
 import 'slip_cancel_requests_screen.dart';
 import 'slips_screen.dart';
@@ -51,7 +50,7 @@ class HomeScreen extends StatefulWidget {
 
 // The admin opens master accounts and the system-wide pages (the money report and the game point
 // cards) — nothing of a master's book. Same split as the dashboard sidebar (public/admin/js/app.js).
-const _adminTiles = {'Masters', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ဘူကြီး', 'ရာရှင်', 'ပိုကာ', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
+const _adminTiles = {'Masters', 'ထိုးသား၊ ဒိုင်များ', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ဘူကြီး', 'ရာရှင်', 'ပိုကာ', 'ဂိမ်းပွိုင့်\nငွေစာရင်း', 'ဂိမ်းပွိုင့် ကဒ်'};
 // Game point cards are printed money: the admin prints them, and so does a master the admin has
 // switched on (Session.sellsPointCards).
 const _pointCardTiles = {'ဂိမ်းပွိုင့် ကဒ်'};
@@ -60,7 +59,7 @@ const _bookTiles = {'အလျော်အဆ', 'အဝယ်'};
 // An agent has no agents under it; ကော်မရှင် stays — it sets its own users'.
 // အပါတ်စဥ် is the book's own: a master opens and runs the terms, and an agent only sells into them
 // (အရောင်း → အပါတ်စဥ်ရွေးရန်), so the agent's dashboard does not carry it.
-const _notForAgent = {'Agents', 'အပါတ်စဥ်'};
+const _notForAgent = {'အပါတ်စဥ်'};
 // The admin's alone: opening master accounts, and the game room the whole system shares.
 const _adminOnlyTiles = {'Masters', 'Admins', 'ရှမ်းကိုးမီး', 'ဘစ်ဂျူး', 'ဘူကြီး', 'ရာရှင်', 'ပိုကာ'};
 
@@ -88,8 +87,7 @@ final _allTiles = <_Tile>[
   _Tile('ငွေ Transfer', Icons.swap_horiz, const Color(0xFF0D9488), (_) => const WalletTransferScreen()),
   _Tile('ဂိမ်းပွိုင့်\nငွေစာရင်း', Icons.casino_outlined, const Color(0xFF1D4ED8), (_) => const WalletReportScreen()),
   _Tile('ဂိမ်းပွိုင့် ကဒ်', Icons.qr_code_2, const Color(0xFF9333EA), (_) => const GamePointVouchersScreen()),
-  _Tile('Agents', Icons.support_agent, const Color(0xFFEA580C), (_) => const AccountsScreen(role: 'agent')),
-  _Tile('Users', Icons.groups, const Color(0xFF0EA5E9), (_) => const AccountsScreen(role: 'user')),
+  _Tile('ထိုးသား၊ ဒိုင်များ', Icons.groups, const Color(0xFF0EA5E9), (_) => const _PlayerDealerAccountsScreen()),
   _Tile('ကော်မရှင်', Icons.percent, const Color(0xFFD97706), (_) => const CommissionsScreen()),
   _Tile('အလျော်အဆ', Icons.emoji_events, const Color(0xFFCA8A04), (_) => const PrizeRatesScreen()),
   _Tile('အလျော်အဆတွဲ', Icons.link, const Color(0xFF7C3AED), (_) => const PrizeAssignScreen()),
@@ -210,11 +208,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
               ],
             ),
-          if (session.isMaster)
+          if (session.isMaster || session.isAgent)
             IconButton(
-              icon: const Icon(Icons.email_outlined),
-              tooltip: 'Ledger Email',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LedgerEmailScreen())),
+              icon: const Icon(Icons.sports_esports),
+              tooltip: 'Game Room',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlayerGameRoomScreen())),
             ),
           if (session.isMaster)
             IconButton(
@@ -289,6 +287,56 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+class _PlayerDealerAccountsScreen extends StatelessWidget {
+  const _PlayerDealerAccountsScreen();
+
+  Future<void> _pick(BuildContext context) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.person_add_alt_1),
+            title: const Text('ထိုးသား ဖန်တီးမည်'),
+            onTap: () => Navigator.pop(sheet, 'user'),
+          ),
+          if (context.read<Session>().isMaster || context.read<Session>().isAdmin)
+            ListTile(
+              leading: const Icon(Icons.support_agent),
+              title: const Text('လက်ခွဲ ဖန်တီးမည်'),
+              onTap: () => Navigator.pop(sheet, 'agent'),
+            ),
+        ]),
+      ),
+    );
+    if (choice != null && context.mounted) {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountsScreen(role: choice)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('ထိုးသား၊ ဒိုင်များ'),
+      actions: [IconButton(icon: const Icon(Icons.add), tooltip: 'အသစ်', onPressed: () => _pick(context))],
+    ),
+    body: ListView(padding: const EdgeInsets.all(14), children: [
+      ListTile(
+        leading: const Icon(Icons.groups),
+        title: const Text('ထိုးသား၊ ဒိုင် စာရင်း'),
+        subtitle: const Text('ထိုးသားနှင့် ဒိုင် account များကို ကြည့်/ပြင်မည်'),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen(role: 'user'))),
+      ),
+      if (context.read<Session>().isMaster || context.read<Session>().isAdmin)
+        ListTile(
+          leading: const Icon(Icons.support_agent),
+          title: const Text('လက်ခွဲ စာရင်း'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen(role: 'agent'))),
+        ),
+    ]),
+  );
 }
 
 class _Stat extends StatelessWidget {
