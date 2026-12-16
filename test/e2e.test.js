@@ -1599,6 +1599,11 @@ test('admin opens masters only; a master opens its own tree', async () => {
   assert.equal(listedBig.logo, big);
   assert.equal((await call('PATCH', `/api/users/${listed.id}`, admin, { logo: 'data:image/png;base64,aaaa' })).status, 200);
   assert.equal((await call('GET', '/api/auth/brand?username=masterlogo')).body.logo, 'data:image/png;base64,aaaa');
+  // Welcome-screen master keys are case-insensitive, while the returned record preserves
+  // the account's original username for the subsequent login screen.
+  const masterKey = await call('GET', '/api/auth/master?username=MASTERLOGO');
+  assert.equal(masterKey.status, 200, JSON.stringify(masterKey.body));
+  assert.equal(masterKey.body.username, 'masterlogo');
   assert.equal((await call('GET', '/api/auth/brand?username=master9')).body.logo, null);
   assert.equal((await call('GET', '/api/auth/brand?username=admin')).body.logo, null);
   assert.equal((await call('GET', '/api/auth/brand?username=nobody-brand')).body.logo, null);
