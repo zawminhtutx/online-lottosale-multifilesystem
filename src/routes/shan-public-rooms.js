@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import { onlineShanEnabled } from '../services/shan-online-public.js';
 import { roomBankerBankroll } from '../services/shan-room.js';
 import { shanPointsGameReady } from '../services/game-points.js';
-import { closeAdminShanRoom, closePublicRoom, createPublicRoom, joinPublicRoom, listPublicRooms, publicRoom, updatePublicRoom }
+import { closeAdminShanRoom, closePublicRoom, createPublicRoom, joinPublicRoom, listPublicRooms, publicRoom, startPublicRoomBot, updatePublicRoom }
   from '../services/shan-public-rooms.js';
 
 // The admin's own rooms, and the lobby the players walk into.
@@ -31,7 +31,7 @@ async function joinPublicRoomReliably(roomId, userId) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await withTransaction((tx) => joinPublicRoom(tx, roomId, userId));
+      return await withTransaction((tx) => joinPublicRoom(tx, roomId, userId, { startBot: false }));
     } catch (error) {
       lastError = error;
       if (!isTransientDatabaseError(error) || attempt === 2) throw error;
@@ -112,5 +112,12 @@ router.get('/lobby', requireRole('user', 'agent', 'master'), gameEnabled, async 
 router.post('/lobby/:roomId/join', requireRole('user', 'agent', 'master'), gameEnabled, async (req, res) => {
   const roomId = idSchema.parse(req.params.roomId);
   const joined = await joinPublicRoomReliably(roomId, req.user.id);
+  // A seat must not disappear merely because the optional house-bot startup
+  // hit a transient database error. The online clock retries this too.
+  try {
+    await withTransaction((tx) => startPublicRoomBot(tx, roomId));
+  } catch (error) {
+    console.error(`Shan public room ${roomId} bot startup failed after seating:`, error);
+  }
   res.json({ ...joined, room: await publicRoom(db, roomId) });
 });

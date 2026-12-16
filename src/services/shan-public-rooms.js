@@ -100,7 +100,12 @@ export async function listPublicRooms(tx) {
 
 // Walking in: no invitation, and a hand already being played is watched out, so the walk-in plays
 // from the next one. A full table turns them away (requireRoomSeat).
-export async function joinPublicRoom(tx, roomId, userId) {
+export async function startPublicRoomBot(tx, roomId) {
+  const previous = await one(tx, 'SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1', [roomId]);
+  return startOnlinePublicBotIfNeeded(tx, roomId, { first: !previous });
+}
+
+export async function joinPublicRoom(tx, roomId, userId, { startBot = true } = {}) {
   const room = await one(tx, `SELECT id FROM shan_rooms WHERE id = ? AND kind = 'public' AND status = 'open'`, [roomId]);
   if (!room) throw notFound('Room not found');
   const current = await one(tx, `SELECT h.id FROM shan_hands h JOIN shan_banker_turns t ON t.id = h.turn_id
@@ -110,8 +115,7 @@ export async function joinPublicRoom(tx, roomId, userId) {
   await requireRoomSeat(tx, roomId, userId);
   await tx.execute({ sql: 'INSERT OR IGNORE INTO shan_room_members(room_id, user_id, wait_for_hand_id) VALUES (?, ?, ?)',
     args: [roomId, userId, current?.id ?? null] });
-  const previous = await one(tx, 'SELECT id FROM shan_banker_turns WHERE room_id = ? LIMIT 1', [roomId]);
-  await startOnlinePublicBotIfNeeded(tx, roomId, { first: !previous });
+  if (startBot) await startPublicRoomBot(tx, roomId);
   const seat = await one(tx, 'SELECT wait_for_hand_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [roomId, userId]);
   return { id: roomId, wait_for_next_hand: Boolean(seat?.wait_for_hand_id), wait_for_hand_id: seat?.wait_for_hand_id ?? null };
 }
