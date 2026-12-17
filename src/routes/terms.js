@@ -391,8 +391,8 @@ router.put('/:id/blocked', requireRole('admin', 'master'), async (req, res) => {
   res.json(rows);
 });
 
-// Hot numbers: open for betting, but on each one a user may bet at most their hot % of their own
-// total bets in this term (see placeTicket). `percent` is the default; `users` sets a % per user.
+// Hot numbers: open for betting, but each requested number is reduced by the term's hot % in 2D
+// and by one hundredth of that rate in 3D (see placeTicket). `users` is retained for compatibility.
 // The body replaces the term's default %, hot list and per-user %s.
 router.put('/:id/hot', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadSeenTerm(req.user, id.parse(req.params.id));
