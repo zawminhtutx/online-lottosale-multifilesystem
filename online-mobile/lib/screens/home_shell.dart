@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api.dart';
 import '../services/responsive.dart';
@@ -47,8 +47,6 @@ ImageProvider? _houseLogo(String? logo) {
 
 class _HomeShellState extends State<HomeShell> {
   String? houseLogo;
-  bool _gameEnabled = const bool.fromEnvironment('SHAN_LOCAL_GAME');
-  Timer? _gameTimer;
   static final _items = <_MenuItem>[
     _MenuItem(
       'အရောင်း',
@@ -98,28 +96,6 @@ class _HomeShellState extends State<HomeShell> {
       houseLogo = Api.instance.brandLogo;
     context.read<Session>().refresh();
     _loadHouseLogo();
-    _refreshGameMode();
-    _gameTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => _refreshGameMode(),
-    );
-  }
-
-  Future<void> _refreshGameMode() async {
-    if (const bool.fromEnvironment('SHAN_LOCAL_GAME')) return;
-    try {
-      final features = await Api.instance.get('/shan/features') as Map;
-      if (mounted)
-        setState(() => _gameEnabled = features['online_public_room'] == true);
-    } catch (_) {
-      /* Keep the last confirmed state while offline. */
-    }
-  }
-
-  @override
-  void dispose() {
-    _gameTimer?.cancel();
-    super.dispose();
   }
 
   // The picture of the master above this user: the agent's master, or the master
@@ -164,7 +140,18 @@ class _HomeShellState extends State<HomeShell> {
     await Navigator.of(context).push(MaterialPageRoute(builder: item.builder));
     if (mounted) {
       context.read<Session>().refresh();
-      _refreshGameMode();
+    }
+  }
+
+  Future<void> _openExternalLink(String value) async {
+    final opened = await launchUrl(
+      Uri.parse(value),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Link ကို ဖွင့်၍ မရပါ')),
+      );
     }
   }
 
@@ -175,9 +162,9 @@ class _HomeShellState extends State<HomeShell> {
     return DashScaffold(
       actions: [
         GlassIconButton(
-          icon: Icons.refresh,
-          tooltip: 'Refresh',
-          onPressed: session.refresh,
+          icon: Icons.sports_esports,
+          tooltip: 'Game Room',
+          onPressed: () => _open(_gameItem),
         ),
         const SizedBox(width: 8),
         GlassIconButton(
@@ -215,11 +202,46 @@ class _HomeShellState extends State<HomeShell> {
                   children: [
                     for (final m in _items)
                       _MenuTile(item: m, onTap: () => _open(m)),
-                    if (_gameEnabled)
-                      _MenuTile(item: _gameItem, onTap: () => _open(_gameItem)),
                   ],
                 );
               },
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: FilledButton.icon(
+                      onPressed: () => _openExternalLink(
+                        'https://www.youtube.com/@zawminhtutx/posts',
+                      ),
+                      icon: const Icon(Icons.play_circle_fill),
+                      label: const Text('Youtube'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFF0000),
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: FilledButton.icon(
+                      onPressed: () =>
+                          _openExternalLink('https://t.me/onlinelotto888'),
+                      icon: const Icon(Icons.telegram),
+                      label: const Text('Telegram'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF229ED9),
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

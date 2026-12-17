@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/home_screen.dart';
-import 'screens/login_screen.dart';
+import 'screens/welcome_screen.dart';
 import 'services/session.dart';
 import 'widgets/common.dart';
 
@@ -56,7 +56,7 @@ class AdminApp extends StatelessWidget {
       home: !session.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : session.user == null
-              ? const LoginScreen()
+              ? const WelcomeScreen()
               : const HomeScreen(),
     );
   }

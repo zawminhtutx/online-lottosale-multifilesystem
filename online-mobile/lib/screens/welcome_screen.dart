@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,48 @@ class WelcomeScreen extends StatefulWidget {
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
   bool saving = false;
+  Timer? _masterHoldTimer;
+  bool _masterHoldTriggered = false;
+
+  Future<void> _confirmRemoveMaster(Map<String, dynamic> master) async {
+    final name = '${master['name'] ?? master['username'] ?? ''}';
+    final shouldRemove = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(name),
+        content: const Text('Are you sure you want to remove'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    if (shouldRemove == true && mounted) {
+      await Api.instance.removeMasterBrand(master);
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _startMasterHold(Map<String, dynamic> master) {
+    _masterHoldTimer?.cancel();
+    _masterHoldTriggered = false;
+    _masterHoldTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      _masterHoldTriggered = true;
+      _confirmRemoveMaster(master);
+    });
+  }
+
+  void _cancelMasterHold() {
+    _masterHoldTimer?.cancel();
+    _masterHoldTimer = null;
+  }
 
   Future<void> _addMaster() async {
     final key = TextEditingController();
@@ -120,6 +163,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   @override
+  void dispose() {
+    _cancelMasterHold();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final masters = Api.instance.masterBrands;
     return Scaffold(
@@ -166,39 +215,51 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   return Material(
                     color: Colors.white.withValues(alpha: .13),
                     borderRadius: BorderRadius.circular(18),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      leading: CircleAvatar(
-                        radius: 26,
-                        backgroundColor: Colors.white,
-                        backgroundImage: image,
-                        child: image == null
-                            ? const Icon(Icons.storefront, color: Dash.ink)
-                            : null,
-                      ),
-                      title: Text(
-                        '${master['name'] ?? master['username']}',
-                        style: const TextStyle(
+                    child: Listener(
+                      onPointerDown: (_) => _startMasterHold(master),
+                      onPointerMove: (_) => _cancelMasterHold(),
+                      onPointerUp: (_) => _cancelMasterHold(),
+                      onPointerCancel: (_) => _cancelMasterHold(),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        leading: CircleAvatar(
+                          radius: 26,
+                          backgroundColor: Colors.white,
+                          backgroundImage: image,
+                          child: image == null
+                              ? const Icon(Icons.storefront, color: Dash.ink)
+                              : null,
+                        ),
+                        title: Text(
+                          '${master['name'] ?? master['username']}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${master['username']}',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right,
                           color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
                         ),
-                      ),
-                      subtitle: Text(
-                        '${master['username']}',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right,
-                        color: Colors.white,
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => LoginScreen(master: master),
-                        ),
+                        onTap: () {
+                          if (_masterHoldTriggered) {
+                            _masterHoldTriggered = false;
+                            return;
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => LoginScreen(master: master),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   );

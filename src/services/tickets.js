@@ -113,8 +113,8 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
     // Every number of the slip is checked on its own and, where needed, cut down or left out —
     // the slip is not refused as a whole. In order:
     //   closed number          -> not saved
-    //   hot number             -> quota from natural-group dilution (see below); capped to
-    //                             (quota − already held on that bet_type+number)
+    //   hot number             -> quota based on the amount that fits in the number's break
+    //                             (2D uses the configured %, 3D uses one hundredth of it)
     //   own Max Unit           -> whatever is left of it (not saved when nothing is)
     //   unit break             -> whatever is left of it (not saved when the break is full)
     // A group with any number changed or left out is saved as one plain line per number.
@@ -141,64 +141,42 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
     // Hot is exact bet_type+number only (45 hot does not make 45R / 54 hot).
     const hot = new Set(hotRows.map((r) => keyOf(r.bet_type_id, r.number)));
     const isHot = (btId, n) => hot.has(keyOf(btId, n));
-    const hotRate = (term.hot_percent ?? 10) / 100;
     const breakByType = new Map(limits.map((l) => [l.bet_type_id, l.max_units]));
     const userMaxByType = new Map(userLimits.map((l) => [l.bet_type_id, l.max_units]));
     const taken = new Map(totals.map((e) => [keyOf(e.bet_type_id, e.number), e.units])); // everyone's units so far
     const mine = new Map(own.map((e) => [keyOf(e.bet_type_id, e.number), e.units])); // this user's units so far
-    // Units already allocated to each hot key within this slip (same key in multiple lines).
-    const slipHotAlloc = new Map();
-
-    // Hot quota — natural-group dilution (term.hot_percent). Per-user % is stored but unused here.
-    //
-    //   natural group  = a group with >= 1 non-blocked non-hot number
-    //   hot-only group = every non-blocked number is hot
-    //
-    //   groupUnits         = natural groups: non-hot after break/max; hot within at full requested
-    //   totalHotRequested  = all hot units on this slip
-    //   ratio              = groupUnits / totalHotRequested
-    //
-    //   no hot in term           → Infinity
-    //   hotRate === 0            → 0
-    //   totalHotRequested === 0  → Infinity
-    //   groupUnits === 0         → Infinity (hot-only slip: no dilution basis; break/max still apply)
-    //   ratio >= 1/hotRate       → Infinity
-    //   ratio <  1/hotRate       → floor(groupUnits × hotRate)
-    //
-    // Per hot key: alreadyHeld = mine(key) + slipHotAlloc(key); left = max(0, quota − alreadyHeld)
-
-    let groupUnits = 0;
-    let totalHotRequestedInSlip = 0;
-    for (const g of groups) {
-      const hasNonHot = g.numbers.some((n) => !blocked.has(keyOf(g.bt.id, n)) && !isHot(g.bt.id, n));
-      for (const n of g.numbers) {
-        const key = keyOf(g.bt.id, n);
-        if (blocked.has(key)) continue;
-        if (isHot(g.bt.id, n)) {
-          totalHotRequestedInSlip += g.units;
-          if (hasNonHot) groupUnits += g.units; // hot within a natural group counts at full
-        } else if (hasNonHot) {
-          let u = g.units;
-          const userMax = userMaxByType.get(g.bt.id);
-          if (userMax !== undefined) u = Math.min(u, Math.max(0, userMax - (mine.get(key) ?? 0)));
-          const cap = breakByType.get(g.bt.id);
-          if (!saveOver && cap !== undefined) u = Math.min(u, Math.max(0, cap - (taken.get(key) ?? 0)));
-          groupUnits += Math.max(0, u);
+    const unitsWithinBreak = (betType, key, requested, currentTaken) => {
+      const cap = breakByType.get(betType.id);
+      if (saveOver || cap === undefined) return requested;
+      return Math.min(requested, Math.max(0, cap - (currentTaken.get(key) ?? 0)));
+    };
+    // A hot number is reduced independently, even on a hot-only slip.  2D uses the configured
+    // percentage directly (10% of 1,000 is 100); 3D is scaled by another 100 (10% of 1,000 is 1).
+    // The percentage is always calculated after limiting the request to its remaining break.
+    const hotUnits = (betType, requested) => Math.floor(
+      requested * (term.hot_percent ?? 10) / (betType.digits === 3 ? 10000 : 100)
+    );
+    // A 3D slip made up entirely of hot numbers is accepted only when every hot number carries
+    // the same total requested units. For example, 123 × 1,000 plus 456 × 1,000 is eligible;
+    // 123 × 1,000 plus 456 × 2,000 is left out in full. A single hot number is also left out.
+    const isThreeDHotOnly = groups.length > 0 && groups.every((g) =>
+      g.bt.digits === 3 && g.numbers.every((n) => isHot(g.bt.id, n))
+    );
+    const threeDHotOnlyHasEqualUnits = (() => {
+      if (!isThreeDHotOnly) return true;
+      const requestedByNumber = new Map();
+      const breakTaken = new Map(taken);
+      for (const g of groups) {
+        for (const n of g.numbers) {
+          const key = keyOf(g.bt.id, n);
+          const withinBreak = unitsWithinBreak(g.bt, key, g.units, breakTaken);
+          requestedByNumber.set(key, (requestedByNumber.get(key) ?? 0) + withinBreak);
+          breakTaken.set(key, (breakTaken.get(key) ?? 0) + withinBreak);
         }
       }
-    }
-
-    let hotQuota;
-    if (hot.size === 0) {
-      hotQuota = Infinity;
-    } else if (hotRate === 0) {
-      hotQuota = 0;
-    } else if (totalHotRequestedInSlip === 0 || groupUnits === 0) {
-      hotQuota = Infinity;
-    } else {
-      const ratio = groupUnits / totalHotRequestedInSlip;
-      hotQuota = ratio >= 1 / hotRate ? Infinity : Math.floor(groupUnits * hotRate);
-    }
+      const amounts = [...requestedByNumber.values()];
+      return amounts.length >= 2 && amounts.every((amount) => amount === amounts[0]);
+    })();
 
     const adjustments = [];
     const savedGroups = [];
@@ -213,11 +191,14 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
           units = 0;
           reason = 'closed';
         }
-        if (!masterOrAdmin && units > 0 && isHot(g.bt.id, n) && isFinite(hotQuota)) {
-          const alreadyHeld = (mine.get(key) ?? 0) + (slipHotAlloc.get(key) ?? 0);
-          const left = Math.max(0, hotQuota - alreadyHeld);
-          if (units > left) { units = left; reason = 'hot'; }
-          if (units > 0) slipHotAlloc.set(key, (slipHotAlloc.get(key) ?? 0) + units);
+        if (!masterOrAdmin && units > 0 && isHot(g.bt.id, n)) {
+          if (g.bt.digits === 3 && isThreeDHotOnly && !threeDHotOnlyHasEqualUnits) {
+            units = 0;
+            reason = 'hot';
+          } else {
+            const quota = hotUnits(g.bt, unitsWithinBreak(g.bt, key, g.units, taken));
+            if (units > quota) { units = quota; reason = 'hot'; }
+          }
         }
         const userMax = userMaxByType.get(g.bt.id);
         if (!masterOrAdmin && units > 0 && userMax !== undefined) {

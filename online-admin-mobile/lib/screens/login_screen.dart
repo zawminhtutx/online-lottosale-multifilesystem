@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/session.dart';
+import 'developer_contact_screen.dart';
 
 ImageProvider? _masterLogo(String? logo) {
   final s = logo ?? '';
@@ -100,8 +101,10 @@ class _LoginScreenState extends State<LoginScreen> {
       error = null;
     });
     try {
-      // MaterialApp's home switches to the dashboard once the session has a user.
       await context.read<Session>().login(_u.text.trim(), _p.text, remember: remember);
+      // This page is opened from the welcome screen. Remove it once the root route has switched
+      // to the dashboard, so the user does not need to press Back after signing in.
+      if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
@@ -210,6 +213,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: busy
                           ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                           : const Text('Login', style: TextStyle(fontSize: 16)),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const DeveloperContactScreen()),
+                      ),
+                      child: const Text('Sign up?'),
                     ),
                   ],
                 ),

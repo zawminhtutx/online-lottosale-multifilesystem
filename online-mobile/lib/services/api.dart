@@ -110,6 +110,17 @@ class Api {
     await prefs.setString(_masterBrandsKey, jsonEncode(masterBrands));
   }
 
+  Future<void> removeMasterBrand(Map<String, dynamic> master) async {
+    final username = '${master['username'] ?? ''}';
+    if (username.isEmpty) return;
+    masterBrands = [
+      for (final row in masterBrands)
+        if ('${row['username']}'.toUpperCase() != username.toUpperCase()) row,
+    ];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_masterBrandsKey, jsonEncode(masterBrands));
+  }
+
   Future<void> setServer(String url) async {
     var u = url.trim();
     while (u.endsWith('/')) {

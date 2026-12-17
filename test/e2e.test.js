@@ -475,7 +475,7 @@ test('unit per number: per user, per term (never above the unit break)', async (
   assert.equal((await bet('12', 1)).status, 400);
 });
 
-test('hot numbers: dilution quota; hot is bet_type+number only (45 ≠ 45R)', async () => {
+test('hot numbers: 2D/3D quotas; hot is bet_type+number only (45 ≠ 45R)', async () => {
   const admin = await login('admin', 'admin123');
   // Standalone-safe: earlier suite tests usually create these; seed if missing.
   try { await seedAccount({ username: 'agent1', password: 'agent123', role: 'agent', name: 'Agent One' }); } catch { /* exists */ }
@@ -510,29 +510,27 @@ test('hot numbers: dilution quota; hot is bet_type+number only (45 ≠ 45R)', as
     term_id: term.id, entries: entries.map(([input, units]) => ({ bet_type_id: 0, input, units })),
   });
   const adj = (r) => r.body.adjustments.map((x) => [x.number, x.requested, x.saved, x.reason]);
-  // Mixed slip (46 non-hot, 45 hot): quota = floor(90 × 10%) = 9; 46 keeps 90.
+  // Every 2D hot number is independently cut to the configured percentage.
   const first = await slip(['46', 90], ['45', 200]);
   assert.equal(first.status, 201, JSON.stringify(first.body));
-  assert.deepEqual(adj(first), [['45', 200, 9, 'hot']]);
-  assert.deepEqual(first.body.items.map((i) => [i.number, i.units]).sort(), [['45', 9], ['46', 90]]);
+  assert.deepEqual(adj(first), [['45', 200, 10, 'hot']]);
+  assert.deepEqual(first.body.items.map((i) => [i.number, i.units]).sort(), [['45', 10], ['46', 90]]);
 
-  // Per-user % is saved but does not drive the quota. Hot-only slip → no hot restriction;
-  // break (100) caps at 100 - 9 = 91.
+  // Per-user % is saved but does not drive the quota. A hot-only slip is still capped.
   assert.equal((await setHot({ percent: 10, numbers: hot45, users: [{ user_id: userId, percent: 20 }] })).status, 200);
   assert.deepEqual((await call('GET', `/api/terms/${term.id}`, admin)).body.hot_users.map((u) => [u.user_id, u.percent]), [[userId, 20]]);
   assert.deepEqual((await call('GET', `/api/terms/${term.id}`, user)).body.hot_users.map((u) => u.percent), [20]); // own row only
   assert.deepEqual((await call('GET', `/api/terms/${term.id}`, agent)).body.hot_users, []);
-  assert.deepEqual(adj(await slip(['45', 200])), [['45', 200, 91, 'break']]);
+  assert.deepEqual(adj(await slip(['45', 200])), [['45', 200, 9, 'hot']]);
 
-  // 45 is hot by key; 54 from 45R is not. 45 already holds 100 → left out; 54 x80 saves.
+  // 45 is hot by key; 54 from 45R is not. 45 gets its own 10% cap and 54 x80 saves.
   const group = await slip(['45R', 80]);
-  assert.deepEqual(group.body.groups, []);
-  assert.deepEqual(adj(group), [['45', 80, 0, 'hot']]);
-  assert.deepEqual(group.body.items.map((i) => [i.number, i.units]).sort(), [['54', 80]]);
+  assert.deepEqual(adj(group), [['45', 80, 8, 'hot']]);
+  assert.deepEqual(group.body.items.map((i) => [i.number, i.units]).sort(), [['45', 8], ['54', 80]]);
   // Break still caps 54; 54 alone is not hot-restricted when only 0:45 is hot.
   assert.deepEqual(adj(await slip(['54', 50])), [['54', 50, 20, 'break']]);
-  // Natural group with 47: quota = floor(100 × 10%) = 10; 45 holds 100 → 0 more.
-  assert.deepEqual(adj(await slip(['47', 100], ['45', 50])), [['45', 50, 0, 'hot']]);
+  // Mixed groups do not increase a hot number quota.
+  assert.deepEqual(adj(await slip(['47', 100], ['45', 50])), [['45', 50, 5, 'hot']]);
 
   // 0% leaves a hot number out; a slip with nothing left is refused.
   await setHot({ percent: 0, numbers: [{ bet_type_id: 0, number: '77' }] });
@@ -541,6 +539,38 @@ test('hot numbers: dilution quota; hot is bet_type+number only (45 ≠ 45R)', as
   // Clearing the list lifts the cap.
   await setHot({ percent: 0, numbers: [] });
   assert.deepEqual(adj(await slip(['77', 1])), []);
+
+  // Hot quota is calculated after the per-number break. 100,000 requested against a 1,000
+  // break therefore uses 1,000 as its 2D 10% basis and saves 100.
+  const breakTerm = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Hot break draw', game: '2D', unit_price: 100, status: 'open' })).body;
+  await call('PUT', `/api/terms/${breakTerm.id}/limits`, admin, [{ bet_type_id: 0, max_units: 1000 }]);
+  await call('PUT', `/api/terms/${breakTerm.id}/hot`, admin, { percent: 10, numbers: [{ bet_type_id: 0, number: '66' }] });
+  const overBreak = await call('POST', '/api/tickets', user, {
+    term_id: breakTerm.id, entries: [{ bet_type_id: 0, input: '66', units: 100000 }],
+  });
+  assert.equal(overBreak.status, 201, JSON.stringify(overBreak.body));
+  assert.deepEqual(adj(overBreak), [['66', 100000, 100, 'hot']]);
+
+  // 3D hot quota is scaled down by a further 100: 10% of 1,000 saves 1.
+  const term3d = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Hot 3D draw', game: '3D', unit_price: 100, status: 'open' })).body;
+  const setHot3d = (body) => call('PUT', `/api/terms/${term3d.id}/hot`, admin, body);
+  const slip3d = (...entries) => call('POST', '/api/tickets', user, {
+    term_id: term3d.id,
+    entries: entries.map(([input, units]) => ({ bet_type_id: 1, input, units })),
+  });
+  await setHot3d({ percent: 10, numbers: [{ bet_type_id: 1, number: '123' }] });
+  // A single 3D hot number is not accepted at all.
+  assert.match((await slip3d(['123', 1000])).body.error, /Nothing to save/);
+  // A hot-only 3D slip needs at least two hot numbers with the same requested units.
+  await setHot3d({ percent: 10, numbers: [{ bet_type_id: 1, number: '123' }, { bet_type_id: 1, number: '124' }] });
+  const equal3d = await slip3d(['123', 1000], ['124', 1000]);
+  assert.equal(equal3d.status, 201, JSON.stringify(equal3d.body));
+  assert.deepEqual(adj(equal3d), [['123', 1000, 1, 'hot'], ['124', 1000, 1, 'hot']]);
+  await setHot3d({ percent: 10, numbers: [{ bet_type_id: 1, number: '125' }, { bet_type_id: 1, number: '126' }] });
+  assert.match((await slip3d(['125', 1000], ['126', 2000])).body.error, /Nothing to save/);
+  // A zero result is left out, so a hot-only slip has nothing to save.
+  await setHot3d({ percent: 5, numbers: [{ bet_type_id: 1, number: '124' }] });
+  assert.match((await slip3d(['124', 1000])).body.error, /Nothing to save/);
 });
 
 test('delete term: with slips a backup comes first (any status); active slips refunded; wallet history kept', async () => {

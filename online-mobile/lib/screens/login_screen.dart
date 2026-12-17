@@ -134,12 +134,14 @@ class _LoginScreenState extends State<LoginScreen> {
       error = null;
     });
     try {
-      // MaterialApp's home switches to the dashboard once the session has a user.
       await context.read<Session>().login(
         _u.text.trim(),
         _p.text,
         remember: remember,
       );
+      // The session change updates the root route to HomeShell. This screen was pushed from
+      // WelcomeScreen, so remove it immediately instead of waiting for the user to press Back.
+      if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
