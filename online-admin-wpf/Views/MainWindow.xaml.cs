@@ -21,8 +21,10 @@ public partial class MainWindow : Window
         StatusText.Text = session.Folder is { } f ? $"{session.User.Role} · {f.Name}" : session.User.Role;
         BuyTab.Visibility = session.IsBook ? Visibility.Visible : Visibility.Collapsed;
         ReportsTab.Visibility = session.IsUpline ? Visibility.Visible : Visibility.Collapsed;
+        SetSalesTabsEnabled();
         _clock.Tick += (_, _) => ClockText.Text = DateTime.Now.ToString("dd/MM/yyyy hh:mm:ss tt");
         _clock.Start();
+        _session.WorkspaceChanged += () => Dispatcher.BeginInvoke(SetSalesTabsEnabled);
         Loaded += OnLoaded;
         PreviewKeyDown += (_, e) =>
         {
@@ -35,6 +37,7 @@ public partial class MainWindow : Window
     SaleViewModel? _sale;
     SaleViewModel? _buy;
     ReportsViewModel? _reports;
+    SlipsViewModel? _slips;
 
     async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -52,10 +55,14 @@ public partial class MainWindow : Window
             _reports = new ReportsViewModel(_session);
             ReportsScreen.Attach(_reports);
             _reports.BindTerms();
+            _slips = new SlipsViewModel(_session);
+            SlipsScreen.DataContext = _slips;
+            await _slips.BindPeopleAsync();
             var dashLoad = _dash.LoadCommand.ExecuteAsync(null);
             var saleLoad = _sale.LoadAsync();
             var buyLoad = _session.IsBook ? _buy.LoadAsync() : Task.CompletedTask;
             await Task.WhenAll(dashLoad, saleLoad, buyLoad);
+            SetSalesTabsEnabled();
         }
         catch (Exception ex)
         {
@@ -68,8 +75,16 @@ public partial class MainWindow : Window
         // SelectionChanged bubbles from ComboBoxes inside a tab.  Only react when the top-level
         // tab itself changes; otherwise choosing a report term immediately resets that choice.
         if (!IsLoaded || !ReferenceEquals(e.Source, Tabs)) return;
+        // IsEnabled covers mouse selection; this guard also covers a keyboard/programmatic tab
+        // change while the opened file has no open (active) term.
+        if (_session.ActiveTerm is null && (Tabs.SelectedItem == SaleTab || Tabs.SelectedItem == BuyTab))
+        {
+            Tabs.SelectedIndex = 0;
+            return;
+        }
         if (Tabs.SelectedItem == SaleTab) SaleScreen.FocusCustomerOnShow();
         if (Tabs.SelectedItem == ReportsTab) _reports?.BindTerms();
+        if (Tabs.SelectedItem == SlipsTab) { _slips?.BindTerms(); _slips?.LoadCommand.Execute(null); }
     }
 
     async void SwitchFile()
@@ -83,10 +98,23 @@ public partial class MainWindow : Window
         StatusText.Text = _session.Folder is { } f ? $"{_session.User.Role} · {f.Name}" : _session.User.Role;
         _dash?.ShowCachedTerms();
         _reports?.BindTerms();
+        _slips?.BindTerms();
+        SetSalesTabsEnabled();
+        if (_session.ActiveTerm is null && (Tabs.SelectedItem == SaleTab || Tabs.SelectedItem == BuyTab))
+            Tabs.SelectedIndex = 0;
         var dashLoad = _dash?.LoadCommand.ExecuteAsync(null) ?? Task.CompletedTask;
         var saleLoad = _sale?.LoadAsync() ?? Task.CompletedTask;
         var buyLoad = _session.IsBook && _buy is not null ? _buy.LoadAsync() : Task.CompletedTask;
         await Task.WhenAll(dashLoad, saleLoad, buyLoad);
+    }
+
+    void SetSalesTabsEnabled()
+    {
+        var hasActiveTerm = _session.ActiveTerm is not null;
+        SaleTab.IsEnabled = hasActiveTerm;
+        BuyTab.IsEnabled = hasActiveTerm;
+        SaleTab.ToolTip = hasActiveTerm ? null : "Active term မရှိသေးပါ";
+        BuyTab.ToolTip = hasActiveTerm ? null : "Active term မရှိသေးပါ";
     }
 
     async void OpenTool(string key)

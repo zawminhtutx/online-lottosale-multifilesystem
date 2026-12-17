@@ -492,15 +492,15 @@ router.post('/:id/settle', requireRole('admin', 'master'), async (req, res) => {
   res.json(settled);
 });
 
-// အဝယ် (purchases / lay-off), admin only. ကျွံ (excess) on a number = units bet on it (slips not
-// cancelled) − the term's break (ဘရိတ်) − units already bought. The admin buys the excess (or more)
+// အဝယ် (purchases / lay-off), admin only. Purchase units are stored as negative values, so ကျွံ
+// (excess) = units bet on it (slips not cancelled) − the term's break − purchased units. The admin buys the excess (or more)
 // from another dealer; a purchase only takes units off the excess and, once the result is in,
 // shows what the dealer owes on winning numbers (units × unit price × multiplier). No wallet moves.
 const purchaseView = async (term) => {
   const excess = await all(
     db,
     `SELECT ti.bet_type_id, ti.number, SUM(ti.units) AS units, tl.max_units AS break_units,
-            COALESCE((SELECT SUM(p.units) FROM term_purchases p
+            -COALESCE((SELECT SUM(p.units) FROM term_purchases p
                       WHERE p.term_id = ti.term_id AND p.bet_type_id = ti.bet_type_id AND p.number = ti.number), 0) AS purchased
      FROM ticket_items ti
      JOIN tickets t ON t.id = ti.ticket_id
@@ -530,8 +530,10 @@ const purchaseView = async (term) => {
     } catch { winners = null; }
   }
   for (const p of purchases) {
-    p.amount = p.units * term.unit_price;
-    p.win = winners && winners(p) ? p.units * term.unit_price * p.multiplier : 0;
+    // Units are negative in storage to offset the sale ledger; amount/win remain the positive
+    // amount owed to the outside dealer for display and settlement.
+    p.amount = Math.abs(p.units) * term.unit_price;
+    p.win = winners && winners(p) ? Math.abs(p.units) * term.unit_price * p.multiplier : 0;
   }
   const sum = (k) => purchases.reduce((a, p) => a + p[k], 0);
   const defaults = await all(
@@ -559,15 +561,16 @@ router.get('/:id/purchases', requireRole('admin', 'master'), async (req, res) =>
 });
 
 // Body: { items: [{ bet_type_id, number, units }], multiplier?: { [bet_type_id]: n }, note? }.
+// An incoming purchase unit is negative (it offsets units in the sale ledger).
 // Allowed until the result is in (buying after the draw would make no sense).
 router.post('/:id/purchases', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadManagedTerm(req.user, id.parse(req.params.id));
-  if (!['open', 'closed'].includes(term.status)) throw badRequest('Purchases can only be entered before the result');
+  if (!['open', 'active', 'closed'].includes(term.status)) throw badRequest('Purchases can only be entered before the result');
   const body = z.object({
     items: z.array(z.object({
       bet_type_id: z.number().int().min(0),
       number: z.string().regex(/^\d{1,3}$/),
-      units: z.number().int().positive(),
+      units: z.number().int().negative(),
     })).min(1).max(1000),
     multiplier: z.record(z.string(), z.number().int().min(0)).optional(),
     note: z.string().trim().max(255).optional(),
@@ -594,7 +597,7 @@ router.post('/:id/purchases', requireRole('admin', 'master'), async (req, res) =
 // Remove one purchase line (entered by mistake), until the result is in.
 router.delete('/:id/purchases/:purchaseId', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadManagedTerm(req.user, id.parse(req.params.id));
-  if (!['open', 'closed'].includes(term.status)) throw badRequest('Purchases can only be changed before the result');
+  if (!['open', 'active', 'closed'].includes(term.status)) throw badRequest('Purchases can only be changed before the result');
   const r = await db.execute({ sql: 'DELETE FROM term_purchases WHERE id = ? AND term_id = ?', args: [id.parse(req.params.purchaseId), term.id] });
   if (!r.rowsAffected) throw notFound('Purchase not found');
   res.json(await purchaseView(term));

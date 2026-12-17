@@ -66,7 +66,6 @@ before(async () => {
     await db.executeMultiple(readFileSync(new URL(`../db/${f}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
-  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   await db.execute({
     sql: `INSERT INTO users (username, password_hash, role, name) VALUES ('admin', ?, 'admin', 'Admin')`,
     args: [await bcrypt.hash('admin123', 4)],
@@ -1039,7 +1038,7 @@ test('slip delete requests: the user asks, an upline approval cancels and refund
   assert.equal((await call('POST', '/api/slip-cancel-requests', user, { ticket_id: b.id })).status, 400);
 });
 
-test('admin slip edit / delete: units lowered or lines removed, refunded and logged for the user', async () => {
+test('admin slip edit / delete: grouped lines split; number, units and discount update the wallet and log', async () => {
   const admin = await login('admin', 'admin123');
   const agent = await login('agent1', 'agent123');
   const user = await login('user1', 'user123');
@@ -1053,9 +1052,9 @@ test('admin slip edit / delete: units lowered or lines removed, refunded and log
   const [l12, l21, l40] = t.items;
   const before = await balance();
 
-  // Only the admin edits, and units can only go down.
+  // Only the admin edits, and edited numbers must still fit their bet type.
   assert.equal((await call('PATCH', `/api/tickets/${t.id}/items`, agent, { items: [{ id: l12.id, units: 1 }] })).status, 403);
-  assert.equal((await call('PATCH', `/api/tickets/${t.id}/items`, admin, { items: [{ id: l12.id, units: 9 }] })).status, 400);
+  assert.equal((await call('PATCH', `/api/tickets/${t.id}/items`, admin, { items: [{ id: l12.id, number: '123', units: 5 }] })).status, 400);
 
   // 12: 5 -> 2 and 40 removed. Left: 12×2 + 21×5 = 700 gross, 630 net; 540 refunded.
   const e = await call('PATCH', `/api/tickets/${t.id}/items`, admin, { items: [{ id: l12.id, units: 2 }, { id: l40.id, units: 0 }] });
@@ -1084,8 +1083,26 @@ test('admin slip edit / delete: units lowered or lines removed, refunded and log
     [t.slip_no, 'cancel', 630, 0, 630],
     [t.slip_no, 'edit', 1170, 630, 540],
   ]);
-  assert.deepEqual(logs[2].lines.map((l) => [l.number, l.before, l.after]), [['12', 5, 2], ['40', 3, 0]]);
+  assert.deepEqual(
+    logs[2].lines.map((l) => [l.number, l.before.units, l.after.number, l.after.units, l.after.discount]),
+    [['12', 5, '12', 2, 10], ['40', 3, '40', 0, 10]],
+  );
   assert.equal(logs[2].created_by_username, 'admin');
+
+  // A plain line may change number, units and discount; extra net is charged from the wallet.
+  const tEdit = (await call('POST', '/api/tickets', user, {
+    term_id: term.id, entries: [{ bet_type_id: 0, input: '55', units: 1 }],
+  })).body;
+  const beforeEdit = await balance();
+  const changed = await call('PATCH', `/api/tickets/${tEdit.id}/items`, admin, {
+    items: [{ id: tEdit.items[0].id, number: '56', units: 2, discount: 20 }],
+  });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.deepEqual(changed.body.items.map((i) => [i.number, i.units, i.discount]), [['56', 2, 20]]);
+  assert.equal(changed.body.gross_amount, 200);
+  assert.equal(changed.body.discount_amount, 40);
+  assert.equal(changed.body.net_amount, 160);
+  assert.equal(await balance(), beforeEdit - 70);
   // Other users see nothing of it.
   await call('POST', '/api/users', agent, { username: 'user9', password: 'user123', role: 'user', name: 'Nine' });
   assert.equal((await call('GET', '/api/tickets/edit-logs', await login('user9', 'user123'))).body.length, 0);
@@ -1789,20 +1806,20 @@ test('purchases: excess over the break, bought off, dealer win after the result'
 
   // Admin only.
   assert.equal((await call('GET', `/api/terms/${term.id}/purchases`, master)).status, 403);
-  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, master, { items: [{ bet_type_id: 0, number: '45', units: 1 }] })).status, 403);
-  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '456', units: 1 }] })).status, 400);
+  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, master, { items: [{ bet_type_id: 0, number: '45', units: -1 }] })).status, 403);
+  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '456', units: -1 }] })).status, 400);
 
   // Buy 15 of the 20, then 5 more on 45 and 3 on 99 (not over the break: bought anyway).
-  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: 15 }], multiplier: { 0: 85 }, note: 'dealer A' })).body;
+  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -15 }], multiplier: { 0: 85 }, note: 'dealer A' })).body;
   assert.equal(view.excess[0].excess, 5);
-  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: 5 }, { bet_type_id: 0, number: '99', units: 3 }] })).body;
+  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -5 }, { bet_type_id: 0, number: '99', units: -3 }] })).body;
   assert.equal(view.excess[0].excess, 0);
   assert.equal(view.excess[0].purchased, 20);
-  assert.deepEqual(view.totals, { units: 23, amount: 2300, win: 0 });
+  assert.deepEqual(view.totals, { units: -23, amount: 2300, win: 0 });
   // A mistaken line can be removed.
   const line99 = view.purchases.find((p) => p.number === '99');
   view = (await call('DELETE', `/api/terms/${term.id}/purchases/${line99.id}`, admin)).body;
-  assert.equal(view.totals.units, 20);
+  assert.equal(view.totals.units, -20);
 
   // Result 45: the dealer owes 15 × 100 × 85 + 5 × 100 × 80.
   await call('PATCH', `/api/terms/${term.id}`, admin, { status: 'closed' });
@@ -1810,7 +1827,7 @@ test('purchases: excess over the break, bought off, dealer win after the result'
   view = (await call('GET', `/api/terms/${term.id}/purchases`, admin)).body;
   assert.equal(view.totals.win, 15 * 100 * 85 + 5 * 100 * 80);
   // No new purchases once the result is in.
-  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: 1 }] })).status, 400);
+  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -1 }] })).status, 400);
 });
 
 // The admin app's 👁 on a စာရင်း row: one account's per-term report, like the user app's own.
@@ -1906,32 +1923,28 @@ test('float transfer: masters squared back onto the money the admin handed them'
   assert.ok(!(await view()).masters.some((x) => x.id === user1.id));
   assert.equal((await call('POST', '/api/wallet/float-reset', admin, { user_ids: [user1.id] })).status, 400);
 
-  // A master squares agents and every user in its tree without spending its balance; an agent does
-  // it for its direct users out of its own balance.
+  // A master squares only its directly-created agents and users without spending its balance; an
+  // agent squares only its direct users out of its own balance.
   const muser = all.find((u) => u.username === 'muser');
+  const mdirect = all.find((u) => u.username === 'mdirect');
   await call('POST', '/api/wallet/deposit', admin, { user_id: m.id, amount: 1000000 }); // room to top up
   const mView = async () => (await call('GET', '/api/wallet/float-targets', master)).body;
   const mRow = (v) => v.accounts.find((x) => x.id === magent.id);
-  const mUserRow = (v) => v.accounts.find((x) => x.id === muser.id);
   let mv = await mView();
   assert.ok(mv.accounts.length > 0);
   assert.ok(!mv.accounts.some((a) => a.id === m.id)); // itself is not on its own page
-  assert.ok(mv.accounts.some((a) => a.id === muser.id)); // users below its agents are included
+  assert.ok(mv.accounts.some((a) => a.id === mdirect.id)); // directly-created users are included
+  assert.ok(!mv.accounts.some((a) => a.id === muser.id)); // users below its agents are excluded
+  assert.equal((await call('POST', '/api/wallet/float-reset', master, { user_ids: [muser.id] })).status, 400);
   assert.ok(!(await view()).masters.some((a) => a.id === magent.id)); // and not on the admin's
 
   // Handing it more raises its float with it, so nothing is left to square.
   const before = mRow(mv).delta;
   assert.equal((await call('POST', '/api/wallet/deposit', master, { user_id: magent.id, amount: 3000 })).status, 200);
   assert.equal(mRow(await mView()).delta, before);
-  // What the agent then hands down comes off its balance, and the master tops exactly that back up.
-  const userFloatBefore = mUserRow(mv).float_amount;
+  // What the agent hands down is settled by that agent, never by the master.
   assert.equal((await call('POST', '/api/wallet/deposit', await login('magent', 'xxxxxx'), { user_id: muser.id, amount: 1000 })).status, 200);
-  assert.equal((await call('POST', '/api/wallet/deposit', master, { user_id: muser.id, amount: 500 })).status, 200);
-  assert.equal(mUserRow(await mView()).float_amount, userFloatBefore + 1500);
   assert.equal(mRow(await mView()).delta, before + 1000);
-  const masterUserDone = await call('POST', '/api/wallet/float-reset', master, { user_ids: [muser.id] });
-  assert.equal(masterUserDone.status, 200, JSON.stringify(masterUserDone.body));
-  assert.equal(mUserRow(await mView()).delta, 0);
   const masterBal = await bal(master);
   const mDone = await call('POST', '/api/wallet/float-reset', master, { user_ids: [magent.id] });
   assert.equal(mDone.status, 200, JSON.stringify(mDone.body));

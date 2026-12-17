@@ -7,7 +7,9 @@ import { betTypeFitsTerm, expandInput } from '../rules.js';
 import { applyBalance } from './wallet.js';
 
 export function isTermOpenForBetting(term, now = new Date()) {
-  if (term.status !== 'open') return false;
+  // Old saved files used "active" before terms were renamed to "open".  They remain sellable
+  // when opened in the new WPF client instead of appearing open but rejecting every slip.
+  if (!['open', 'active'].includes(term.status)) return false;
   if (term.open_at && now < new Date(term.open_at)) return false;
   if (term.close_at && now >= new Date(term.close_at)) return false;
   return true;
@@ -311,11 +313,8 @@ function slipLog(ticket, actor, { action, lines = null, netAfter, refund }) {
   };
 }
 
-// Edit of an active slip before the term has results, by the admin or by the master above the
-// slip's owner: each line's units can be lowered, or set to 0 to drop the line. Raising units is
-// not offered — that skips the limit checks, so more is bet with a new slip. The difference is
-// refunded to the user; dropping every line cancels the slip. Editing any line of a group (e.g.
-// "12R") turns all its lines into plain lines.
+// Edit an active slip before results. Any change to a grouped line turns its whole group (e.g.
+// "12R") into individual plain lines. The wallet is debited or refunded for the new net total.
 export async function editTicketItems(actor, ticketId, changes) {
   if (!['admin', 'master'].includes(actor.role)) throw forbidden('Only admin and master accounts can edit slips');
   await withTransaction(async (tx) => {
@@ -327,25 +326,48 @@ export async function editTicketItems(actor, ticketId, changes) {
     if (!ticket) throw notFound('Ticket not found');
     if (!(await canAccess(tx, actor, { id: ticket.user_id }))) throw notFound('Ticket not found');
     if (ticket.status !== 'active') throw badRequest(`Ticket is already ${ticket.status}`);
-    if (!['open', 'closed'].includes(ticket.term_status)) throw badRequest('Term already has results');
+    if (!['open', 'active', 'closed'].includes(ticket.term_status)) throw badRequest('Term already has results');
 
     const items = await all(
       tx,
-      `SELECT ti.id, ti.number, ti.units, ti.discount, ti.group_id, bt.description AS bet_type
+      `SELECT ti.id, ti.bet_type_id, ti.number, ti.units, ti.discount, ti.group_id,
+              bt.description AS bet_type, bt.digits
        FROM ticket_items ti JOIN bet_types bt ON bt.id = ti.bet_type_id WHERE ti.ticket_id = ? ORDER BY ti.serial`,
       [ticket.id]
     );
-    const units = new Map(items.map((i) => [i.id, i.units])); // new units per line
+    const editedValues = new Map(items.map((i) => [i.id, {
+      number: i.number,
+      units: i.units,
+      discount: i.discount,
+    }]));
+    const groupsToUngroup = new Set();
     for (const c of changes) {
       const item = items.find((i) => i.id === c.id);
       if (!item) throw badRequest(`Line ${c.id} is not on this slip`);
-      if (c.units > item.units) throw badRequest(`${item.number}: units can only be lowered (now ${item.units})`);
-      units.set(item.id, c.units);
+      const next = editedValues.get(item.id);
+      if (c.number !== undefined) {
+        if (c.number.length !== item.digits) throw badRequest(`${item.bet_type}: number must be ${item.digits} digit(s)`);
+        next.number = c.number;
+      }
+      next.units = c.units;
+      if (c.discount !== undefined) next.discount = c.discount;
+      if (c.ungroup && item.group_id) groupsToUngroup.add(item.group_id);
     }
-    const edited = items.filter((i) => units.get(i.id) !== i.units);
-    if (!edited.length) return;
-    const kept = items.filter((i) => units.get(i.id) > 0);
-    const lines = edited.map((i) => ({ bet_type: i.bet_type, number: i.number, before: i.units, after: units.get(i.id) }));
+    const edited = items.filter((i) => {
+      const next = editedValues.get(i.id);
+      return next.number !== i.number || next.units !== i.units || next.discount !== i.discount;
+    });
+    if (!edited.length && !groupsToUngroup.size) return;
+    const kept = items.filter((i) => editedValues.get(i.id).units > 0);
+    const lines = edited.map((i) => {
+      const next = editedValues.get(i.id);
+      return {
+        bet_type: i.bet_type,
+        number: i.number,
+        before: { units: i.units, discount: i.discount },
+        after: { number: next.number, units: next.units, discount: next.discount },
+      };
+    });
 
     // Every line dropped: cancel the slip as a whole (its lines stay so it can still be opened).
     if (!kept.length) {
@@ -359,21 +381,92 @@ export async function editTicketItems(actor, ticketId, changes) {
       return;
     }
 
+    // Unlike a simple refund, a replacement number (or more units) must be acceptable under
+    // the rules as they stand now.  Start the running totals without this ticket, then add its
+    // edited final lines so an item moving from (say) 12 to 34 frees 12 before it occupies 34.
+    const [term, blockedRows, breakRows, userLimitRows, hotRows, totals, own] = await Promise.all([
+      one(tx, 'SELECT * FROM terms WHERE id = ?', [ticket.term_id]),
+      all(tx, 'SELECT bet_type_id, number FROM term_blocked_numbers WHERE term_id = ?', [ticket.term_id]),
+      all(tx, 'SELECT bet_type_id, max_units FROM term_unit_limits WHERE term_id = ? AND max_units > 0', [ticket.term_id]),
+      all(tx, 'SELECT bet_type_id, max_units FROM term_user_limits WHERE term_id = ? AND user_id = ?', [ticket.term_id, ticket.user_id]),
+      all(tx, 'SELECT bet_type_id, number FROM term_hot_numbers WHERE term_id = ?', [ticket.term_id]),
+      all(tx, 'SELECT bet_type_id, number, units FROM v_number_totals WHERE term_id = ?', [ticket.term_id]),
+      all(tx,
+        `SELECT ti.bet_type_id, ti.number, SUM(ti.units) AS units
+         FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
+         WHERE t.term_id = ? AND t.user_id = ? AND t.status <> 'cancelled'
+         GROUP BY ti.bet_type_id, ti.number`,
+        [ticket.term_id, ticket.user_id]
+      ),
+    ]);
+    const keyOf = (typeId, number) => `${typeId}:${number}`;
+    const subtractTicket = (rows) => {
+      const result = new Map(rows.map((r) => [keyOf(r.bet_type_id, r.number), Number(r.units)]));
+      for (const item of items) {
+        const key = keyOf(item.bet_type_id, item.number);
+        result.set(key, Math.max(0, (result.get(key) ?? 0) - item.units));
+      }
+      return result;
+    };
+    const taken = subtractTicket(totals);
+    const mine = subtractTicket(own);
+    const blocked = new Set(blockedRows.map((r) => keyOf(r.bet_type_id, r.number)));
+    const hot = new Set(hotRows.map((r) => keyOf(r.bet_type_id, r.number)));
+    const breakByType = new Map(breakRows.map((r) => [r.bet_type_id, Number(r.max_units)]));
+    const userMaxByType = new Map(userLimitRows.map((r) => [r.bet_type_id, Number(r.max_units)]));
+    for (const item of kept) {
+      const next = editedValues.get(item.id);
+      if (!betTypeFitsTerm(item, term.game)) throw badRequest(`This term is ${term.game} only (${item.bet_type} not allowed)`);
+      const key = keyOf(item.bet_type_id, next.number);
+      if (blocked.has(key)) throw badRequest(`${next.number} is closed`);
+      const total = (taken.get(key) ?? 0) + next.units;
+      const mineTotal = (mine.get(key) ?? 0) + next.units;
+      const breakLimit = breakByType.get(item.bet_type_id);
+      const userLimit = userMaxByType.get(item.bet_type_id);
+      if (breakLimit !== undefined && total > breakLimit) throw badRequest(`${next.number} is over the unit break`);
+      if (userLimit !== undefined && mineTotal > userLimit) throw badRequest(`${next.number} is over this user's Max Unit`);
+      taken.set(key, total);
+      mine.set(key, mineTotal);
+    }
+    // Keep the special 3D hot-number rule intact after an edit as well: a hot-only slip needs
+    // at least two distinct numbers and all of them must carry the same units.
+    const hotOnly3D = kept.length > 0 && kept.every((item) => {
+      const next = editedValues.get(item.id);
+      return item.digits === 3 && hot.has(keyOf(item.bet_type_id, next.number));
+    });
+    if (hotOnly3D) {
+      const units = kept.map((item) => editedValues.get(item.id).units);
+      const numbers = new Set(kept.map((item) => keyOf(item.bet_type_id, editedValues.get(item.id).number)));
+      if (numbers.size < 2 || !units.every((u) => u === units[0])) {
+        throw badRequest('3D hot-only slips need at least two hot numbers with equal units');
+      }
+    }
+
     // Totals of the lines left, priced like placeTicket does.
     let gross = 0;
     let discount = 0;
     for (const i of kept) {
-      const amount = units.get(i.id) * ticket.unit_price;
+      const next = editedValues.get(i.id);
+      const amount = next.units * ticket.unit_price;
       gross += amount;
-      discount += Math.round((amount * i.discount) / 100);
+      discount += Math.round((amount * next.discount) / 100);
     }
     const net = gross - discount;
     await tx.batch([
-      ...edited.map((i) => (units.get(i.id) === 0
+      ...edited.map((i) => (editedValues.get(i.id).units === 0
         ? { sql: 'DELETE FROM ticket_items WHERE id = ?', args: [i.id] }
-        : { sql: 'UPDATE ticket_items SET units = ?, amount = ? WHERE id = ?', args: [units.get(i.id), units.get(i.id) * ticket.unit_price, i.id] })),
+        : {
+            sql: 'UPDATE ticket_items SET number = ?, units = ?, amount = ?, discount = ? WHERE id = ?',
+            args: [
+              editedValues.get(i.id).number,
+              editedValues.get(i.id).units,
+              editedValues.get(i.id).units * ticket.unit_price,
+              editedValues.get(i.id).discount,
+              i.id,
+            ],
+          })),
       // A group with any line changed no longer has one units figure: its lines become plain lines.
-      ...[...new Set(edited.map((i) => i.group_id).filter(Boolean))].map((g) => ({
+      ...[...new Set([...edited.map((i) => i.group_id), ...groupsToUngroup].filter(Boolean))].map((g) => ({
         sql: 'UPDATE ticket_items SET group_id = NULL WHERE group_id = ?', args: [g],
       })),
       {
@@ -382,11 +475,14 @@ export async function editTicketItems(actor, ticketId, changes) {
         args: [ticket.id, ticket.id],
       },
       { sql: 'UPDATE tickets SET gross_amount = ?, discount_amount = ?, net_amount = ? WHERE id = ?', args: [gross, discount, net, ticket.id] },
-      slipLog(ticket, actor, { action: 'edit', lines, netAfter: net, refund: Math.max(0, ticket.net_amount - net) }),
+      slipLog(ticket, actor, { action: 'edit', lines, netAfter: net, refund: ticket.net_amount - net }),
     ]);
-    if (ticket.net_amount > net) {
-      await applyBalance(tx, ticket.user_id, ticket.net_amount - net, 'refund', {
-        ticketId: ticket.id, createdBy: actor.id, note: `Edit slip ${ticket.slip_no}`,
+    const balanceDelta = ticket.net_amount - net;
+    if (balanceDelta !== 0) {
+      await applyBalance(tx, ticket.user_id, balanceDelta, balanceDelta > 0 ? 'refund' : 'bet', {
+        ticketId: ticket.id,
+        createdBy: actor.id,
+        note: `Edit slip ${ticket.slip_no}`,
       });
     }
   });
@@ -409,7 +505,7 @@ export async function cancelTicket(actor, ticketId, { fromDeleteRequest = false 
     // An agent only while betting is open — except a slip-delete request from its own user,
     // which it may approve until results (same window as master).
     if (['admin', 'master'].includes(actor.role) || (actor.role === 'agent' && fromDeleteRequest)) {
-      if (!['open', 'closed'].includes(ticket.term_status)) throw badRequest('Term already has results');
+      if (!['open', 'active', 'closed'].includes(ticket.term_status)) throw badRequest('Term already has results');
     } else if (actor.role === 'agent') {
       if (!isTermOpenForBetting({ status: ticket.term_status, open_at: ticket.open_at, close_at: ticket.close_at })) {
         throw badRequest('Agents can only cancel while betting is open');

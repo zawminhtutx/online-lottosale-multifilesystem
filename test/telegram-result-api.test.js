@@ -20,7 +20,6 @@ test('result API settles and queues the selected Telegram result and summary', a
   try {
     for (const file of ['../db/schema.sql', '../db/seed.sql', '../db/migrations/029_ledger_telegram.sql']) await db.executeMultiple(readFileSync(new URL(file, import.meta.url), 'utf8'));
     await applyLateUserColumns(db);
-    await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
     await db.executeMultiple(`INSERT INTO users(id,username,password_hash,role,name) VALUES (10,'master-test','x','master','M'),(11,'user-test','x','user','U');
       INSERT INTO term_folders(id,name,master_id) VALUES (1,'book',10);
       INSERT INTO terms(id,description,game,unit_price,status,folder_id,close_at) VALUES (1,'Example','2D',25,'closed',1,'2020-01-01T00:00:00Z');

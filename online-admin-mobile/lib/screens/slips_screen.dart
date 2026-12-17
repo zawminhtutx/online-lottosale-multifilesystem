@@ -140,6 +140,43 @@ class _SlipListState extends State<SlipList> with AutomaticKeepAliveClientMixin 
     await SharePlus.instance.share(ShareParams(text: b.toString()));
   }
 
+  Widget _slipAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+    Color? color,
+  }) {
+    final enabled = onPressed != null;
+    final foreground = enabled ? (color ?? const Color(0xFF4338CA)) : Colors.grey.shade400;
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: foreground, size: 20),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -252,36 +289,116 @@ class _SlipListState extends State<SlipList> with AutomaticKeepAliveClientMixin 
           child: shown.isEmpty
               ? const EmptyView('စလစ် မရှိပါ')
               : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
                   itemCount: shown.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (ctx, i) {
                     final s = shown[i];
                     final (label, color) = ticketStatus[s['status']] ?? ('${s['status']}', Colors.grey);
                     final win = asInt(s['win_amount']);
-                    return ListTile(
-                      onTap: () => _open(s),
-                      contentPadding: const EdgeInsets.only(left: 16, right: 4),
-                      // can_manage 0: a slip seen through view-all (outside the caller's tree): no actions.
-                      trailing: s['status'] == 'active' && s['can_manage'] != 0
-                          ? Row(mainAxisSize: MainAxisSize.min, children: [
-                              IconButton(icon: const Icon(Icons.edit, color: Colors.indigo), tooltip: 'ပြင်ရန်', onPressed: () => _open(s, edit: true)),
-                              IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), tooltip: 'ဖျက်ရန်', onPressed: () => _delete(s)),
-                            ])
-                          : null,
-                      title: Row(children: [
-                        Text(displaySlipNo(s), style: const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(width: 6),
-                        StatusChip(label, color),
-                        const Spacer(),
-                        Text(session.money(asInt(s['net_amount'])), style: const TextStyle(fontWeight: FontWeight.w800)),
-                      ]),
-                      subtitle: Row(children: [
-                        Expanded(
-                          child: Text('${s['username']} · ${widget.termId == null ? '${s['term_description']} · ' : ''}${dateTime(s['created_at'])}',
-                              style: const TextStyle(fontSize: 11.5), overflow: TextOverflow.ellipsis),
+                    final canManage = s['status'] == 'active' && s['can_manage'] != 0;
+                    return Card(
+                      elevation: 0,
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: Colors.grey.shade200),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                        child: Column(
+                          children: [
+                            InkWell(
+                              onTap: () => _open(s),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 3),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          displaySlipNo(s),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                        if (s['status'] != 'active') ...[
+                                          const SizedBox(width: 6),
+                                          StatusChip(label, color),
+                                        ],
+                                        const Spacer(),
+                                        Text(
+                                          '${asInt(s['total_units'])}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${s['username']} · ${widget.termId == null ? '${s['term_description']} · ' : ''}${dateTime(s['created_at'])}',
+                                            style: const TextStyle(fontSize: 11.5),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        Text(
+                                          session.money(asInt(s['net_amount'])),
+                                          style: const TextStyle(fontWeight: FontWeight.w800),
+                                        ),
+                                        if (win > 0) ...[
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            '+${session.money(win)}',
+                                            style: const TextStyle(
+                                              color: Color(0xFF059669),
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Divider(height: 14),
+                            Row(
+                              children: [
+                                _slipAction(
+                                  icon: Icons.visibility_outlined,
+                                  label: 'ကြည့်',
+                                  onPressed: () => _open(s),
+                                ),
+                                _slipAction(
+                                  icon: Icons.send_outlined,
+                                  label: 'ပို့',
+                                  onPressed: () => _send([s]),
+                                ),
+                                _slipAction(
+                                  icon: Icons.edit_outlined,
+                                  label: 'ပြင်',
+                                  onPressed: canManage ? () => _open(s, edit: true) : null,
+                                ),
+                                _slipAction(
+                                  icon: Icons.delete_outline,
+                                  label: 'ဖျက်',
+                                  color: Colors.red,
+                                  onPressed: canManage ? () => _delete(s) : null,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        if (win > 0) Text('+${session.money(win)}', style: const TextStyle(color: Color(0xFF059669), fontWeight: FontWeight.w800, fontSize: 12)),
-                      ]),
+                      ),
                     );
                   },
                 ),
@@ -331,11 +448,22 @@ class _SlipDetailSheetState extends State<SlipDetailSheet> {
     }
   }
 
-  // ပြင်ရန်: each line's units can be lowered (0 removes the line); the server refunds the
-  // difference and logs the change for the user. Raising units is not allowed (that is a new slip).
+  // ပြင်ရန်: grouped lines are shown individually and become plain lines when changed. Every line
+  // can change its number, units and discount; the server charges or refunds the net difference.
   Future<void> _edit() async {
     final items = (t!['items'] as List).cast<Map>();
-    final ctrls = {for (final i in items) asInt(i['id']): TextEditingController(text: '${i['units']}')};
+    final numberCtrls = {
+      for (final i in items)
+        asInt(i['id']): TextEditingController(text: '${i['number']}'),
+    };
+    final unitCtrls = {
+      for (final i in items)
+        asInt(i['id']): TextEditingController(text: '${i['units']}'),
+    };
+    final discountCtrls = {
+      for (final i in items)
+        asInt(i['id']): TextEditingController(text: '${i['discount']}'),
+    };
     String? err;
     final ok = await showDialog<bool>(
       context: context,
@@ -345,7 +473,7 @@ class _SlipDetailSheetState extends State<SlipDetailSheet> {
           content: SizedBox(
             width: double.maxFinite,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('ယူနစ် လျှော့နိုင်သည် (0 = ထိုလိုင်း ဖျက်)။ လျော့သွားသော ငွေကို ကစားသူထံ ပြန်အမ်းမည်။',
+              Text('Group ပါသော စလစ်များကို အကွက်တစ်ကွက်ချင်း ခွဲပြထားသည်။ 0 unit = ထိုလိုင်း ဖျက်။ ပြောင်းလဲသည့် ငွေကို wallet မှာ charge / refund ပြန်ညှိမည်။',
                   style: TextStyle(fontSize: 12.5, color: Colors.grey[700])),
               const SizedBox(height: 8),
               Flexible(
@@ -354,16 +482,35 @@ class _SlipDetailSheetState extends State<SlipDetailSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(children: [
-                        Expanded(child: Text('${i['number']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-                        Text('/ ${i['units']}  ', style: TextStyle(color: Colors.grey[600])),
                         SizedBox(
-                          width: 80,
+                          width: 72,
                           child: TextField(
-                            controller: ctrls[asInt(i['id'])],
+                            controller: numberCtrls[asInt(i['id'])],
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            textAlign: TextAlign.center,
+                            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), labelText: 'ဂဏန်း'),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: unitCtrls[asInt(i['id'])],
                             keyboardType: TextInputType.number,
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             textAlign: TextAlign.right,
-                            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), suffixText: 'u'),
+                            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), labelText: 'Unit'),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        SizedBox(
+                          width: 82,
+                          child: TextField(
+                            controller: discountCtrls[asInt(i['id'])],
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'\d*\.?\d*'))],
+                            textAlign: TextAlign.right,
+                            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), labelText: 'Discount %'),
                           ),
                         ),
                       ]),
@@ -378,9 +525,12 @@ class _SlipDetailSheetState extends State<SlipDetailSheet> {
             FilledButton(
               onPressed: () {
                 for (final i in items) {
-                  final v = int.tryParse(ctrls[asInt(i['id'])]!.text);
-                  if (v == null || v > asInt(i['units'])) {
-                    setDialog(() => err = '${i['number']} — ယူနစ် 0 မှ ${i['units']} အထိသာ');
+                  final lineId = asInt(i['id']);
+                  final number = numberCtrls[lineId]!.text.trim();
+                  final units = int.tryParse(unitCtrls[lineId]!.text);
+                  final discount = double.tryParse(discountCtrls[lineId]!.text);
+                  if (number.length != '${i['number']}'.length || units == null || discount == null || discount < 0 || discount > 100) {
+                    setDialog(() => err = '${i['number']} — ဂဏန်း၊ Unit နှင့် Discount (0–100) ကိုမှန်ကန်စွာထည့်ပါ');
                     return;
                   }
                 }
@@ -395,7 +545,15 @@ class _SlipDetailSheetState extends State<SlipDetailSheet> {
     if (ok != true || !mounted) return;
     final changes = [
       for (final i in items)
-        if (int.parse(ctrls[asInt(i['id'])]!.text) != asInt(i['units'])) {'id': asInt(i['id']), 'units': int.parse(ctrls[asInt(i['id'])]!.text)},
+        if (numberCtrls[asInt(i['id'])]!.text.trim() != '${i['number']}' ||
+            int.parse(unitCtrls[asInt(i['id'])]!.text) != asInt(i['units']) ||
+            double.parse(discountCtrls[asInt(i['id'])]!.text) != (i['discount'] as num).toDouble())
+          {
+            'id': asInt(i['id']),
+            'number': numberCtrls[asInt(i['id'])]!.text.trim(),
+            'units': int.parse(unitCtrls[asInt(i['id'])]!.text),
+            'discount': double.parse(discountCtrls[asInt(i['id'])]!.text),
+          },
     ];
     if (changes.isEmpty) return;
     setState(() => busy = true);
@@ -403,9 +561,13 @@ class _SlipDetailSheetState extends State<SlipDetailSheet> {
       final before = asInt(t!['net_amount']);
       final saved = Map<String, dynamic>.from(await Api.instance.patch('/tickets/${widget.ticketId}/items', {'items': changes}) as Map);
       if (!mounted) return;
-      final refund = saved['status'] == 'cancelled' ? before : before - asInt(saved['net_amount']);
+      final difference = saved['status'] == 'cancelled' ? before : before - asInt(saved['net_amount']);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('စလစ် ပြင်ပြီး · ${context.read<Session>().money(refund)} Ks ပြန်အမ်းပြီး'),
+        content: Text(
+          difference >= 0
+              ? 'စလစ် ပြင်ပြီး · ${context.read<Session>().money(difference)} Ks ပြန်အမ်းပြီး'
+              : 'စလစ် ပြင်ပြီး · ${context.read<Session>().money(-difference)} Ks ထပ်နှုတ်ပြီး',
+        ),
         backgroundColor: Colors.teal,
       ));
       Navigator.pop(context, true);

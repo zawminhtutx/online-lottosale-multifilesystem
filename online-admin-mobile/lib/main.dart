@@ -34,19 +34,36 @@ class AdminApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: look.seed),
         useMaterial3: true,
         scaffoldBackgroundColor: look.scaffold,
-        appBarTheme: const AppBarTheme(backgroundColor: Colors.white, surfaceTintColor: Colors.white, elevation: .5, centerTitle: false),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          elevation: .5,
+          centerTitle: false,
+        ),
       ),
-      // Responsive: on tablets / landscape the whole app is a centred column at most 1100 wide,
-      // and very large system font sizes are capped so labels and cards don't overflow.
+      // Portrait stays phone-width on tablets so forms and cards keep their intended layout.
+      // Games need the entire display in landscape, including on tablets.
       builder: (context, child) {
         final media = MediaQuery.of(context);
+        final landscape = media.size.width > media.size.height;
+        final contentWidth = landscape
+            ? media.size.width
+            : (media.size.width > 480 ? 480.0 : media.size.width);
         return ColoredBox(
           color: look.outer,
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
+              constraints: landscape
+                  ? const BoxConstraints()
+                  : const BoxConstraints(maxWidth: 480),
               child: MediaQuery(
-                data: media.copyWith(textScaler: media.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.3)),
+                data: media.copyWith(
+                  size: Size(contentWidth, media.size.height),
+                  textScaler: media.textScaler.clamp(
+                    minScaleFactor: 0.9,
+                    maxScaleFactor: 1.3,
+                  ),
+                ),
                 child: child ?? const SizedBox.shrink(),
               ),
             ),
@@ -56,8 +73,8 @@ class AdminApp extends StatelessWidget {
       home: !session.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : session.user == null
-              ? const WelcomeScreen()
-              : const HomeScreen(),
+          ? const WelcomeScreen()
+          : const HomeScreen(),
     );
   }
 }

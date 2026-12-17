@@ -59,6 +59,10 @@
                 </TabItem.Header>
                 <v:ReportsView x:Name="ReportsScreen"/>
             </TabItem>
+            <TabItem x:Name="SlipsTab" Style="{StaticResource TopTab}">
+                <TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A1;" FontFamily="{StaticResource IconFont}" Margin="0,0,6,0"/><TextBlock Text="စလစ်များ"/></StackPanel></TabItem.Header>
+                <v:SlipsView x:Name="SlipsScreen"/>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

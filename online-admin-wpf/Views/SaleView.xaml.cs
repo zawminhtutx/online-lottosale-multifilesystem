@@ -113,7 +113,7 @@ public partial class SaleView : UserControl
     void CustomerBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
-        CustomerBox.IsDropDownOpen = false;
+        if (sender is ComboBox box) box.IsDropDownOpen = false;
         FocusAll(NumberBox);
         e.Handled = true;
     }
@@ -208,7 +208,12 @@ public partial class SaleView : UserControl
 
     void LedgerList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Back && _ledgerFind.Length > 0 && Vm is not null)
+        if (e.Key == Key.Enter)
+        {
+            FocusAll(NumberBox);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Back && _ledgerFind.Length > 0 && Vm is not null)
         {
             _ledgerFind = _ledgerFind[..^1];
             _ledgerFindAt = Environment.TickCount64;
@@ -220,8 +225,15 @@ public partial class SaleView : UserControl
 
     void CartGrid_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None) return;
-        if (DeleteSelectedRows()) e.Handled = true;
+        if (e.Key == Key.Enter)
+        {
+            FocusAll(NumberBox);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None && DeleteSelectedRows())
+            e.Handled = true;
     }
 
     bool DeleteSelectedRows()

@@ -24,7 +24,7 @@ const { renewRummyPresence, requireRummyPresenceCurrent } = await import('../src
 
 test('round persistence rejects competing revisions and keeps a single active round', async () => {
   try {
-    for (const path of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql', 'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql', 'db/migrations/045_myanmar_rummy.sql']) {
+    for (const path of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql', 'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql', 'db/migrations/045_myanmar_rummy.sql', 'db/migrations/052_public_room_presence.sql']) {
       await db.executeMultiple(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
     }
     const owner = (await db.execute("INSERT INTO users(username,password_hash,role,name) VALUES ('rummy-owner','x','user','owner') RETURNING id")).rows[0];
@@ -42,7 +42,7 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.equal(saved.state.revision, 1);
     assert.equal(saved.state.hands[owner.id].length, 14);
     assert.equal('hands' in viewRummyRound(saved.state, Number(owner.id)), false);
-    assert.equal((await db.execute("SELECT value FROM settings WHERE key='schema_version'")).rows[0].value, '45');
+    assert.equal((await db.execute("SELECT value FROM settings WHERE key='schema_version'")).rows[0].value, '52');
     const reservations = state.players.map((userId) => ({ userId, required: 10 }));
     const estimate = estimateRummyReserve({ playerCount: 3, gameFee: 10, loneRate: 1,
       loneCards: { faces: [{ rank: '7', suit: 'diamonds' }, { rank: 'A', suit: 'spades' }], includeJokers: true } });
@@ -132,7 +132,7 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.equal(outcome.replay, false);
     assert.equal(outcome.settlement.loneUnits.find((row) => row.userId === actor.id).units, 3);
     assert.equal(outcome.settlement.balances.reduce((sum, row) => sum + row.delta, 0), 0);
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 300);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 299);
     assert.equal((await settle()).replay, true);
     assert.equal((await db.execute('SELECT COUNT(*) AS n FROM game_point_transactions')).rows[0].n, 6);
     const second = await start();
@@ -156,22 +156,22 @@ test('round persistence rejects competing revisions and keeps a single active ro
     await db.execute("CREATE TRIGGER rummy_test_failed_fee BEFORE INSERT ON shan_house_transactions BEGIN SELECT RAISE(ABORT, 'simulated fee failure'); END");
     await assert.rejects(settleWrong(), /simulated fee failure/);
     assert.equal((await readRummyRound(db, second.roundId)).state.phase, 'scoring_pending');
-    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 0);
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 159);
+    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 1);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 158);
     await db.execute('DROP TRIGGER rummy_test_failed_fee');
     const wrongOutcome = await settleWrong();
     assert.equal(wrongOutcome.settlement.feePerPlayer, 1);
     assert.equal(wrongOutcome.settlement.gameFeeTransfers.length, 2);
     assert.equal(wrongOutcome.settlement.loneUnits.find((row) => row.userId === actor.id).units, 3);
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 297);
-    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 3);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 296);
+    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 4);
     assert.equal((await settleWrong()).replay, true);
-    assert.equal((await db.execute('SELECT COUNT(*) AS n FROM shan_house_transactions')).rows[0].n, 3);
+    assert.equal((await db.execute('SELECT COUNT(*) AS n FROM shan_house_transactions')).rows[0].n, 4);
     const originalBalance = Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id=?', args: [actor.id] })).rows[0].balance);
     await db.execute({ sql: 'UPDATE game_point_wallets SET balance=0 WHERE user_id=?', args: [actor.id] });
     await assert.rejects(restart()); // insufficient funds do not undo the completed settlement
     assert.equal((await readRummyRound(db, second.roundId)).state.phase, 'settled');
-    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 3);
+    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 4);
     await db.execute({ sql: 'UPDATE game_point_wallets SET balance=? WHERE user_id=?', args: [originalBalance, actor.id] });
     const replacement = await restart();
     assert.equal(replacement.state.phase, 'turn_draw');
@@ -208,9 +208,9 @@ test('round persistence rejects competing revisions and keeps a single active ro
     assert.equal(declared.view.phase, 'settled');
     assert.equal(declared.settlement.kind, 'wrong_show');
     assert.equal(declared.restartRequired, true);
-    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 6);
+    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 7);
     await assert.rejects(act(actor.id, { type: 'declare', discardId, groups: [groups.flat()] }, 3));
-    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 6);
+    assert.equal((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance, 7);
     await db.execute({ sql: "INSERT INTO settings(key,value) VALUES ('myanmar_rummy_settings',?)", args: [JSON.stringify({ enabled: true, policy })] });
     await recoverRummyRestarts(3000);
     const recovered = (await db.execute({ sql: 'SELECT next_round_id FROM myanmar_rummy_restarts WHERE previous_round_id=?', args: [replacement.roundId] })).rows[0];

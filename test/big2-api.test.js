@@ -23,11 +23,11 @@ before(async () => {
   for (const file of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql',
     'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql',
     'db/migrations/033_shan_presence.sql', 'db/migrations/034_game_points.sql',
-    'db/migrations/035_shan_minimum_points.sql', 'db/migrations/042_big2.sql']) {
+    'db/migrations/035_shan_minimum_points.sql', 'db/migrations/042_big2.sql',
+    'db/migrations/052_public_room_presence.sql']) {
     await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
-  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   // With the ledger on, the house's cut of a win is recorded rather than quietly dropped.
   await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_house_ledger_enabled', '1')");
   for (const name of ['big2-one', 'big2-two', 'big2-three']) {

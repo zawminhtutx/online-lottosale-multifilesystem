@@ -16,7 +16,8 @@ public sealed class Session
     {
         Folder = folder;
         FolderTerms = [.. terms];
-        ActiveTerm = terms.FirstOrDefault(t => t.Status == "open") ?? terms.FirstOrDefault();
+        // Older files used "active" before the server status was renamed to "open".
+        ActiveTerm = terms.FirstOrDefault(IsOpenTerm);
         WorkspaceChanged?.Invoke();
     }
 
@@ -30,8 +31,11 @@ public sealed class Session
     public void ReplaceFolderTerms(IReadOnlyList<TermDto> terms)
     {
         FolderTerms = [.. terms];
-        if (ActiveTerm is { } cur)
-            ActiveTerm = terms.FirstOrDefault(t => t.Id == cur.Id) ?? ActiveTerm;
+        // A changed file may no longer have an open term.  Never retain a closed/draft term as
+        // the sales workspace, otherwise Sale and Purchase would look usable but reject saving.
+        ActiveTerm = ActiveTerm is { } cur
+            ? terms.FirstOrDefault(t => t.Id == cur.Id && IsOpenTerm(t)) ?? terms.FirstOrDefault(IsOpenTerm)
+            : terms.FirstOrDefault(IsOpenTerm);
         WorkspaceChanged?.Invoke();
     }
 
@@ -42,6 +46,8 @@ public sealed class Session
     public bool IsUser => User.Role == "user";
     public bool IsUpline => User.Role is "admin" or "master" or "agent";
     public bool NeedsFolder => IsUpline;
+
+    public static bool IsOpenTerm(TermDto term) => term.Status is "open" or "active";
 
     public string TermsPath =>
         IsUser ? "api/terms?status=open"

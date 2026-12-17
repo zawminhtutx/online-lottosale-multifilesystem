@@ -19,7 +19,6 @@ test('Telegram settings stay private to their master and never return the token'
   try {
     for (const file of ['../db/schema.sql', '../db/seed.sql']) await db.executeMultiple(readFileSync(new URL(file, import.meta.url), 'utf8'));
     await applyLateUserColumns(db);
-    await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
     const make = async (username, role, parentId = null) => (await db.execute({ sql: "INSERT INTO users(username,password_hash,role,name,parent_id) VALUES (?,'x',?,?,?) RETURNING id,role", args: [username, role, username, parentId] })).rows[0];
     const a = await make('master-a', 'master'), b = await make('master-b', 'master');
     const agent = await make('agent-a', 'agent', a.id);

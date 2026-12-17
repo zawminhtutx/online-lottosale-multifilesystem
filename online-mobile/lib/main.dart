@@ -41,17 +41,24 @@ class OnlineLottoApp extends StatelessWidget {
         ),
       ),
       // Signing out (or an expired token) swaps the whole navigator back to Login.
-      // Responsive: on tablets / landscape the whole app is a centred column at most 1100 wide,
-      // and very large system font sizes are capped so labels and cards don't overflow.
+      // Portrait stays phone-width on tablets so forms and cards keep their intended layout.
+      // Games need the entire display in landscape, including on tablets.
       builder: (context, child) {
         final media = MediaQuery.of(context);
+        final landscape = media.size.width > media.size.height;
+        final contentWidth = landscape
+            ? media.size.width
+            : (media.size.width > 480 ? 480.0 : media.size.width);
         return ColoredBox(
           color: const Color(0xFFE2E8F0),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
+              constraints: landscape
+                  ? const BoxConstraints()
+                  : const BoxConstraints(maxWidth: 480),
               child: MediaQuery(
                 data: media.copyWith(
+                  size: Size(contentWidth, media.size.height),
                   textScaler: media.textScaler.clamp(
                     minScaleFactor: 0.9,
                     maxScaleFactor: 1.3,

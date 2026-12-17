@@ -107,16 +107,16 @@ public partial class DashboardViewModel : ObservableObject
         var pick = _session.ActiveTerm is { } current
             ? Terms.FirstOrDefault(t => t.Id == current.Id)
             : null;
-        pick ??= Terms.FirstOrDefault(t => t.Status == "open") ?? Terms.FirstOrDefault();
+        pick ??= Terms.FirstOrDefault(Session.IsOpenTerm) ?? Terms.FirstOrDefault();
         SelectedTerm = pick;
         _syncing = false;
-        OpenTerms = Terms.Count(t => t.Status == "open").ToString();
+        OpenTerms = Terms.Count(Session.IsOpenTerm).ToString();
         if (pick is not null) _session.SetActiveTerm(pick);
     }
 
     // The dashboard selector is the sales workspace selector.  A draft term has not been
     // activated yet, so it must be opened from the Terms screen first—not picked here.
-    bool VisibleTerm(TermDto t) => t.Status == "open";
+    bool VisibleTerm(TermDto t) => Session.IsOpenTerm(t);
 
     [RelayCommand]
     public async Task LoadAsync()

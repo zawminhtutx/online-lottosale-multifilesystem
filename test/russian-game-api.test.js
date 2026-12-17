@@ -45,7 +45,6 @@ before(async () => {
     await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
-  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   // With the ledger on, the house's cut of a win is recorded rather than quietly dropped, and the
   // house wallet can fund a bot's hold (services/russian-bot.js).
   await db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shan_house_ledger_enabled', '1')");

@@ -59,12 +59,14 @@ router.get('/', async (req, res) => {
     await all(
       db,
       // folder_id / folder_name: the term's ဖိုင် (the user app filters slips by folder, then term).
-      `SELECT t.*, u.username, u.name AS user_name, tm.description AS term_description, tm.game, tm.unit_price,
+      `SELECT t.*, u.username, u.name AS user_name, u.balance AS user_balance,
+              a.username AS agent_username, tm.description AS term_description, tm.game, tm.unit_price,
               tm.folder_id, f.name AS folder_name,
               (SELECT COALESCE(SUM(units), 0) FROM ticket_items WHERE ticket_id = t.id) AS total_units,
               (SELECT status FROM slip_cancel_requests WHERE ticket_id = t.id ORDER BY id DESC LIMIT 1) AS cancel_request,
               CASE WHEN ${own.sql} THEN 1 ELSE 0 END AS can_manage
        FROM tickets t JOIN users u ON u.id = t.user_id JOIN terms tm ON tm.id = t.term_id
+       LEFT JOIN users a ON a.id = t.agent_id
        LEFT JOIN term_folders f ON f.id = tm.folder_id
        WHERE ${where.join(' AND ')} ORDER BY t.id DESC LIMIT ?`,
       [...own.args, ...args, q.limit]
@@ -116,12 +118,21 @@ router.post('/:id/cancel', async (req, res) => {
   broadcast('tickets', { term_id: ticket.term_id });
 });
 
-// Admin, or the master above the slip's owner: lower lines' units (0 removes the line) on an
-// active slip before results; the difference is refunded. Body: { items: [{ id, units }] } with
-// ticket_items ids.
+// Admin, or the master above the slip's owner: edit an active slip's individual lines before
+// results. Grouped lines are automatically split when any of their fields changes. Body:
+// { items: [{ id, number?, units, discount? }] } with ticket_items ids.
 router.patch('/:id/items', requireRole('admin', 'master'), async (req, res) => {
   const { items } = z
-    .object({ items: z.array(z.object({ id: id, units: z.number().int().min(0) })).min(1) })
+    .object({
+      items: z.array(z.object({
+        id: id,
+        number: z.string().regex(/^\d{1,3}$/).optional(),
+        units: z.number().int().min(0),
+        discount: z.number().min(0).max(100).optional(),
+        // A group may be split without changing its values, from the desktop detail table.
+        ungroup: z.boolean().optional(),
+      })).min(1),
+    })
     .parse(req.body);
   const ticket = await editTicketItems(req.user, id.parse(req.params.id), items);
   res.json(ticket);

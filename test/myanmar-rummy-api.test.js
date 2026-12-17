@@ -19,11 +19,11 @@ test('rummy API uses authenticated participants, server policy and private views
   try {
     for (const file of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql',
       'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql',
-      'db/migrations/034_game_points.sql', 'db/migrations/045_myanmar_rummy.sql']) {
+      'db/migrations/034_game_points.sql', 'db/migrations/045_myanmar_rummy.sql',
+      'db/migrations/052_public_room_presence.sql']) {
       await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
     }
     await applyLateUserColumns(db);
-    await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
     const users = [];
     for (let i = 0; i < 5; i++) {
       const role = i === 0 ? 'admin' : 'user';

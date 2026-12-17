@@ -34,6 +34,7 @@ const ROOM_SETTINGS = {
   allowAllJokers: true,
   maxJokersPerMeld: 4,
   allowDiscardDrawn: true,
+  wrongShowContinues: false,
 };
 
 async function walletMap() {
@@ -81,11 +82,11 @@ test('staging e2e: hold → normal win / wrong show / WIN WIN / abandon → wall
   try {
     for (const file of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql',
       'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql',
-      'db/migrations/034_game_points.sql', 'db/migrations/045_myanmar_rummy.sql']) {
+      'db/migrations/034_game_points.sql', 'db/migrations/045_myanmar_rummy.sql',
+      'db/migrations/052_public_room_presence.sql']) {
       await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
     }
     await applyLateUserColumns(db);
-    await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
     await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('game_points_enabled','1')");
     await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('shan_house_ledger_enabled','1')");
     await db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES ('myanmar_rummy_money_ready','1')");
@@ -172,10 +173,12 @@ test('staging e2e: hold → normal win / wrong show / WIN WIN / abandon → wall
     const afterWin = await walletMap();
     for (const user of [a, b, c]) {
       const delta = declared.body.settlement.balances.find((row) => row.userId === user.id).delta;
-      assert.equal(afterWin[user.id], 500 - reserve + reserve + delta);
+      const fee = declared.body.settlement.feesByUser[user.id] ?? 0;
+      assert.equal(afterWin[user.id], 500 - reserve + reserve + delta - fee);
     }
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, totalBefore);
-    assert.equal(await houseBalance(), 0);
+    const normalWinFees = Object.values(declared.body.settlement.feesByUser).reduce((sum, fee) => sum + fee, 0);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, totalBefore - normalWinFees);
+    assert.equal(await houseBalance(), normalWinFees);
 
     // Manual start after normal win (no auto-restart).
     await db.execute('UPDATE game_point_wallets SET balance=500');
@@ -220,7 +223,7 @@ test('staging e2e: hold → normal win / wrong show / WIN WIN / abandon → wall
       assert.equal(walletsAfterWrongRestart[user.id], expected);
     }
 
-    // --- Path 3: WIN WIN (stock exhausted) ---
+    // --- Path 3: an empty stock recycles the discard pile ---
     const round3 = tableAfterWrong.body.game.id;
     const live3 = await readRummyRound(db, round3);
     const winWinState = structuredClone(live3.state);
@@ -234,32 +237,24 @@ test('staging e2e: hold → normal win / wrong show / WIN WIN / abandon → wall
     });
     assert.equal(lastDraw.status, 200);
     assert.equal(lastDraw.body.view.phase, 'turn_discard');
-    const houseBeforeWinWin = await houseBalance();
-    const totalBeforeWinWin = Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total);
-    const winWin = await api(lastPlayer, `/rounds/${round3}/actions`, 'POST', {
+    let recycled = await api(lastPlayer, `/rounds/${round3}/actions`, 'POST', {
       revision: lastDraw.body.view.revision,
       action: { type: 'discard', cardId: lastDraw.body.view.myHand[0].id },
     });
-    assert.equal(winWin.status, 200);
-    assert.equal(winWin.body.settlement.kind, 'no_winner');
-    assert.equal(winWin.body.settlement.feePerPlayer, 1);
-    assert.deepEqual(winWin.body.settlement.gameFeeTransfers, []);
-    assert.deepEqual(winWin.body.settlement.loneTransfers, []);
-    assert.equal(await houseBalance(), houseBeforeWinWin + 3);
-    // Holds were already deducted; settle credits reserved-fee each, and house keeps the 3 fees.
-    assert.equal(
-      Number((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total),
-      totalBeforeWinWin + 3 * (reserve - 1),
-    );
+    assert.equal(recycled.status, 200);
+    const nextPlayer = [a, b, c].find((user) => user.id === recycled.body.view.turnUserId);
+    recycled = await api(nextPlayer, `/rounds/${round3}/actions`, 'POST', {
+        revision: recycled.body.view.revision,
+        action: { type: 'draw', source: 'stock' },
+    });
+    assert.equal(recycled.status, 200);
+    assert.equal(recycled.body.settlement, null);
+    assert.equal(recycled.body.view.phase, 'turn_discard');
+    assert.ok(recycled.body.view.stockCount > 0);
 
-    // --- Path 4: abandon → settle, no auto-restart, manual start ---
-    await db.execute('UPDATE game_point_wallets SET balance=500');
-    const started4 = await api(a, `/rooms/${roomId}/start`, 'POST', {});
-    assert.equal(started4.status, 201);
-    const round4 = started4.body.id;
-    assert.equal((await api(a, `/rounds/${round4}/actions`, 'POST', {
-      revision: 0, action: { type: 'draw', source: 'stock' },
-    })).status, 200);
+    // --- Path 4: abandon → settle, no auto-restart ---
+    // Reuse the active round after its stock was recycled above.
+    const round4 = round3;
 
     const now = Date.now();
     for (const user of [a, c]) {

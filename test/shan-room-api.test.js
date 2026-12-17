@@ -53,7 +53,6 @@ before(async () => {
     await db.executeMultiple(readFileSync(new URL(path, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
-  await db.execute('ALTER TABLE users ADD COLUMN dealer INTEGER NOT NULL DEFAULT 0');
   await enablePointFixture(db);
   // After the point fixture: migration 035 in it rebuilds shan_banker_turns by `SELECT *`,
   // so the turn's top-up column is added once that rebuild is behind us.

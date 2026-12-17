@@ -19,7 +19,7 @@ const { rummyDiscardRestriction } = await import('../src/games/myanmar-rummy/dis
 
 test('public seats replace bots, and funded bots play and settle atomically', async () => {
   try {
-    for (const p of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql', 'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql', 'db/migrations/045_myanmar_rummy.sql']) {
+    for (const p of ['db/schema.sql', 'db/seed.sql', 'db/migrations/030_shan_rooms.sql', 'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql', 'db/migrations/045_myanmar_rummy.sql', 'db/migrations/052_public_room_presence.sql']) {
       await db.executeMultiple(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
     }
     await db.execute('CREATE TABLE game_point_wallets (user_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0, updated_at TEXT)');

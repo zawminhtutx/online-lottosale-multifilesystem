@@ -72,7 +72,7 @@ router.get('/transactions', async (req, res) => {
 // ---------------------------------------------------------------- ငွေ Transfer (float)
 //
 // Every account runs on a float: the money the account above it has handed it. The admin keeps its
-// masters on one, a master its own agents and users, an agent its users ("ထည့်ပေးထားသော ငွေ").
+// masters on one, a master its directly-created agents and users, an agent its users ("ထည့်ပေးထားသော ငွေ").
 // A balance then drifts with what its tree wins and loses. ငွေ Transfer squares it back onto the
 // float — what sits over it is taken back, what is short is topped up — so it starts the next round
 // with exactly the amount it was given.
@@ -92,32 +92,23 @@ const parseDays = (value) => [...new Set(String(value ?? '').split(',').map(Numb
 
 // The accounts [actor] tops up, with their float and their balance. The admin's are its masters
 // (its cash only moves in and out of those, see above). An agent has only its direct users. A
-// master can settle every agent and user in its tree. A nested user's float includes cash from its
-// immediate agent and any cash the master handed it directly.
+// master can settle only its directly-created agents and users. An agent can settle only its
+// direct users. This deliberately keeps an agent's users out of the master's Transfer list.
 function floatRows(client, actor) {
   const admin = actor.role === 'admin';
-  const master = actor.role === 'master';
   const sum = admin
     ? `SELECT SUM(w.amount) FROM wallet_transactions w
          WHERE w.user_id = u.id AND w.float_reset = 0 AND w.type IN ('deposit', 'withdraw')`
     : `SELECT SUM(w.amount) FROM wallet_transactions w
-         WHERE w.user_id = u.id AND w.float_reset = 0 AND w.counterparty_id ${master ? 'IN (u.parent_id, ?)' : '= ?'}
+         WHERE w.user_id = u.id AND w.float_reset = 0 AND w.counterparty_id = ?
            AND w.type IN ('transfer_in', 'transfer_out')`;
-  const tree = `WITH RECURSIVE sub(id) AS (
-    SELECT id FROM users WHERE parent_id = ?
-    UNION ALL
-    SELECT u.id FROM users u JOIN sub s ON u.parent_id = s.id
-  )`;
   const where = admin
     ? `u.role = 'master'`
-    : master
-      ? `u.id IN (SELECT id FROM sub) AND u.role <> 'admin'`
-      : `u.parent_id = ? AND u.role <> 'admin'`;
-  const args = admin ? [] : master ? [actor.id, actor.id] : [actor.id, actor.id];
+    : `u.parent_id = ? AND u.role <> 'admin'`;
+  const args = admin ? [] : [actor.id, actor.id];
   return all(
     client,
-    `${master ? tree : ''}
-     SELECT u.id, u.username, u.name, u.name_mm, u.role, u.status, u.balance, u.unlimited,
+    `SELECT u.id, u.username, u.name, u.name_mm, u.role, u.status, u.balance, u.unlimited,
             COALESCE((${sum}), 0) AS float_amount
      FROM users u WHERE ${where} AND u.status <> 'closed'
      ORDER BY CASE u.role WHEN 'master' THEN 0 WHEN 'agent' THEN 1 ELSE 2 END, u.username`,

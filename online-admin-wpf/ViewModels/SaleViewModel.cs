@@ -66,7 +66,6 @@ public partial class SaleViewModel : ObservableObject
     [ObservableProperty] TermDto? _selectedTerm;
     [ObservableProperty] BetTypeDto? _ledgerType;
     [ObservableProperty] string _customerId = "";
-    [ObservableProperty] string _purchaseNote = "";
     [ObservableProperty] string _numberText = "";
     [ObservableProperty] string _unitText = "";
     [ObservableProperty] string _discountText = "0";
@@ -162,7 +161,7 @@ public partial class SaleViewModel : ObservableObject
             CustomerId = SelectedCustomer?.Username ?? "";
             if (IsBuy && SelectedCustomer is null) Show("user dealer(ဒိုင်) ထည့်ပါ", true);
             var pick = _session.ActiveTerm
-                ?? _session.FolderTerms.FirstOrDefault(t => t.Status == "open")
+                ?? _session.FolderTerms.FirstOrDefault(Session.IsOpenTerm)
                 ?? (_session.IsUser ? null : _session.FolderTerms.FirstOrDefault());
             if (pick is not null) await ApplyTermAsync(pick);
             else PickFirstType();
@@ -313,7 +312,10 @@ public partial class SaleViewModel : ObservableObject
             NumberList = parsed.Numbers.ToList(),
             Unit = unit,
         };
-        ApplyStatus(row);
+        // An အဝယ် is entered directly against the outside dealer.  It is not another sale, so
+        // do not run the sale-side break / ကျွံ check while adding it to the card.
+        if (!IsBuy) ApplyStatus(row);
+        else { row.Status = ""; row.Over = false; }
         CartRows.Add(row);
         Sounds.Play(row.Over ? Sound.BreakLimit : Sound.DigitEntry);
         CartScrollRequested?.Invoke(row);
@@ -369,13 +371,14 @@ public partial class SaleViewModel : ObservableObject
                 {
                     BetTypeId = l.BetTypeId,
                     Number = n,
-                    Units = l.Unit,
+                    // An အဝယ် is a lay-off entry.  It offsets the sale ledger, so persist its
+                    // unit as a negative value rather than looking like another sold line.
+                    Units = -l.Unit,
                 })).ToList();
                 await _session.Api.PostAsync<object>($"api/terms/{SelectedTerm.Id}/purchases", new PurchaseRequest
                 {
                     Items = items,
                     DealerId = SelectedCustomer!.Id,
-                    Note = string.IsNullOrWhiteSpace(PurchaseNote) ? null : PurchaseNote.Trim(),
                 });
             }
             else
@@ -396,7 +399,6 @@ public partial class SaleViewModel : ObservableObject
                 await _session.Api.PostAsync<object>("api/tickets", body);
             }
             CartRows.Clear();
-            if (IsBuy) PurchaseNote = "";
             RefreshCart();
             Sounds.Play(Sound.CheckOut);
             Show(IsBuy ? "အဝယ် သိမ်းပြီး" : "Save ပြီး", false);
@@ -545,7 +547,8 @@ public partial class SaleViewModel : ObservableObject
         foreach (var (number, units) in dialog.Rows)
         {
             var row = new CartRow { BetTypeId = type.Id, Type = type.Code, Input = number, NumberList = [number], Unit = units };
-            ApplyStatus(row);
+            if (!IsBuy) ApplyStatus(row);
+            else { row.Status = ""; row.Over = false; }
             CartRows.Add(row);
         }
         RefreshCart();

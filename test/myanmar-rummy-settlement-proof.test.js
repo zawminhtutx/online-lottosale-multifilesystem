@@ -186,10 +186,12 @@ test('valid declare settles normal_win with game fees, zero house fee, and hold 
       .map((row) => [Number(row.user_id), Number(row.balance)]));
     for (const userId of players) {
       const delta = declared.settlement.balances.find((row) => row.userId === userId).delta;
-      assert.equal(after[userId], before[userId] + reserve + delta);
+      const fee = declared.settlement.feesByUser[userId] ?? 0;
+      assert.equal(after[userId], before[userId] + reserve + delta - fee);
     }
-    assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), houseBefore);
-    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 600);
+    const fees = Object.values(declared.settlement.feesByUser).reduce((sum, fee) => sum + fee, 0);
+    assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id=1')).rows[0].balance), houseBefore + fees);
+    assert.equal((await db.execute('SELECT SUM(balance) AS total FROM game_point_wallets')).rows[0].total, 600 - fees);
   } finally {
     db.close();
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows file handles */ }

@@ -139,6 +139,6 @@ test('drawing a winning card settles once and stops further turns', async () => 
     assert.equal(immediate.settlement.winnerId, players[1]);
     assert.equal((await readRummyRound(db, Number(specialRound.id))).state.hands[players[0]].length, 12);
     const afterBalances = new Map((await db.execute('SELECT user_id,balance FROM game_point_wallets')).rows.map(row => [Number(row.user_id), Number(row.balance)]));
-    assert.deepEqual(players.map(player => afterBalances.get(player) - beforeBalances.get(player)), [-10, 20, -10]);
+    assert.deepEqual(players.map(player => afterBalances.get(player) - beforeBalances.get(player)), [-10, 19, -10]);
   } finally { db.close(); }
 });

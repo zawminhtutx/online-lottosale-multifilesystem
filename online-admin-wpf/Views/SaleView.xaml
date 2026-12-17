@@ -269,8 +269,7 @@
                         </Button>
                     </StackPanel>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel Margin="12,8,12,6">
+                    <StackPanel Margin="12,6,12,4">
                             <TextBlock Style="{StaticResource Caption}" Visibility="{Binding IsSale, Converter={StaticResource BoolToVis}}">
                                 <Run Text="Customer"/>
                                 <Run Text="{Binding CustomerName, Mode=OneWay}" Foreground="{StaticResource Fg}" FontWeight="Bold"/>
@@ -296,17 +295,20 @@
                                         Padding="12,2" FontSize="18" Margin="6,0,0,0" Command="{Binding AddCustomerCommand}"
                                         Visibility="{Binding CanAddCustomer, Converter={StaticResource BoolToVis}}"/>
                             </Grid>
-                            <StackPanel Margin="0,0,0,8" Visibility="{Binding IsBuy, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Margin="0,0,0,6" Visibility="{Binding IsBuy, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="ဒိုင် (Dealer)" Style="{StaticResource Caption}"/>
-                                <ComboBox ItemsSource="{Binding Customers}" SelectedItem="{Binding SelectedCustomer}"
-                                          DisplayMemberPath="Username" IsEnabled="{Binding CanPickCustomer}"
+                                <!-- Same editable picker as sale: type a dealer username or select one. -->
+                                <ComboBox x:Name="DealerBox" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Username"
+                                          ItemsSource="{Binding Customers}" SelectedItem="{Binding SelectedCustomer}"
+                                          IsEnabled="{Binding CanPickCustomer}"
                                           FontFamily="{StaticResource MonoFont}" FontSize="17" FontWeight="SemiBold" Padding="8,4"
-                                          ToolTip="အဝယ်ယူမည့် ဒိုင်ကို ရွေးပါ"/>
-                            </StackPanel>
-                            <StackPanel Margin="0,0,0,8" Visibility="{Binding IsBuy, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Note" Style="{StaticResource Caption}"/>
-                                <TextBox Text="{Binding PurchaseNote, UpdateSourceTrigger=PropertyChanged}" MaxLength="500"
-                                         FontSize="16" Padding="8,5" ToolTip="အဝယ်မှတ်ချက်"/>
+                                          ToolTip="အဝယ်ယူမည့် ဒိုင်ကို ရွေးပါ" PreviewKeyDown="CustomerBox_PreviewKeyDown">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock FontSize="15" FontWeight="Bold" Text="{Binding Username}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                             </StackPanel>
 
                             <!-- Entry modes, as in the web app: L sweep, R pattern, U fixed unit, Auto (F6) -->
@@ -375,11 +377,10 @@
                             <!-- No add button: Enter in Unit (or Discount) adds the line. -->
 
                             <!-- Numbers a pattern expands to (ကျံ/ကျွံ itself is in the status bar) -->
-                            <TextBlock Text="{Binding PreviewNumbers}" Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}" FontSize="13"
-                                       Visibility="{Binding PreviewNumbers, Converter={StaticResource NullToCollapsed}}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{Binding PreviewNumbers}" Foreground="{StaticResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                                       Visibility="{Binding PreviewNumbers, Converter={StaticResource NullToCollapsed}}" Margin="0,0,0,4"/>
 
                         </StackPanel>
-                    </ScrollViewer>
                 </DockPanel>
             </Border>
 

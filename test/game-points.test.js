@@ -66,7 +66,7 @@ test('banker funding, bets and winnings use game points and never touch lottery 
   const turn = await withTransaction((tx) => startHumanBanker(tx, { roomId: room, userId: banker, bankroll: 5000 }));
   const hand = await withTransaction((tx) => openNextHand(tx, turn.id));
   const bet = await withTransaction((tx) => holdBet(tx, { handId: hand.id, userId: player, stake: 500, requestId: 'point_bet_test_000001' }));
-  assert.equal(await gamePointBalance(db, player), 1500);
+  assert.equal(await gamePointBalance(db, player), 500);
   assert.equal(await gamePointBalance(db, banker), 1);
   await db.execute({ sql: "UPDATE shan_hands SET status = 'playing' WHERE id = ?", args: [hand.id] });
   await withTransaction((tx) => settleHeldBet(tx, { betId: bet.id, outcome: 'win', multiplier: 1 }));

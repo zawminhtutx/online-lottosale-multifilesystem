@@ -29,6 +29,7 @@ import 'russian_screen.dart';
 import 'rummy_admin_screen.dart';
 import 'game_room_screen.dart';
 import 'wallet_report_screen.dart';
+import 'player_game_room_screen.dart';
 
 class _Tile {
   final String label;
@@ -244,6 +245,14 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.settings_outlined),
               tooltip: 'Settings',
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+            ),
+          // Masters and agents enter the player Game Room from here; the admin-only dashboard
+          // tiles are for configuring the house's games, not for joining one.
+          if (session.isMaster || session.isAgent)
+            IconButton(
+              icon: const Icon(Icons.sports_esports_outlined),
+              tooltip: 'Game Room',
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlayerGameRoomScreen())),
             ),
           IconButton(
             icon: const Icon(Icons.account_circle),

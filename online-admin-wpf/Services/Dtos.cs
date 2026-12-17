@@ -141,6 +141,47 @@ public sealed class SlipCancelDto
     public decimal NetAmount { get; set; }
 }
 
+// Ticket data used by the desktop စလစ်များ tab.
+public class TicketSummaryDto
+{
+    public int Id { get; set; }
+    public int TermId { get; set; }
+    public int UserId { get; set; }
+    public string SlipNo { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string? UserName { get; set; }
+    public decimal UserBalance { get; set; }
+    public string? AgentUsername { get; set; }
+    public string TermDescription { get; set; } = "";
+    public string Status { get; set; } = "";
+    public decimal GrossAmount { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public decimal NetAmount { get; set; }
+    public decimal WinAmount { get; set; }
+    public int TotalUnits { get; set; }
+    public int PrintCount { get; set; }
+    public string? ClientIp { get; set; }
+    public int CanManage { get; set; }
+    public string? CreatedAt { get; set; }
+}
+
+public sealed class TicketItemDto
+{
+    public int Id { get; set; }
+    public int BetTypeId { get; set; }
+    public string BetType { get; set; } = "";
+    public string Number { get; set; } = "";
+    public int Units { get; set; }
+    public decimal Discount { get; set; }
+    public int? GroupId { get; set; }
+}
+
+public sealed class TicketDto : TicketSummaryDto
+{
+    public decimal UnitPrice { get; set; }
+    public List<TicketItemDto> Items { get; set; } = [];
+}
+
 public sealed class ErrorBody
 {
     public string? Error { get; set; }

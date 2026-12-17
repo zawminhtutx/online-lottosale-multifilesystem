@@ -198,14 +198,14 @@ CREATE TABLE IF NOT EXISTS term_clearings (
   UNIQUE (term_id, account_id)
 );
 
--- အဝယ် (purchases / lay-off): units over the break (ကျွံ) bought from another dealer. Takes them off
--- the excess; once the result is in, the dealer owes units × unit price × multiplier on winners.
+-- အဝယ် (purchases / lay-off): negative units offset the sale ledger. Once the result is in,
+-- the dealer owes the absolute units × unit price × multiplier on winners.
 CREATE TABLE IF NOT EXISTS term_purchases (
   id           INTEGER PRIMARY KEY,
   term_id      INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
   bet_type_id  INTEGER NOT NULL REFERENCES bet_types(id),
   number       TEXT NOT NULL,
-  units        INTEGER NOT NULL CHECK (units > 0),
+  units        INTEGER NOT NULL CHECK (units < 0),
   multiplier   INTEGER NOT NULL DEFAULT 0,             -- the dealer's odds for this purchase
   note         TEXT,
   created_by   INTEGER REFERENCES users(id),
