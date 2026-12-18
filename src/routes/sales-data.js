@@ -20,7 +20,7 @@ import { all, db, one, withTransaction } from '../db.js';
 import { requireRole } from '../auth.js';
 import { assertManagesFolder, assertManagesTerm } from '../books.js';
 import { badRequest, forbidden } from '../errors.js';
-import { applyBalance } from '../services/wallet.js';
+import { applyBalance, offWallet } from '../services/wallet.js';
 import { broadcast } from '../live.js';
 
 export const router = Router();
@@ -197,10 +197,10 @@ router.delete('/', async (req, res) => {
     if (await one(tx, 'SELECT 1 FROM tickets LIMIT 1')) await consumeExport(tx, body.export_token, null);
 
     // Refund slips that are still active (not settled), like deleting a closed term does.
-    const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE status = 'active'`);
+    const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE status = 'active' AND NOT ${offWallet('tickets')}`);
     let refunded = 0;
     for (const t of active) {
-      await applyBalance(tx, t.user_id, t.net_amount, 'refund', { createdBy: req.user.id, note: `All delete: slip ${t.slip_no}` });
+      await applyBalance(tx, t.user_id, t.net_amount, 'refund', { allowCredit: true, createdBy: req.user.id, note: `All delete: slip ${t.slip_no}` });
       refunded += t.net_amount;
     }
     const counts = await one(tx, `SELECT (SELECT COUNT(*) FROM terms) AS terms, (SELECT COUNT(*) FROM term_folders) AS folders,

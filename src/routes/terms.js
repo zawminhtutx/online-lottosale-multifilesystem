@@ -7,7 +7,7 @@ import { badRequest, forbidden, notFound } from '../errors.js';
 import { betTypeFitsTerm, parseResults, winningNumbers } from '../rules.js';
 import { saveResults, settleTerm } from '../services/settlement.js';
 import { runLedgerTelegram } from '../services/ledger-telegram.js';
-import { applyBalance } from '../services/wallet.js';
+import { applyBalance, offWallet } from '../services/wallet.js';
 import { buyLineNet, placePurchaseTicket } from '../services/tickets.js';
 import { broadcast } from '../live.js';
 import { consumeExport } from './sales-data.js';
@@ -274,7 +274,7 @@ router.delete('/:id', requireRole('admin', 'master'), async (req, res) => {
     // nothing to back up, it goes at once.
     if (await one(tx, 'SELECT 1 FROM tickets WHERE term_id = ? LIMIT 1', [term.id])) await consumeExport(tx, exportToken, term.id);
     let refunded = 0;
-    const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE term_id = ? AND status = 'active'`, [term.id]);
+    const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE term_id = ? AND status = 'active' AND NOT ${offWallet('tickets')}`, [term.id]);
     for (const t of active) {
       // allowCredit: a Buy slip's net is negative, so handing it back is a debit.  An unlimited
       // dealer usually sits at a negative balance, and the term must still be deletable.
@@ -637,7 +637,7 @@ router.post('/:id/purchases', requireRole('admin', 'master'), async (req, res) =
 router.delete('/:id/purchases/:purchaseId', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadManagedTerm(req.user, id.parse(req.params.id));
   if (!['open', 'active', 'closed'].includes(term.status)) throw badRequest('Purchases can only be changed before the result');
-  const line = await one(db, `SELECT ti.id, ti.ticket_id, ti.amount, ti.discount, t.user_id, t.net_amount, t.gross_amount
+  const line = await one(db, `SELECT ti.id, ti.ticket_id, ti.amount, ti.discount, t.user_id, t.net_amount, t.gross_amount, ${offWallet('t')} AS off_wallet
     FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
     WHERE ti.id = ? AND t.term_id = ? AND t.kind = 'purchase' AND t.status = 'active'`, [id.parse(req.params.purchaseId), term.id]);
   if (!line) throw notFound('Purchase not found');
@@ -647,7 +647,7 @@ router.delete('/:id/purchases/:purchaseId', requireRole('admin', 'master'), asyn
     if (n === 1) {
       // The whole B slip is gone: take back the signed credit that was paid when it was entered.
       await tx.execute({ sql: "UPDATE tickets SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?", args: [line.ticket_id] });
-      await applyBalance(tx, line.user_id, line.net_amount, 'refund', {
+      if (!line.off_wallet) await applyBalance(tx, line.user_id, line.net_amount, 'refund', {
         allowCredit: true, ticketId: line.ticket_id, createdBy: req.user.id, note: 'Cancel Buy slip',
       });
     } else {
@@ -661,7 +661,7 @@ router.delete('/:id/purchases/:purchaseId', requireRole('admin', 'master'), asyn
       ]);
       // lineNet is negative, therefore this is a debit that reverses exactly the credit paid for
       // this one purchased number -- the face amount less the commission the house kept.
-      await applyBalance(tx, line.user_id, lineNet, 'adjust', {
+      if (!line.off_wallet) await applyBalance(tx, line.user_id, lineNet, 'adjust', {
         allowCredit: true, ticketId: line.ticket_id, createdBy: req.user.id, note: 'Remove Buy line',
       });
     }

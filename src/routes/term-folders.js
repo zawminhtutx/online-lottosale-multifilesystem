@@ -6,7 +6,7 @@ import { assertManagesFolder, managesFolder, visibleOwnerSql } from '../books.js
 import { badRequest, notFound } from '../errors.js';
 import { broadcast } from '../live.js';
 import { eraseTerm, insertTerm } from './terms.js';
-import { applyBalance } from '../services/wallet.js';
+import { applyBalance, offWallet } from '../services/wallet.js';
 
 // Folders (ဖိုင်). A master owns the folders it creates (master_id). The admin still owns folders
 // with no master — the original shared book. An agent only reads the folders its tree can see.
@@ -180,9 +180,9 @@ router.delete('/:id', async (req, res) => {
   await withTransaction(async (tx) => {
     const ids = terms.map((t) => t.id);
     if (ids.length) {
-      const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE status = 'active' AND term_id IN (${ids.map(() => '?').join(',')})`, ids);
+      const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE status = 'active' AND NOT ${offWallet('tickets')} AND term_id IN (${ids.map(() => '?').join(',')})`, ids);
       for (const t of active) {
-        await applyBalance(tx, t.user_id, t.net_amount, 'refund', { createdBy: req.user.id, note: `Delete folder #${folder.id} slip ${t.slip_no}` });
+        await applyBalance(tx, t.user_id, t.net_amount, 'refund', { allowCredit: true, createdBy: req.user.id, note: `Delete folder #${folder.id} slip ${t.slip_no}` });
       }
     }
     for (const t of terms) await eraseTerm(tx, t.id);

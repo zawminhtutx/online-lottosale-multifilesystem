@@ -4,7 +4,7 @@ import { canAccess, loadAccessibleUser } from '../auth.js';
 import { assertTermVisible, managesFolder } from '../books.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { betTypeFitsTerm, expandInput } from '../rules.js';
-import { applyBalance } from './wallet.js';
+import { applyBalance, offWallet } from './wallet.js';
 
 export function isTermOpenForBetting(term, now = new Date()) {
   // Old saved files used "active" before terms were renamed to "open".  They remain sellable
@@ -385,7 +385,7 @@ export async function editTicketItems(actor, ticketId, changes, { keepGroups = f
   await withTransaction(async (tx) => {
     const ticket = await one(
       tx,
-      `SELECT t.*, tm.status AS term_status, tm.unit_price FROM tickets t JOIN terms tm ON tm.id = t.term_id WHERE t.id = ?`,
+      `SELECT t.*, tm.status AS term_status, tm.unit_price, ${offWallet('t')} AS off_wallet FROM tickets t JOIN terms tm ON tm.id = t.term_id WHERE t.id = ?`,
       [ticketId]
     );
     if (!ticket) throw notFound('Ticket not found');
@@ -446,9 +446,9 @@ export async function editTicketItems(actor, ticketId, changes, { keepGroups = f
     if (!kept.length) {
       await tx.batch([
         { sql: `UPDATE tickets SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?`, args: [ticket.id] },
-        slipLog(ticket, actor, { action: 'cancel', lines, netAfter: 0, refund: ticket.net_amount }),
+        slipLog(ticket, actor, { action: 'cancel', lines, netAfter: 0, refund: ticket.off_wallet ? 0 : ticket.net_amount }),
       ]);
-      await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
+      if (!ticket.off_wallet) await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
         allowCredit: true, ticketId: ticket.id, createdBy: actor.id, note: `Cancel slip ${ticket.slip_no}`,
       });
       return;
@@ -562,10 +562,10 @@ export async function editTicketItems(actor, ticketId, changes, { keepGroups = f
         args: [ticket.id, ticket.id],
       },
       { sql: 'UPDATE tickets SET gross_amount = ?, discount_amount = ?, net_amount = ? WHERE id = ?', args: [gross, discount, net, ticket.id] },
-      slipLog(ticket, actor, { action: 'edit', lines, netAfter: net, refund: ticket.net_amount - net }),
+      slipLog(ticket, actor, { action: 'edit', lines, netAfter: net, refund: ticket.off_wallet ? 0 : ticket.net_amount - net }),
     ]);
     const balanceDelta = ticket.net_amount - net;
-    if (balanceDelta !== 0) {
+    if (balanceDelta !== 0 && !ticket.off_wallet) {
       await applyBalance(tx, ticket.user_id, balanceDelta, balanceDelta > 0 ? 'refund' : 'bet', {
         allowCredit: true,
         ticketId: ticket.id,
@@ -622,7 +622,7 @@ export async function cancelTicket(actor, ticketId, { fromDeleteRequest = false 
   await withTransaction(async (tx) => {
     const ticket = await one(
       tx,
-      `SELECT t.*, tm.status AS term_status, tm.open_at, tm.close_at
+      `SELECT t.*, tm.status AS term_status, tm.open_at, tm.close_at, ${offWallet('t')} AS off_wallet
        FROM tickets t JOIN terms tm ON tm.id = t.term_id
        WHERE t.id = ?`,
       [ticketId]
@@ -645,9 +645,9 @@ export async function cancelTicket(actor, ticketId, { fromDeleteRequest = false 
 
     await tx.batch([
       { sql: `UPDATE tickets SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?`, args: [ticket.id] },
-      slipLog(ticket, actor, { action: 'cancel', netAfter: 0, refund: ticket.net_amount }),
+      slipLog(ticket, actor, { action: 'cancel', netAfter: 0, refund: ticket.off_wallet ? 0 : ticket.net_amount }),
     ]);
-    await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
+    if (!ticket.off_wallet) await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
       allowCredit: true, ticketId: ticket.id, createdBy: actor.id, note: `Cancel slip ${ticket.slip_no}`,
     });
   });

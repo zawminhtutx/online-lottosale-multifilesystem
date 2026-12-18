@@ -1,6 +1,14 @@
 import { one } from '../db.js';
 import { badRequest } from '../errors.js';
 
+// SQL: is this Buy slip one the wallet never paid for?  [t] is the tickets table's name or alias.
+// Lay-offs entered before migration 055 were settled outside the system: they became B slips, but
+// no money was credited for them.  Taking it "back" on a cancel, or charging their winners, would
+// debit a dealer for money they were never given here, so such a slip never moves a balance.
+// placePurchaseTicket writes the row looked for in the same transaction as every slip it makes.
+export const offWallet = (t) => `(${t}.kind = 'purchase' AND NOT EXISTS (SELECT 1 FROM wallet_transactions paid
+  WHERE paid.user_id = ${t}.user_id AND paid.ticket_id = ${t}.id AND paid.note = 'Buy slip ' || ${t}.slip_no))`;
+
 // Changes a balance inside an open transaction and records it in the ledger.
 // A debit that would make the balance negative is rejected, unless extra.allowCredit is set
 // and the account is unlimited (it then goes negative = credit owed). Bets, a master's / agent's

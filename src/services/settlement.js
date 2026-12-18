@@ -1,6 +1,7 @@
 import { all, db, one, withTransaction } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { parseResults, twodNumbers, winningNumbers } from '../rules.js';
+import { offWallet } from './wallet.js';
 import { queueSettlementTelegram } from './telegram-settlement.js';
 
 // Marks winning lines, pays winners and closes the term in one transaction.
@@ -18,9 +19,12 @@ export async function settleTerm(termId, actorId, { newResults, telegram } = {})
   const results = parseResults(newResults ?? await all(db, 'SELECT slot, value FROM term_results WHERE term_id = ?', [termId]), term.game);
   const betTypes = await all(db, 'SELECT id, code FROM bet_types');
   const stmts = [];
+  // Whose winnings reach a wallet.  A lay-off the wallet never paid for is still marked won or lost,
+  // so the reports show what is due on it, but it is collected where it was paid: outside.
+  const paysWallet = (t) => `${t}.status = 'won' AND NOT ${offWallet(t)}`;
 
   if (term.status === 'settled') {
-    const won = `SELECT user_id, SUM(win_amount) AS amount FROM tickets WHERE term_id = ? AND status = 'won' GROUP BY user_id`;
+    const won = `SELECT user_id, SUM(win_amount) AS amount FROM tickets WHERE term_id = ? AND ${paysWallet('tickets')} GROUP BY user_id`;
     stmts.push(
       {
         sql: `INSERT INTO wallet_transactions (user_id, type, amount, balance_after, note, created_by)
@@ -31,7 +35,7 @@ export async function settleTerm(termId, actorId, { newResults, telegram } = {})
       {
         sql: `UPDATE users SET balance = balance - (SELECT w.amount FROM (${won}) w WHERE w.user_id = users.id),
                                 updated_at = datetime('now')
-              WHERE id IN (SELECT user_id FROM tickets WHERE term_id = ? AND status = 'won')`,
+              WHERE id IN (SELECT user_id FROM tickets WHERE term_id = ? AND ${paysWallet('tickets')})`,
         args: [termId, termId],
       },
       { sql: 'DELETE FROM win_numbers WHERE term_id = ?', args: [termId] },
@@ -103,16 +107,16 @@ export async function settleTerm(termId, actorId, { newResults, telegram } = {})
     {
       sql: `UPDATE users
             SET balance = balance + (SELECT SUM(win_amount) FROM tickets
-                                     WHERE term_id = ? AND status = 'won' AND user_id = users.id),
+                                     WHERE term_id = ? AND ${paysWallet('tickets')} AND user_id = users.id),
                 updated_at = datetime('now')
-            WHERE id IN (SELECT user_id FROM tickets WHERE term_id = ? AND status = 'won')`,
+            WHERE id IN (SELECT user_id FROM tickets WHERE term_id = ? AND ${paysWallet('tickets')})`,
       args: [termId, termId],
     },
     {
       sql: `INSERT INTO wallet_transactions (user_id, type, amount, balance_after, note, created_by)
             SELECT t.user_id, 'win', SUM(t.win_amount), u.balance, ?, ?
             FROM tickets t JOIN users u ON u.id = t.user_id
-            WHERE t.term_id = ? AND t.status = 'won'
+            WHERE t.term_id = ? AND ${paysWallet('t')}
             GROUP BY t.user_id`,
       args: [`Winnings: ${term.description}`, actorId, termId],
     },
