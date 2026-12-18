@@ -77,7 +77,7 @@ test('offline player stands when allowed, while reconnect and restart reset the 
 });
 
 test('offline player auto-action lets a bot banker settle the hand', async () => {
-  const user = Number((await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('recovery-bot-player', 'unused', 'user', 'player', 10000) RETURNING id")).rows[0].id);
+  const user = Number((await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('recovery-bot-player', 'unused', 'user', 'player', 20000) RETURNING id")).rows[0].id);
   const room = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [user] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [room, user] });
   const turn = await withTransaction((tx) => startTestBotBanker(tx, { roomId: room, userId: user }));

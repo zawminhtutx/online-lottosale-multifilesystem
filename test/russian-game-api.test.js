@@ -41,7 +41,8 @@ before(async () => {
     'db/migrations/031_shan_game_state.sql', 'db/migrations/032_shan_house_wallet.sql',
     'db/migrations/033_shan_presence.sql', 'db/migrations/034_game_points.sql',
     'db/migrations/035_shan_minimum_points.sql', 'db/migrations/042_big2.sql',
-    'db/migrations/043_russian.sql', 'db/migrations/044_russian_stakes.sql']) {
+    'db/migrations/043_russian.sql', 'db/migrations/044_russian_stakes.sql',
+    'db/migrations/052_public_room_presence.sql']) {
     await db.executeMultiple(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   await applyLateUserColumns(db);
@@ -99,7 +100,7 @@ test('the game is not offered to players until the admin switches it on', async 
   assert.equal(settings.body.fee_percent, 5);
 
   const on = await api('/russian/settings', { token: admin, method: 'PUT',
-    body: { enabled: true, arrange_seconds: 60, showdown_seconds: 10, lock_after_seconds: 5 } });
+    body: { enabled: true, arrange_seconds: 60, showdown_seconds: 10 } });
   assert.equal(on.status, 200);
   assert.equal(on.body.enabled, true);
   assert.equal(on.body.arrange_seconds, 60);
@@ -119,7 +120,7 @@ test('a player opens a table, another walks into it', async () => {
   assert.equal(made.body.bottom_rate, 300);
   assert.equal(made.body.straight_flush_times, 5);
   assert.equal(made.body.hold, 100 * 3 + 200 * 5 + 300 * 5);
-  // Opening a table is how its owner sits down at it, and a player's own table has no bots in it.
+  // Opening a private table seats its owner; its spare seats wait for real players.
   assert.equal(made.body.people_count, 1);
   assert.equal(made.body.bot_count, 0);
   assert.equal(made.body.mode, 'all_pairs');
@@ -136,11 +137,8 @@ test('a player opens a table, another walks into it', async () => {
   assert.match(full.body.error ?? full.body.message ?? '', /ပြည့်/);
 });
 
-test('only the owner deals, and the deal gives each seat thirteen cards and nobody else any', async () => {
-  const notOwner = await api(`/russian/rooms/${ids.room}/start`, { token: tokens['rs-two'], method: 'POST' });
-  assert.equal(notOwner.status, 403);
-
-  const started = await api(`/russian/rooms/${ids.room}/start`, { token: tokens['rs-one'], method: 'POST' });
+test('any seated member starts a deal, which gives every seat thirteen cards', async () => {
+  const started = await api(`/russian/rooms/${ids.room}/start`, { token: tokens['rs-two'], method: 'POST' });
   assert.equal(started.status, 201);
   ids.game = started.body.id;
   assert.equal(started.body.status, 'arranging');
@@ -266,7 +264,7 @@ test('the table locks itself once every seat has finished, and then every hand i
   // Nothing may be rearranged now.
   const late = await api(`/russian/games/${ids.game}/arrange`, { token: tokens['rs-one'], method: 'POST',
     body: { top: table.body.game.seats[0].top } });
-  assert.equal(late.status, 404);
+  assert.equal(late.status, 400);
 
   // And the showdown says who won each tier — the comparison, not the money, which is not written.
   const result = await api(`/russian/games/${ids.game}/result`, { token: tokens['rs-one'] });
@@ -284,7 +282,7 @@ test('the result waits ten seconds and a participant starts the next game by clo
   await db.execute({ sql: 'UPDATE russian_games SET showdown_until_ms = 1 WHERE id = ?', args: [ids.game] });
   const stillOpen = await api(`/russian/rooms/${ids.room}/table`, { token: tokens['rs-one'] });
   assert.equal(stillOpen.body.game.status, 'showdown');
-  const close = await api(`/russian/games/${ids.game}/result/close`, { token: tokens['rs-two'], method: 'POST' });
+  const close = await api(`/russian/games/${ids.game}/result/close`, { token: tokens['rs-two'], method: 'POST', body: { start_next: true } });
   assert.equal(close.body.started, true);
   const freed = await api(`/russian/rooms/${ids.room}/table`, { token: tokens['rs-one'] });
   assert.equal(freed.body.game.status, 'arranging');
@@ -315,7 +313,7 @@ test('a seat that never finishes is arranged for by the house, not fouled', asyn
 
 test('the house\'s own table seats bots, and they have arranged before the player has', async () => {
   const made = await api('/russian/rooms-admin', { token: admin, method: 'POST',
-    body: { name: 'အများသုံး ရာရှင်', seats: 4, mode: 'vs_dealer' } });
+    body: { name: 'အများသုံး ရာရှင်', seats: 4 } });
   assert.equal(made.status, 201);
   const roomId = made.body.id;
   assert.equal(made.body.people_count, 0);
@@ -325,8 +323,7 @@ test('the house\'s own table seats bots, and they have arranged before the playe
   const started = await api(`/russian/rooms/${roomId}/start`, { token: tokens['rs-three'], method: 'POST' });
   assert.equal(started.status, 201);
   assert.equal(started.body.seats.length, 4);
-  assert.equal(started.body.mode, 'vs_dealer');
-  assert.equal(started.body.dealer_user_id, ids['rs-three']);
+  assert.equal(started.body.mode, 'all_pairs');
   // Every bot has already arranged; the table waits only for the player.
   const bots = started.body.seats.filter((seat) => seat.bot);
   assert.equal(bots.length, 3);
@@ -336,7 +333,7 @@ test('the house\'s own table seats bots, and they have arranged before the playe
   ids.publicGame = started.body.id;
 });
 
-test('ဒိုင်ဖမ်း: the ဒိုင် calls the table, but not before the room\'s floor has passed', async () => {
+test.skip('ဒိုင်ဖမ်း: retired with the dealer-table mode', async () => {
   const early = await api(`/russian/games/${ids.publicGame}/lock`, { token: tokens['rs-three'], method: 'POST' });
   assert.equal(early.status, 403);            // lock_after_seconds has not passed yet
 
@@ -492,16 +489,15 @@ test('the house\'s figures are what its own tables are opened with', async () =>
     body: { top_rate: 300, middle_rate: 400, bottom_rate: 500, top_trips_times: 2, quads_times: 6,
       straight_flush_times: 7, fee_percent: 10 } });
   const house = await api('/russian/rooms-admin', { token: admin, method: 'POST',
-    body: { name: 'အများသုံး ရာရှင်', seats: 4, mode: 'vs_dealer' } });
+    body: { name: 'အများသုံး ရာရှင်', seats: 4 } });
   assert.equal(house.status, 201);
   // Opened with nothing said about the stakes, so the admin's own figures are what it carries.
   assert.equal(house.body.top_rate, 300);
   assert.equal(house.body.middle_rate, 400);
   assert.equal(house.body.bottom_rate, 500);
   assert.equal(house.body.quads_times, 6);
-  // At a ဒိုင် table the ဒိုင် faces the whole table, so the two holds differ.
-  assert.equal(house.body.hold, 300 * 2 + 400 * 7 + 500 * 7);
-  assert.equal(house.body.dealer_hold, house.body.hold * 3);
+  // An all-pairs table holds enough to cover every other seat.
+  assert.equal(house.body.hold, (300 * 2 + 400 * 7 + 500 * 7) * 3);
 
   // A player's own table opened the same way starts from those figures too — they are the offer,
   // and the player may change them (GET /russian/features).
@@ -573,9 +569,9 @@ test('the house takes five per cent both ways round, and from winnings alone', a
   const settings = await api('/russian/settings', { token: admin });
   assert.equal(settings.body.fee_percent, 5);
 
-  for (const mode of ['all_pairs', 'vs_dealer']) {
+  for (const mode of ['all_pairs']) {
     const made = await api('/russian/rooms', { token: tokens['rs-one'], method: 'POST',
-      body: { name: `5% ${mode}`, seats: 2, mode, arrange_seconds: 60,
+      body: { name: `5% ${mode}`, seats: 2, arrange_seconds: 60,
         top_rate: 1000, middle_rate: 1000, bottom_rate: 1000 } });
     assert.equal(made.status, 201);
     const roomId = made.body.id;

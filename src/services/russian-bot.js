@@ -41,7 +41,7 @@ export const isRussianBot = async (tx, userId) => (await russianBotIds(tx)).incl
 // A bot helps only when exactly one real player is seated. Once another real player arrives, bots
 // sit out; a hand already dealt continues with its original seats until it settles.
 export async function fillRussianBotSeats(tx, roomId) {
-  const room = await one(tx, `SELECT id, seats FROM russian_rooms
+  const room = await one(tx, `SELECT id, kind, seats FROM russian_rooms
     WHERE id = ? AND status = 'open'`, [roomId]);
   if (!room) return 0;
   const gameInProgress = await one(tx,
@@ -51,7 +51,8 @@ export async function fillRussianBotSeats(tx, roomId) {
     .map((row) => Number(row.user_id));
   const people = seated.filter((userId) => !bots.includes(userId));
   const sitting = seated.filter((userId) => bots.includes(userId));
-  const wanted = people.length === 1 ? Math.min(Number(room.seats) - 1, MAX_BOTS) : 0;
+  // Only the house's public tables are padded with bots. Private tables wait for real players.
+  const wanted = room.kind === 'public' ? Math.min(Math.max(0, Number(room.seats) - people.length), MAX_BOTS) : 0;
   // One seat too many: the bots that have to go are the last to have sat down.
   for (const bot of sitting.slice(wanted)) {
     await tx.execute({ sql: 'DELETE FROM russian_room_members WHERE room_id = ? AND user_id = ?', args: [roomId, bot] });

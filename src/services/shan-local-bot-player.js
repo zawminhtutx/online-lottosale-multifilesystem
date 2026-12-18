@@ -6,6 +6,7 @@ import { points } from './shan-cards.js';
 import { playerDraw, playerStand } from './shan-deal.js';
 import { minimumBet } from './shan-settlement.js';
 import { isPublicShanRoom } from './shan-room.js';
+import { maxShanMultiplier, ratesForShanRoom } from './shan-rates.js';
 import { moveShanHouseFunds } from './shan-house-wallet.js';
 import { applyGamePoints } from './game-points.js';
 import { turnMinimumBetPercent } from './shan-bet-policy.js';
@@ -36,7 +37,8 @@ export async function addLocalPublicBotBet(tx, handId, roomSettingKey = 'shan_lo
   const funded = Boolean(await one(tx, "SELECT key FROM settings WHERE key = 'shan_house_ledger_enabled' AND value = '1'"));
   if (roomSettingKey !== 'shan_local_public_room' && !funded) throw new Error('House ledger is required for an online bot player');
   const stake = minimumBet(hand.initial_bankroll, await turnMinimumBetPercent(tx, hand.turn_id));
-  const reserve = stake * 5;
+  // The house bot must reserve the table's actual maximum payout, not the old fixed 5× cap.
+  const reserve = stake * maxShanMultiplier(await ratesForShanRoom(tx, hand.room_id));
   if (funded) {
     const wallet = await one(tx, 'SELECT balance FROM shan_house_wallet WHERE id = 1');
     if (!wallet || wallet.balance < reserve) return;

@@ -18,6 +18,7 @@ const { db, withTransaction } = await import('../src/db.js');
 const { settleHeldBet } = await import('../src/services/shan-payouts.js');
 const { app } = await import('../src/app.js');
 const { signToken } = await import('../src/auth.js');
+const { mustDraw } = await import('../src/services/shan-actions.js');
 let server, base, banker, player, admin;
 
 before(async () => {
@@ -106,7 +107,7 @@ test('accepts bets above banker coverage while reserving player funds', async ()
   assert.equal((await request('POST', `/api/shan/hands/${hand.body.id}/bets`, player, first)).body.replay, true);
   const accepted = await request('POST', `/api/shan/hands/${hand.body.id}/bets`, thirdToken, { stake: 1500, request_id: 'exposure_second_bet_01' });
   assert.equal(accepted.status, 200);
-  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [Number(third.id)] })).rows[0].balance), 15500);
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [Number(third.id)] })).rows[0].balance), 12500); // 1,500 at the top odds of five
   assert.equal(Number((await db.execute({ sql: "SELECT COUNT(*) AS n FROM shan_bets WHERE hand_id = ? AND status = 'held'", args: [hand.body.id] })).rows[0].n), 2);
 });
 
@@ -186,8 +187,8 @@ test('human banker turn runs end-to-end on the production route', async () => {
   }
 
   const bankerView = (await request('GET', `/api/shan/rooms/${room.id}/game`, banker)).body;
-  const ranks = bankerView.hand.own_cards.map((card) => card.rank);
-  if (ranks.includes('A') && ranks.includes('9')) assert.equal((await request('POST', `/api/shan/hands/${hand.body.id}/banker-draw`, banker, {})).status, 200);
+  // Nought to three, A+9 among them, must take a third card before the hand can settle.
+  if (mustDraw(bankerView.hand.own_cards)) assert.equal((await request('POST', `/api/shan/hands/${hand.body.id}/banker-draw`, banker, {})).status, 200);
 
   // Banker finishes hand
   const finished = await request('POST', `/api/shan/hands/${hand.body.id}/finish`, banker, {});

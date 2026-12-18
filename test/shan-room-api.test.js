@@ -898,7 +898,7 @@ test('public rooms fix the banker bankroll while private rooms allow the banker 
   await db.execute({ sql: `UPDATE shan_banker_turns SET status = 'finished' WHERE room_id = ?`, args: [normal.id] });
   const retyped = await withTransaction((tx) => updatePublicRoom(tx, normal.id, { roomType: 'vip' }));
   assert.equal(retyped.room_type, 'vip');
-  assert.equal(retyped.banker_bankroll, 5000);
+  assert.equal(retyped.banker_bankroll, null); // a VIP banker names their own, so the old figure goes
   for (const id of [normal.id, vip.id]) {
     await db.execute({ sql: 'DELETE FROM shan_room_members WHERE room_id = ?', args: [id] });
     await db.execute({ sql: `UPDATE shan_rooms SET status = 'closed' WHERE id = ?`, args: [id] });

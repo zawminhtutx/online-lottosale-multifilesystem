@@ -37,7 +37,7 @@ test('50-point bot bankroll permits a 5-point bet and snapshots the percentage',
   await db.execute({ sql: "INSERT INTO settings(key,value) VALUES ('shan_bot_settings',?)", args: [JSON.stringify({ bankroll: 50, mode: 'auto', stand_at: 5, catch_enabled: true, minimum_bet_percent: 20 })] });
   assert.equal(await turnMinimumBetPercent(db, turn.id), 10);
   const bet = await withTransaction((tx) => holdBet(tx, { handId: hand.id, userId: user, stake: 5, requestId: 'min_bet_accepted_0001' }));
-  assert.equal(bet.reserved, 15);
+  assert.equal(bet.reserved, 25);
   const other = Number((await one(db, 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', [user])).id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [other, user] });
   const human = await withTransaction((tx) => startHumanBanker(tx, { roomId: other, userId: user, bankroll: 50 }));
