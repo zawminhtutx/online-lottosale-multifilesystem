@@ -15,11 +15,15 @@ export function ticketTable(rows, { betTypes, showTerm = false, canCancel, canEd
       { label: t('Slip'), key: 'slip_no' },
       showTerm && { label: t('Term'), key: 'term_description' },
       { label: t('User'), render: (x) => h('a', { href: `#/users/${x.user_id}` }, x.username) },
+      // အရောင်း and အဝယ် share the slip book, and a Buy slip holds every figure negative.  The
+      // kind is named on the row and the amounts are shown plain, so a lay-off is never read as
+      // a sale that went backwards.
+      { label: t('Kind'), render: (x) => (x.kind === 'purchase' ? h('span', { class: 'badge badge-accent' }, t('Buy')) : t('Sale')) },
       { label: t('Time'), render: (x) => dateTime(x.created_at) },
-      { label: t('Gross'), align: 'right', render: (x) => money(x.gross_amount) },
-      { label: t('Discount'), align: 'right', render: (x) => money(x.discount_amount) },
-      { label: t('Net'), align: 'right', render: (x) => money(x.net_amount) },
-      { label: t('Won'), align: 'right', render: (x) => (x.win_amount ? money(x.win_amount) : '—') },
+      { label: t('Gross'), align: 'right', render: (x) => money(Math.abs(x.gross_amount)) },
+      { label: t('Discount'), align: 'right', render: (x) => money(Math.abs(x.discount_amount)) },
+      { label: t('Net'), align: 'right', render: (x) => money(Math.abs(x.net_amount)) },
+      { label: t('Won'), align: 'right', render: (x) => (x.win_amount ? money(Math.abs(x.win_amount)) : '—') },
       { label: t('Status'), render: (x) => badge(x.status) },
       canEdit && {
         label: t('Actions'),
@@ -179,7 +183,11 @@ export async function summaryPanel({ term, groupByAgent = false }) {
     const rows = await api.get(`/reports/summary?term_id=${term.id}&group_by=${groupBy}`);
     const total = (key) => rows.reduce((s, r) => s + (r[key] ?? 0), 0);
     const profitCell = (n) => h('span', { class: n < 0 ? 'amount-neg' : 'amount-pos' }, money(n));
-    const totalRow = { username: t('Total'), tickets: total('tickets'), gross: total('gross'), discount: total('discount'), net: total('net'), payout: total('payout'), profit: total('profit') };
+    const totalRow = Object.fromEntries([['username', t('Total')],
+      ...['tickets', 'gross', 'discount', 'net', 'payout', 'buy_tickets', 'buy_paid', 'buy_collected', 'profit']
+        .map((k) => [k, total(k)])]);
+    // Only worth a pair of columns when something was actually bought in this term.
+    const anyBuy = rows.some((r) => r.buy_tickets > 0);
     mount(box,
       table(
         [
@@ -189,8 +197,11 @@ export async function summaryPanel({ term, groupByAgent = false }) {
           { label: t('Discount'), align: 'right', render: (r) => money(r.discount) },
           { label: t('Net sales'), align: 'right', render: (r) => money(r.net) },
           { label: t('Payout'), align: 'right', render: (r) => money(r.payout) },
+          // Both already come back positive from the server; profit is the one figure over the two.
+          anyBuy && { label: t('Buy paid'), align: 'right', render: (r) => money(r.buy_paid) },
+          anyBuy && { label: t('Buy back'), align: 'right', render: (r) => money(r.buy_collected) },
           { label: t('Profit'), align: 'right', render: (r) => profitCell(r.profit) },
-        ],
+        ].filter(Boolean),
         rows.length > 1 ? [...rows, totalRow] : rows,
         { empty: t('No sales for this term') }));
     if (rows.length > 1) box.querySelector('tbody tr:last-child').style.fontWeight = '700';

@@ -39,6 +39,8 @@ class _SlipListState extends State<SlipList>
   List<Map<String, dynamic>>? slips;
   String? error;
   String status = '';
+  // အရောင်း and အဝယ် are one slip book; this only narrows the view to one side of it.
+  String kindFilter = '';
   String search = '';
   int? folderFilter;
   int? termFilter;
@@ -51,6 +53,18 @@ class _SlipListState extends State<SlipList>
   final Map<int, int> termFolder =
       {}; // term_id → folder_id, so the term box follows the ဖိုင်
   void Function()? _stopLive;
+
+  // Totals one side of the book at a time.  Stored Buy figures are negative, so a caller that
+  // wants a plain amount negates the result.
+  static int _sum(Iterable<Map> rows, String key, {required bool buy}) => rows
+      .where((s) => (s['kind'] == 'purchase') == buy)
+      .fold<int>(0, (a, s) => a + asInt(s[key]));
+
+  static const _kinds = [
+    ('', 'ရောင်း + ဝယ်'),
+    ('sale', 'အရောင်းသာ'),
+    ('purchase', 'အဝယ်သာ'),
+  ];
 
   static const _statuses = [
     ('', 'အားလုံး'),
@@ -230,6 +244,8 @@ class _SlipListState extends State<SlipList>
           : const Center(child: CircularProgressIndicator());
     final shown = slips!.where((s) {
       if (status.isNotEmpty && s['status'] != status) return false;
+      if (kindFilter == 'purchase' && s['kind'] != 'purchase') return false;
+      if (kindFilter == 'sale' && s['kind'] == 'purchase') return false;
       if (folderFilter != null && asInt(s['folder_id']) != folderFilter)
         return false;
       if (termFilter != null && asInt(s['term_id']) != termFilter) return false;
@@ -347,20 +363,44 @@ class _SlipListState extends State<SlipList>
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: DropdownButtonFormField<String>(
-            key: ValueKey('status-$status'),
-            initialValue: status,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              isDense: true,
-              border: OutlineInputBorder(),
-              labelText: 'အခြေအနေ',
-            ),
-            items: [
-              for (final (v, label) in _statuses)
-                DropdownMenuItem(value: v, child: Text(label)),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('status-$status'),
+                  initialValue: status,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                    labelText: 'အခြေအနေ',
+                  ),
+                  items: [
+                    for (final (v, label) in _statuses)
+                      DropdownMenuItem(value: v, child: Text(label)),
+                  ],
+                  onChanged: (v) => setState(() => status = v ?? ''),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('kind-$kindFilter'),
+                  initialValue: kindFilter,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                    labelText: 'အမျိုးအစား',
+                  ),
+                  items: [
+                    for (final (v, label) in _kinds)
+                      DropdownMenuItem(value: v, child: Text(label)),
+                  ],
+                  onChanged: (v) => setState(() => kindFilter = v ?? ''),
+                ),
+              ),
             ],
-            onChanged: (v) => setState(() => status = v ?? ''),
           ),
         ),
         Container(
@@ -370,6 +410,9 @@ class _SlipListState extends State<SlipList>
             color: const Color(0xFFFEF9C3),
             borderRadius: BorderRadius.circular(10),
           ),
+          // A Buy slip's figures are stored negative.  Adding them straight in would quietly
+          // subtract a lay-off from the sales line, so each side keeps its own figure here,
+          // both shown as plain amounts.
           child: Row(
             children: [
               Text(
@@ -377,16 +420,39 @@ class _SlipListState extends State<SlipList>
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               const Spacer(),
-              Text(
-                'ရောင်း ${session.money(live.fold<int>(0, (a, s) => a + asInt(s['net_amount'])))}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                'ဆုငွေ ${session.money(live.fold<int>(0, (a, s) => a + asInt(s['win_amount'])))}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF059669),
+              Flexible(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      'ရောင်း ${session.money(_sum(live, 'net_amount', buy: false))}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    if (_sum(live, 'net_amount', buy: true) != 0)
+                      Text(
+                        'အဝယ် ${session.money(-_sum(live, 'net_amount', buy: true))}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    Text(
+                      'ဆုငွေ ${session.money(_sum(live, 'win_amount', buy: false))}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF059669),
+                      ),
+                    ),
+                    if (_sum(live, 'win_amount', buy: true) != 0)
+                      Text(
+                        'ဆပ်ရန် ${session.money(-_sum(live, 'win_amount', buy: true))}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFB91C1C),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               IconButton(
@@ -455,6 +521,13 @@ class _SlipListState extends State<SlipList>
                                               fontSize: 16,
                                             ),
                                           ),
+                                          if (s['kind'] == 'purchase') ...[
+                                            const SizedBox(width: 6),
+                                            const StatusChip(
+                                              'အဝယ်',
+                                              Color(0xFF0F766E),
+                                            ),
+                                          ],
                                           if (s['status'] != 'active') ...[
                                             const SizedBox(width: 6),
                                             StatusChip(label, color),

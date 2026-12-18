@@ -11,6 +11,12 @@ public sealed record SlipStatus(string Value, string Label)
     public override string ToString() => Label;
 }
 
+// အရောင်း / အဝယ် are one slip book; this only narrows the list to one side of it.
+public sealed record SlipKind(string Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public partial class SlipLine : ObservableObject
 {
     public required TicketItemDto Source { get; init; }
@@ -36,11 +42,14 @@ public partial class SlipsViewModel : ObservableObject
     public ObservableCollection<UserDto> People { get; } = [];
     public ObservableCollection<SlipStatus> Statuses { get; } =
     [new("", "အားလုံး"), new("active", "ထိုးထား"), new("won", "ပေါက်"), new("lost", "မပေါက်"), new("cancelled", "ပယ်ဖျက်")];
+    public ObservableCollection<SlipKind> Kinds { get; } =
+    [new("", "ရောင်း + ဝယ်"), new("sale", "အရောင်းသာ"), new("purchase", "အဝယ်သာ")];
     public ObservableCollection<TicketSummaryDto> Slips { get; } = [];
     public ObservableCollection<SlipLine> Lines { get; } = [];
 
     [ObservableProperty] TermDto? _selectedTerm;
     [ObservableProperty] SlipStatus? _selectedStatus;
+    [ObservableProperty] SlipKind? _selectedKind;
     [ObservableProperty] UserDto? _selectedPerson;
     [ObservableProperty] TicketSummaryDto? _selectedSlip;
     [ObservableProperty] SlipLine? _selectedLine;
@@ -56,6 +65,7 @@ public partial class SlipsViewModel : ObservableObject
     {
         _session = session;
         SelectedStatus = Statuses[0];
+        SelectedKind = Kinds[0];
         BindTerms();
     }
 
@@ -68,6 +78,7 @@ public partial class SlipsViewModel : ObservableObject
 
     partial void OnSelectedTermChanged(TermDto? value) => ReloadForFilter();
     partial void OnSelectedStatusChanged(SlipStatus? value) => ReloadForFilter();
+    partial void OnSelectedKindChanged(SlipKind? value) => ReloadForFilter();
     partial void OnSelectedPersonChanged(UserDto? value) => ReloadForFilter();
 
     void ReloadForFilter()
@@ -147,6 +158,7 @@ public partial class SlipsViewModel : ObservableObject
             var q = "api/tickets?limit=500";
             if (SelectedTerm is not null) q += $"&term_id={SelectedTerm.Id}";
             if (!string.IsNullOrEmpty(SelectedStatus?.Value)) q += $"&status={SelectedStatus.Value}";
+            if (!string.IsNullOrEmpty(SelectedKind?.Value)) q += $"&kind={SelectedKind.Value}";
             if (SelectedPerson is not null) q += $"&user_id={SelectedPerson.Id}";
             var rows = await _session.Api.GetAsync<List<TicketSummaryDto>>(q);
             if (loadVersion != _loadVersion) return;

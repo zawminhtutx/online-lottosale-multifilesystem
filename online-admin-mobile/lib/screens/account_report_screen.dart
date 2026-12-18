@@ -154,6 +154,16 @@ class _AccountReportScreenState extends State<AccountReportScreen> {
           const SizedBox(width: 8),
           _Stat('အမြတ် / အရှုံး', '${result > 0 ? '+' : ''}${money(result)}', color: result >= 0 ? const Color(0xFF059669) : const Color(0xFFDC2626)),
         ]),
+        // အဝယ်: the house bought these numbers back from this account.  Shown on its own line
+        // so it is never read as part of ထိုးငွေ, and only when there is any.
+        if (_total('buy_tickets') > 0) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            _Stat('အဝယ် ရငွေ', money(_total('buy_received')), color: const Color(0xFF0F766E)),
+            const SizedBox(width: 8),
+            _Stat('အဝယ် ဆပ်ရန်', money(_total('buy_owed')), color: const Color(0xFFB91C1C)),
+          ]),
+        ],
         const SizedBox(height: 10),
         for (final r in shown) _TermCard(row: r, money: money),
         const SizedBox(height: 6),
@@ -235,6 +245,13 @@ class _TermCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text('စုစုပေါင်း ${money(asInt(row['gross']))} · ကော် ${money(asInt(row['discount']))}',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey[600])),
+            ),
+          if (asInt(row['buy_tickets']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('အဝယ် ${row['buy_tickets']} စလစ် · ရငွေ ${money(asInt(row['buy_received']))}'
+                  '${asInt(row['buy_owed']) > 0 ? ' · ဆပ်ရန် ${money(asInt(row['buy_owed']))}' : ''}',
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF0F766E))),
             ),
         ]),
       ),

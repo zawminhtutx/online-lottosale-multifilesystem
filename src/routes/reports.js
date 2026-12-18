@@ -17,8 +17,13 @@ router.get('/overview', requireRole(...UPLINE_ROLES), async (req, res) => {
              FROM users WHERE ${users.sql} GROUP BY role`, users.args),
     all(db, `SELECT t.status, COUNT(*) AS count FROM terms t LEFT JOIN term_folders f ON f.id = t.folder_id
              WHERE ${folders.sql} GROUP BY t.status`, folders.args),
-    one(db, `SELECT COUNT(*) AS tickets, COALESCE(SUM(net_amount), 0) AS sales
-             FROM tickets t WHERE t.kind = 'sale' AND t.status <> 'cancelled' AND date(t.created_at) = date('now') AND ${tickets.sql}`,
+    // buy_* are the positive figures of the day's အဝယ်: a purchase is stored negative, so it is
+    // turned round here rather than being left to subtract itself out of `sales`.
+    one(db, `SELECT COUNT(CASE WHEN t.kind = 'sale' THEN 1 END) AS tickets,
+                    COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN net_amount ELSE 0 END), 0) AS sales,
+                    COUNT(CASE WHEN t.kind = 'purchase' THEN 1 END) AS buy_tickets,
+                    -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN net_amount ELSE 0 END), 0) AS buy_paid
+             FROM tickets t WHERE t.status <> 'cancelled' AND date(t.created_at) = date('now') AND ${tickets.sql}`,
         tickets.args),
   ]);
   res.json({ accounts, terms, today });
@@ -45,7 +50,7 @@ router.get('/summary', requireRole(...UPLINE_ROLES), async (req, res) => {
   const scope = readScope(req.user, 't.user_id');
   const key = q.group_by === 'agent' && req.user.role !== 'agent' ? 't.agent_id' : 't.user_id';
   const term = q.term_id === undefined ? 't.term_id IN (SELECT id FROM terms WHERE folder_id = ?)' : 't.term_id = ?';
-  const where = [term, `t.kind = 'sale'`, `t.status <> 'cancelled'`, scope.sql];
+  const where = [term, `t.status <> 'cancelled'`, scope.sql];
   const args = [q.term_id ?? q.folder_id, ...scope.args];
   for (const column of ['user_id', 'agent_id']) {
     if (q[column] !== undefined) { where.push(`t.${column} = ?`); args.push(q[column]); }
@@ -54,12 +59,21 @@ router.get('/summary', requireRole(...UPLINE_ROLES), async (req, res) => {
   res.json(
     await all(
       db,
+      // The sale columns keep their old meaning exactly; the buy_* ones are the အဝယ် beside them,
+      // turned positive.  `profit` is the one figure that spans both and needs no CASE: a purchase
+      // is stored with a negative net (paid out) and a negative win (collected back), so the plain
+      // net - win over every row is already the house's result on the two sides together.
       `SELECT u.id, u.username, u.name,
-              COUNT(t.id) AS tickets,
-              SUM(t.gross_amount) AS gross,
-              SUM(t.discount_amount) AS discount,
-              SUM(t.net_amount) AS net,
-              SUM(t.win_amount) AS payout,
+              COUNT(CASE WHEN t.kind = 'sale' THEN t.id END) AS tickets,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.gross_amount ELSE 0 END), 0) AS gross,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.discount_amount ELSE 0 END), 0) AS discount,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.net_amount ELSE 0 END), 0) AS net,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.win_amount ELSE 0 END), 0) AS payout,
+              COUNT(CASE WHEN t.kind = 'purchase' THEN t.id END) AS buy_tickets,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.gross_amount ELSE 0 END), 0) AS buy_gross,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.discount_amount ELSE 0 END), 0) AS buy_commission,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.net_amount ELSE 0 END), 0) AS buy_paid,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.win_amount ELSE 0 END), 0) AS buy_collected,
               SUM(t.net_amount) - SUM(t.win_amount) AS profit
        FROM tickets t JOIN users u ON u.id = ${key}
        WHERE ${where.join(' AND ')}
@@ -79,12 +93,14 @@ router.get('/payouts', requireRole(...UPLINE_ROLES), async (req, res) => {
   const scope = readScope(req.user, 't.user_id');
   res.json(await all(
     db,
-    `SELECT u.id AS user_id, u.username, u.name AS user_name, t.slip_no,
+    // kind tells a payout from a collection: on an အဝယ် line the units and win_amount are
+    // negative, which is the house taking money back from the account rather than paying it.
+    `SELECT u.id AS user_id, u.username, u.name AS user_name, t.slip_no, t.kind,
             bt.code AS bet_type, ti.number, ti.units, ti.multiplier, ti.win_amount
      FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
      JOIN users u ON u.id = t.user_id JOIN bet_types bt ON bt.id = ti.bet_type_id
-     WHERE ti.term_id = ? AND t.kind = 'sale' AND ti.is_winner = 1 AND ${scope.sql}
-     ORDER BY u.username, t.slip_no, ti.serial`,
+     WHERE ti.term_id = ? AND ti.is_winner = 1 AND ${scope.sql}
+     ORDER BY t.kind, u.username, t.slip_no, ti.serial`,
     [termId, ...scope.args]
   ));
 });
@@ -117,11 +133,18 @@ router.get('/mine', async (req, res) => {
     await all(
       db,
       `SELECT t.term_id, tm.description, tm.game, tm.status, tm.draw_at, tm.close_at, tm.folder_id, f.name AS folder_name,
-              COUNT(t.id) AS tickets,
-              SUM(t.gross_amount) AS gross,
-              SUM(t.discount_amount) AS discount,
-              SUM(t.net_amount) AS net,
-              SUM(t.win_amount) AS win,
+              COUNT(CASE WHEN t.kind = 'sale' THEN t.id END) AS tickets,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.gross_amount ELSE 0 END), 0) AS gross,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.discount_amount ELSE 0 END), 0) AS discount,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.net_amount ELSE 0 END), 0) AS net,
+              COALESCE(SUM(CASE WHEN t.kind = 'sale' THEN t.win_amount ELSE 0 END), 0) AS win,
+              COUNT(CASE WHEN t.kind = 'purchase' THEN t.id END) AS buy_tickets,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.gross_amount ELSE 0 END), 0) AS buy_gross,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.net_amount ELSE 0 END), 0) AS buy_received,
+              -COALESCE(SUM(CASE WHEN t.kind = 'purchase' THEN t.win_amount ELSE 0 END), 0) AS buy_owed,
+              -- result stays the account's own gain over both sides: it was paid for what the house
+              -- bought from it (negative net) and owes on a winner (negative win), so win - net
+              -- reads the same way for a sale and a purchase.
               SUM(t.win_amount) - SUM(t.net_amount) AS result,
               c.cleared_at
        FROM tickets t JOIN terms tm ON tm.id = t.term_id

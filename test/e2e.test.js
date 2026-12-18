@@ -2584,3 +2584,52 @@ test('a Buy slip is still accepted after betting hours close', async () => {
   assert.equal(bought.status, 201, JSON.stringify(bought.body));
   assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [person.id] })).rows[0].balance), 600);
 });
+
+// အရောင်း and အဝယ် are one slip book, so both show up in the slip list and on the report sheets -
+// side by side, never netted into one another's column.
+test('the slip list and the reports show Buy beside Sale', async () => {
+  const admin = await login('admin', 'admin123');
+  const person = await seedAccount({ username: 'both_sides', password: 'pass1234', role: 'user', name: 'Both Sides', unlimited: true });
+  await db.execute({
+    sql: 'INSERT INTO user_discounts (user_id, bet_type_id, discount, discount2, discount3) VALUES (?, 0, 0, 10, 0)',
+    args: [person.id],
+  });
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Both sides', game: '2D', unit_price: 100, status: 'open' })).body;
+
+  // Sold 10 units of 55, then bought 4 units of 55 back from the same account.
+  await call('POST', '/api/tickets', admin, {
+    term_id: term.id, user_id: person.id, entries: [{ bet_type_id: 0, input: '55', units: 10 }],
+  });
+  await call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: person.id, items: [{ bet_type_id: 0, number: '55', units: -4 }],
+  });
+
+  // The slip list holds both, and `kind` narrows it to one side.
+  const list = (q) => call('GET', `/api/tickets?term_id=${term.id}&user_id=${person.id}${q}`, admin).then((r) => r.body);
+  assert.deepEqual((await list('')).map((s) => s.kind).sort(), ['purchase', 'sale']);
+  assert.deepEqual((await list('&kind=sale')).map((s) => s.slip_no.slice(0, 2)), ['A-']);
+  assert.deepEqual((await list('&kind=purchase')).map((s) => s.slip_no.slice(0, 2)), ['B-']);
+
+  // The summary keeps the two apart in their own columns, as positive figures.
+  const [row] = (await call('GET', `/api/reports/summary?term_id=${term.id}`, admin)).body;
+  assert.deepEqual([row.tickets, row.gross, row.net], [1, 1000, 1000]);
+  assert.deepEqual([row.buy_tickets, row.buy_gross, row.buy_commission, row.buy_paid], [1, 400, 40, 360]);
+  // Nothing has been drawn: the house is up by what it sold less what the lay-off cost it.
+  assert.equal(row.profit, 1000 - 360);
+
+  // The account's own စာရင်း reads the same way from its side.
+  const [mine] = (await call('GET', `/api/reports/mine?user_id=${person.id}`, admin)).body;
+  assert.deepEqual([mine.tickets, mine.gross, mine.net], [1, 1000, 1000]);
+  assert.deepEqual([mine.buy_tickets, mine.buy_gross, mine.buy_received], [1, 400, 360]);
+  assert.equal(mine.result, 360 - 1000);
+
+  // After the draw both sides settle, and the payout sheet carries the lay-off line, marked.
+  assert.equal((await call('PUT', `/api/terms/${term.id}/results`, admin, [{ slot: 2, value: '55' }])).status, 200);
+  const sheet = (await call('GET', `/api/reports/payouts?term_id=${term.id}`, admin)).body;
+  assert.deepEqual(sheet.map((r) => [r.kind, r.units, r.win_amount]).sort(),
+    [['purchase', -4, -4 * 100 * 80], ['sale', 10, 10 * 100 * 80]].sort());
+  // The house paid out on 10 units and took back on 4: it carries only the 6 it could not lay off.
+  const [settled] = (await call('GET', `/api/reports/summary?term_id=${term.id}`, admin)).body;
+  assert.deepEqual([settled.payout, settled.buy_collected], [10 * 100 * 80, 4 * 100 * 80]);
+  assert.equal(settled.profit, (1000 - 10 * 100 * 80) - (360 - 4 * 100 * 80));
+});

@@ -56,6 +56,11 @@
                             <GridViewColumn Header="Gross" Width="110" DisplayMemberBinding="{Binding Gross}"/>
                             <GridViewColumn Header="Net" Width="110" DisplayMemberBinding="{Binding Net}"/>
                             <GridViewColumn Header="Payout" Width="110" DisplayMemberBinding="{Binding Payout}"/>
+                            <!-- အဝယ်: what the house paid this account for a lay-off, and what a winning
+                                 lay-off line brought back.  Profit already covers both sides. -->
+                            <GridViewColumn Header="အဝယ် စလစ်" Width="85" DisplayMemberBinding="{Binding BuyTickets}"/>
+                            <GridViewColumn Header="အဝယ် ပေးငွေ" Width="110" DisplayMemberBinding="{Binding BuyPaid}"/>
+                            <GridViewColumn Header="အဝယ် ပြန်ရ" Width="110" DisplayMemberBinding="{Binding BuyCollected}"/>
                             <GridViewColumn Header="Profit" Width="110" DisplayMemberBinding="{Binding Profit}"/>
                         </GridView>
                     </ListView.View>
@@ -66,9 +71,10 @@
                         <GridView>
                             <GridViewColumn Header="User" Width="130" DisplayMemberBinding="{Binding Username}"/>
                             <GridViewColumn Header="Slip" Width="150" DisplayMemberBinding="{Binding SlipNo}"/>
+                            <GridViewColumn Header="အမျိုးအစား" Width="90" DisplayMemberBinding="{Binding KindLabel}"/>
                             <GridViewColumn Header="Type" Width="70" DisplayMemberBinding="{Binding BetType}"/>
                             <GridViewColumn Header="ပေါက်ဂဏန်း" Width="100" DisplayMemberBinding="{Binding Number}"/>
-                            <GridViewColumn Header="Unit" Width="80" DisplayMemberBinding="{Binding Units}"/>
+                            <GridViewColumn Header="Unit" Width="80" DisplayMemberBinding="{Binding UnitsShown}"/>
                             <GridViewColumn Header="အဆ" Width="80" DisplayMemberBinding="{Binding Multiplier}"/>
                             <GridViewColumn Header="အလျော်" Width="120" DisplayMemberBinding="{Binding WinAmount}"/>
                         </GridView>

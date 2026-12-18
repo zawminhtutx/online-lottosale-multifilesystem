@@ -1684,10 +1684,16 @@ class SummaryList extends StatelessWidget {
   Widget build(BuildContext context) {
     int total(String k) => rows.fold(0, (a, r) => a + asInt(r[k]));
     // row: an account's row — 👁 beside its name opens its own စာရင်း (AccountReportScreen).
-    Widget line(String name, int tickets, int net, int payout, int profit, {bool bold = false, Map<String, dynamic>? row}) => Container(
+    // buyPaid / buyBack are the အဝယ် side of the same account, already positive from the server.
+    // They go on a line of their own under the row rather than into the ရောင်း / ဆုငွေ columns,
+    // which would read as a sale that went backwards.  အမြတ် already covers both sides.
+    Widget line(String name, int tickets, int net, int payout, int profit,
+            {bool bold = false, Map<String, dynamic>? row, int buyTickets = 0, int buyPaid = 0, int buyBack = 0}) =>
+        Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(color: bold ? const Color(0xFFEEF2FF) : Colors.white, border: Border(bottom: BorderSide(color: Colors.grey.shade200))),
-          child: Row(children: [
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
             Expanded(
               flex: 3,
               child: Row(children: [
@@ -1715,6 +1721,18 @@ class SummaryList extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w800, color: profit < 0 ? const Color(0xFFDC2626) : const Color(0xFF059669))),
             ),
           ]),
+          if (buyTickets > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                      'အဝယ် $buyTickets စလစ် · ပေးငွေ ${money(buyPaid)}${buyBack > 0 ? ' · ပြန်ရ ${money(buyBack)}' : ''}',
+                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF0F766E))),
+                ),
+              ]),
+            ),
+          ]),
         );
     return ListView(children: [
       Container(
@@ -1728,8 +1746,12 @@ class SummaryList extends StatelessWidget {
           Expanded(flex: 3, child: Text('အမြတ်', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w700))),
         ]),
       ),
-      for (final r in rows) line('${r['username']}', asInt(r['tickets']), asInt(r['net']), asInt(r['payout']), asInt(r['profit']), row: r),
-      if (rows.length > 1) line('စုစုပေါင်း', total('tickets'), total('net'), total('payout'), total('profit'), bold: true),
+      for (final r in rows)
+        line('${r['username']}', asInt(r['tickets']), asInt(r['net']), asInt(r['payout']), asInt(r['profit']),
+            row: r, buyTickets: asInt(r['buy_tickets']), buyPaid: asInt(r['buy_paid']), buyBack: asInt(r['buy_collected'])),
+      if (rows.length > 1)
+        line('စုစုပေါင်း', total('tickets'), total('net'), total('payout'), total('profit'),
+            bold: true, buyTickets: total('buy_tickets'), buyPaid: total('buy_paid'), buyBack: total('buy_collected')),
     ]);
   }
 }

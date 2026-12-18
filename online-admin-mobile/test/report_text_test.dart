@@ -40,4 +40,31 @@ void main() {
     expect(lines[10], allOf(startsWith('Prize'), endsWith(' 0')));
     expect(lines.last, allOf(startsWith('Total'), endsWith(' 2,331,200'))); // 2,092,700 − 800,000 + 1,000,000 + 38,500
   });
+
+  // အရောင်း and အဝယ် are one book, so a statement carries both.  The အဝယ် line is one signed
+  // figure: paid out for the lay-off, less what a winning lay-off line brought back.
+  test('a row that was also bought from carries its အဝယ် line', () {
+    final text = summaryText(
+      [{
+        'id': 5, 'username': 'aab', 'name': 'Aung Bu', 'net': 1000000, 'payout': 200000,
+        'buy_tickets': 2, 'buy_paid': 300000, 'buy_collected': 50000,
+      }],
+      company: 'Golden Lotto', title: 'Term 9', who: '', money: money, now: now,
+    );
+    final lines = text.split('\n');
+    expect(lines[5], allOf(startsWith('အရောင်း'), endsWith(' 1,000,000')));
+    expect(lines[6], allOf(startsWith('Prize'), endsWith(' -200,000')));
+    expect(lines[7], allOf(startsWith('အဝယ်'), endsWith(' -250,000')));
+    // 1,000,000 − 200,000 − 300,000 + 50,000
+    expect(lines.last, allOf(startsWith('Total'), endsWith(' 550,000')));
+  });
+
+  // Nothing bought: the statement reads exactly as it did before the အဝယ် side existed.
+  test('a sale-only row has no အဝယ် line', () {
+    final text = summaryText(
+      [{'id': 5, 'username': 'aab', 'net': 1000, 'payout': 0, 'buy_tickets': 0}],
+      company: 'G', title: 'T', who: '', money: money, now: now,
+    );
+    expect(text.contains('အဝယ်'), isFalse);
+  });
 }

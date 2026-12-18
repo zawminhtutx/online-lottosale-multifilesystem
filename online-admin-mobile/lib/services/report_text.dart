@@ -54,6 +54,11 @@ class Company {
 }
 
 const _rule = '----------------------';
+
+// The အဝယ် side of one summary row as a single signed figure: what the house paid for the lay-off
+// (out) less what a winning lay-off line brought back (in).  Both arrive positive from the server.
+// A row with no purchases gives 0, so this is a no-op on a sale-only statement.
+int _buy(Map r) => asInt(r['buy_collected']) - asInt(r['buy_paid']);
 const _width = 26; // characters per line the amounts are right-aligned to
 
 String _line(String left, String right) {
@@ -98,15 +103,17 @@ String summaryText(
     b
       ..writeln(_line('အရောင်း', money(asInt(r['net']))))
       ..writeln(_line('Prize', money(-asInt(r['payout']))));
-    total = asInt(r['net']) - asInt(r['payout']);
+    if (asInt(r['buy_tickets']) > 0) b.writeln(_line('အဝယ်', money(_buy(r))));
+    total = asInt(r['net']) - asInt(r['payout']) + _buy(r);
   } else {
     b.writeln('အရောင်း');
     for (final r in rows) {
       b
         ..writeln(_line(_account(r, spaced: false), money(asInt(r['net']))))
-        ..writeln(_line('Prize', money(-asInt(r['payout']))))
-        ..writeln();
-      total += asInt(r['net']) - asInt(r['payout']);
+        ..writeln(_line('Prize', money(-asInt(r['payout']))));
+      if (asInt(r['buy_tickets']) > 0) b.writeln(_line('အဝယ်', money(_buy(r))));
+      b.writeln();
+      total += asInt(r['net']) - asInt(r['payout']) + _buy(r);
     }
   }
   b

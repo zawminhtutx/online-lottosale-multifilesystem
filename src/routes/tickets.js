@@ -44,6 +44,9 @@ router.get('/', async (req, res) => {
       user_id: id.optional(),
       agent_id: id.optional(), // every slip of the users under one agent (tickets.agent_id snapshot)
       status: z.enum(['active', 'cancelled', 'won', 'lost']).optional(),
+      // Both kinds are listed together by default - they are the one slip book.  kind narrows it
+      // to အရောင်း or အဝယ် for a screen that offers that filter.
+      kind: z.enum(['sale', 'purchase']).optional(),
       limit: z.coerce.number().int().min(1).max(500).default(100),
     })
     .parse(req.query);
@@ -52,7 +55,7 @@ router.get('/', async (req, res) => {
   const own = userScope(req.user, 't.user_id');
   const where = [scope.sql];
   const args = [...scope.args];
-  for (const key of ['term_id', 'user_id', 'agent_id', 'status']) {
+  for (const key of ['term_id', 'user_id', 'agent_id', 'status', 'kind']) {
     if (q[key] !== undefined) { where.push(`t.${key} = ?`); args.push(q[key]); }
   }
   res.json(

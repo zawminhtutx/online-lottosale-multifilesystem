@@ -153,6 +153,8 @@ public class TicketSummaryDto
     public int UserId { get; set; }
     public string SlipNo { get; set; } = "";
     public string Kind { get; set; } = "sale";
+    // အရောင်း and အဝယ် share the slip book; the list names which one a row is.
+    public string KindLabel => Kind == "purchase" ? "အဝယ်" : "အရောင်း";
     public string Username { get; set; } = "";
     public string? UserName { get; set; }
     public decimal UserBalance { get; set; }
@@ -281,6 +283,14 @@ public sealed class SummaryRowDto
     public decimal Discount { get; set; }
     public decimal Net { get; set; }
     public decimal Payout { get; set; }
+    // အဝယ် beside the sale figures, already turned positive by the server: what the house paid
+    // this account for a lay-off, and what a winning lay-off line brought back.  Profit is the
+    // one figure that spans both sides.
+    public int BuyTickets { get; set; }
+    public decimal BuyGross { get; set; }
+    public decimal BuyCommission { get; set; }
+    public decimal BuyPaid { get; set; }
+    public decimal BuyCollected { get; set; }
     public decimal Profit { get; set; }
 }
 
@@ -290,11 +300,17 @@ public sealed class PayoutRowDto
     public string Username { get; set; } = "";
     public string? UserName { get; set; }
     public string SlipNo { get; set; } = "";
+    public string Kind { get; set; } = "sale";
     public string BetType { get; set; } = "";
     public string Number { get; set; } = "";
     public int Units { get; set; }
     public decimal Multiplier { get; set; }
     public decimal WinAmount { get; set; }
+    // On an အဝယ် row the units and the amount are negative - the house collects rather than pays.
+    // Shown plain, with the direction in its own column.
+    public string KindLabel => Kind == "purchase" ? "အဝယ်" : "အရောင်း";
+    public int UnitsShown => Math.Abs(Units);
+    public decimal AmountShown => Math.Abs(WinAmount);
 }
 
 public sealed class PurchaseItem

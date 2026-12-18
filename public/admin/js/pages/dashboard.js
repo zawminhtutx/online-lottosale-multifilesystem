@@ -41,6 +41,9 @@ export default async function dashboard(main, { rerender }) {
       !admin && role !== 'agent' && stat(t('Agent balances'), money(agents.balance), t('Ks held by agents')),
       !admin && stat(t('User balances'), money(users.balance), t('Ks held by users')),
       !admin && stat(t("Today's sales"), money(overview.today.sales), t('{n} tickets', { n: overview.today.tickets })),
+      // Only when something was laid off today: the figure the house paid out for it.
+      !admin && overview.today.buy_tickets > 0
+        && stat(t("Today's buy"), money(overview.today.buy_paid), t('{n} slips', { n: overview.today.buy_tickets })),
       !admin && stat(t('Open terms'), termCount('open'), t('{n} waiting to settle', { n: termCount('drawn') }))),
     // Users' slip delete requests waiting in this tree — Approve / Reject here (all: own page).
     !admin && h('div', { class: 'card delete-requests-card', style: 'margin-bottom:16px' },
