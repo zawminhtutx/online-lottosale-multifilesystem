@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,6 +26,11 @@ class Api {
   static const _tokenKey = 'online_token';
   static const _rememberKey =
       'online_remember_username'; // set while "Remember me" is on
+  // The password goes to the platform keystore, never to SharedPreferences: this account holds a
+  // wallet, and a plain-text password would be readable from a device backup or a rooted phone.
+  static const _passwordKey = 'online_remember_password';
+  // v11 encrypts on Android by default (no option needed) and uses the Keychain on iOS.
+  static const _secure = FlutterSecureStorage();
   static const _brandUserKey = 'online_brand_user';
   static const _brandLogoKey = 'online_brand_logo';
   static const _masterBrandsKey = 'online_master_brands';
@@ -35,8 +41,10 @@ class Api {
 
   String _server = defaultServer;
   String? _token;
-  // Username to fill in on the login screen ("Remember me" was on at the last sign-in).
+  // Username and password to fill in on the login screen ("Remember me" was on at the last
+  // sign-in).  The password is only held while that box stays ticked.
   String rememberedUsername = '';
+  String rememberedPassword = '';
   // Last master logo shown for a username, so the next visit can paint it before the server answers.
   String brandUser = '';
   String? brandLogo;
@@ -77,6 +85,13 @@ class Api {
     if (_server != saved) await prefs.setString(_serverKey, _server);
     _token = prefs.getString(_tokenKey);
     rememberedUsername = prefs.getString(_rememberKey) ?? '';
+    // A keystore read can fail on a phone whose keys were reset; an empty box is the right
+    // fallback, never a crash on start-up.
+    try {
+      rememberedPassword = await _secure.read(key: _passwordKey) ?? '';
+    } catch (_) {
+      rememberedPassword = '';
+    }
     brandUser = prefs.getString(_brandUserKey) ?? '';
     brandLogo = prefs.getString(_brandLogoKey);
     try {
@@ -151,6 +166,21 @@ class Api {
       await prefs.remove(_rememberKey);
     } else {
       await prefs.setString(_rememberKey, username);
+    }
+  }
+
+  // Passing null forgets it - what "Remember me" off, and signing out, both do.
+  Future<void> setRememberedPassword(String? password) async {
+    rememberedPassword = password ?? '';
+    try {
+      if (password == null || password.isEmpty) {
+        await _secure.delete(key: _passwordKey);
+      } else {
+        await _secure.write(key: _passwordKey, value: password);
+      }
+    } catch (_) {
+      // No keystore: the password simply is not kept.  Signing in still works.
+      rememberedPassword = '';
     }
   }
 

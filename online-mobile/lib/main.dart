@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'screens/game_rooms_shell.dart';
 import 'screens/home_shell.dart';
 import 'screens/welcome_screen.dart';
 import 'services/session.dart';
@@ -43,19 +44,16 @@ class OnlineLottoApp extends StatelessWidget {
       // Signing out (or an expired token) swaps the whole navigator back to Login.
       // Portrait stays phone-width on tablets so forms and cards keep their intended layout.
       // Games need the entire display in landscape, including on tablets.
-      builder: (context, child) {
+      builder: (context, child) => ValueListenableBuilder<bool>(
+        valueListenable: GameRoomsShell.fullBleed,
+        builder: (context, inGame, _) {
         final media = MediaQuery.of(context);
-        final landscape = media.size.width > media.size.height;
-        final contentWidth = landscape
-            ? media.size.width
-            : (media.size.width > 480 ? 480.0 : media.size.width);
+        final contentWidth = GameRoomsShell.frameWidth(media.size, inGame);
         return ColoredBox(
           color: const Color(0xFFE2E8F0),
           child: Center(
             child: ConstrainedBox(
-              constraints: landscape
-                  ? const BoxConstraints()
-                  : const BoxConstraints(maxWidth: 480),
+              constraints: GameRoomsShell.frameConstraints(media.size, inGame),
               child: MediaQuery(
                 data: media.copyWith(
                   size: Size(contentWidth, media.size.height),
@@ -85,7 +83,8 @@ class OnlineLottoApp extends StatelessWidget {
             ),
           ),
         );
-      },
+        },
+      ),
       home: !session.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : session.user == null

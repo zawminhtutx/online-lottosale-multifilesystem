@@ -26,6 +26,24 @@ class GameRoomsShell extends StatefulWidget {
   static const publicIcon = 'assets/games/public_room.jpg';
   static const createIcon = 'assets/games/create_room.jpg';
 
+  /// On while the game area is open, in either app.  The dashboards keep their content in a
+  /// phone-width box on a wide screen; a game must have the whole display instead.  Orientation
+  /// alone cannot decide it: the window still reports the old size for a frame or two after
+  /// setPreferredOrientations turns it, and the box stays on screen.
+  static final ValueNotifier<bool> fullBleed = ValueNotifier<bool>(false);
+
+  /// How wide the app's content may be.  A dashboard keeps to phone width on a wide screen so
+  /// its forms and cards hold their layout; a game gets the whole display instead.  Both apps
+  /// frame themselves with this, so they cannot drift apart.
+  static double frameWidth(Size size, bool inGame) =>
+      _wide(size, inGame) ? size.width : (size.width > 480 ? 480.0 : size.width);
+
+  static BoxConstraints frameConstraints(Size size, bool inGame) => _wide(size, inGame)
+      ? const BoxConstraints()
+      : const BoxConstraints(maxWidth: 480);
+
+  static bool _wide(Size size, bool inGame) => inGame || size.width > size.height;
+
   static void lockPortrait() {
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,

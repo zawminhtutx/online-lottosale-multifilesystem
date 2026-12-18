@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:online_lotto_mobile/screens/game_rooms_shell.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/home_screen.dart';
@@ -43,19 +44,16 @@ class AdminApp extends StatelessWidget {
       ),
       // Portrait stays phone-width on tablets so forms and cards keep their intended layout.
       // Games need the entire display in landscape, including on tablets.
-      builder: (context, child) {
+      builder: (context, child) => ValueListenableBuilder<bool>(
+        valueListenable: GameRoomsShell.fullBleed,
+        builder: (context, inGame, _) {
         final media = MediaQuery.of(context);
-        final landscape = media.size.width > media.size.height;
-        final contentWidth = landscape
-            ? media.size.width
-            : (media.size.width > 480 ? 480.0 : media.size.width);
+        final contentWidth = GameRoomsShell.frameWidth(media.size, inGame);
         return ColoredBox(
           color: look.outer,
           child: Center(
             child: ConstrainedBox(
-              constraints: landscape
-                  ? const BoxConstraints()
-                  : const BoxConstraints(maxWidth: 480),
+              constraints: GameRoomsShell.frameConstraints(media.size, inGame),
               child: MediaQuery(
                 data: media.copyWith(
                   size: Size(contentWidth, media.size.height),
@@ -69,7 +67,8 @@ class AdminApp extends StatelessWidget {
             ),
           ),
         );
-      },
+        },
+      ),
       home: !session.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : session.user == null

@@ -82,6 +82,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GameRoomsShell.fullBleed.value = true;
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -94,6 +95,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presence.dispose();
+    GameRoomsShell.fullBleed.value = false;
     SystemChrome.setPreferredOrientations([]);
     super.dispose();
   }

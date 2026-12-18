@@ -64,6 +64,8 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
       throw ApiException('ဤ App သည် ကစားသူ အကောင့်များအတွက်သာ ဖြစ်သည်');
     await Api.instance.setToken(res['token'] as String, persist: remember);
     await Api.instance.setRememberedUsername(remember ? username : null);
+    // Remember me fills both boxes next time; unticking it forgets the password at once.
+    await Api.instance.setRememberedPassword(remember ? password : null);
     user = u;
     _presence.start();
     await Company.load();
@@ -84,6 +86,8 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> logout() async {
     await Api.instance.setToken(null);
+    // Signing out on purpose is not the same as closing the app: the saved password goes with it.
+    await Api.instance.setRememberedPassword(null);
     _signedOut();
   }
 

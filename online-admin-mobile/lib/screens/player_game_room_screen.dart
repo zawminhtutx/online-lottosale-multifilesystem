@@ -43,6 +43,9 @@ class _PlayerGameRoomScreenState extends State<PlayerGameRoomScreen> {
     session.dispose();
     player.Api.instance.useSession(server: admin.Api.instance.server, token: null);
     configureGameAssets(package: null);
+    // The game screens raise this as they open; lower it here as well, so the dashboard can
+    // never be left full width because a game screen went away without disposing normally.
+    GameRoomsShell.fullBleed.value = false;
     // Tables hide the status bar. The admin dashboard is portrait with the bars back.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations([

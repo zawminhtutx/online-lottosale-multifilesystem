@@ -30,7 +30,15 @@ public partial class MainWindow : Window
         {
             if (e.Key == Key.F1) { Tabs.SelectedItem = SaleTab; e.Handled = true; }
         };
-        Closed += (_, _) => { _clock.Stop(); Application.Current.Shutdown(); };
+        Closed += (_, _) =>
+        {
+            _clock.Stop();
+            // ShutdownMode is OnExplicitShutdown, so the last window has to end the app itself.
+            // Logout shows the next dashboard before closing this one, and closing it must not
+            // take that new window with it - which is what shut the app down after a logout.
+            if (!Application.Current.Windows.OfType<MainWindow>().Any(w => w != this))
+                Application.Current.Shutdown();
+        };
     }
 
     DashboardViewModel? _dash;

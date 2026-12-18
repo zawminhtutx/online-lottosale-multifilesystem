@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/api.dart';
 import '../services/session.dart';
 import '../widgets/dash_style.dart';
+import 'home_shell.dart';
 
 ImageProvider? _masterLogo(String? logo) {
   final s = logo ?? '';
@@ -43,7 +44,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _u.text = widget.master == null ? Api.instance.rememberedUsername : '';
+    // Remember me keeps the account name whichever way this screen was reached.  It is the
+    // player's own account, not the master's, so arriving from the welcome screen's master list
+    // is no reason to blank it - that was why the box always came up empty.
+    _u.text = Api.instance.rememberedUsername;
+    _p.text = Api.instance.rememberedPassword;
     masterLogo = widget.master?['logo']?.toString() ?? _cachedLogo(_u.text);
     _u.addListener(_scheduleLogo);
     if (widget.master == null && _u.text.trim().isNotEmpty) _loadLogo();
@@ -139,9 +144,16 @@ class _LoginScreenState extends State<LoginScreen> {
         _p.text,
         remember: remember,
       );
-      // The session change updates the root route to HomeShell. This screen was pushed from
-      // WelcomeScreen, so remove it immediately instead of waiting for the user to press Back.
-      if (mounted) Navigator.of(context).pop();
+      // Go to the dashboard outright instead of popping back and trusting whatever sits under
+      // this screen: WelcomeScreen pushed it, and MaterialApp's `home` swap is not something a
+      // sign-in should depend on.  This clears the stack, so Back cannot return to the login box.
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const HomeShell()),
+          (route) => false,
+        );
+        return;
+      }
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     } finally {
