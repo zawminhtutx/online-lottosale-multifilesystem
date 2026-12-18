@@ -13,6 +13,9 @@ release/
 # WPF admin client build
 online-admin-wpf/bin/
 online-admin-wpf/obj/
+
+# scratch build output from local build checks
+.build-check/
 online-admin-mobile/android/.kotlin/
 online-mobile/android/.kotlin/
 hs_err_pid*.log
