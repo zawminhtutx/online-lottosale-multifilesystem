@@ -2559,3 +2559,28 @@ test('a Buy slip is written for any ordinary user, not only a flagged dealer', a
   assert.equal((await buy(master.id, -4)).status, 400);
   assert.equal((await buy(closed.id, -4)).status, 400);
 });
+
+// The clock that closes selling does not close buying: the house lays a number off once the whole
+// exposure is on the board, which is usually after betting hours.  Both admin clients rely on this.
+test('a Buy slip is still accepted after betting hours close', async () => {
+  const admin = await login('admin', 'admin123');
+  const person = await seedAccount({ username: 'late_buy', password: 'pass1234', role: 'user', name: 'Late Buy', unlimited: true });
+  const yesterday = new Date(Date.now() - 86400000).toISOString();
+  const term = (await call('POST', '/api/terms', admin, {
+    folder_id: 1, description: 'Closed hours', game: '2D', unit_price: 100, status: 'open',
+    open_at: new Date(Date.now() - 2 * 86400000).toISOString(), close_at: yesterday,
+  })).body;
+
+  // Selling is over...
+  const sale = await call('POST', '/api/tickets', admin, {
+    term_id: term.id, user_id: person.id, entries: [{ bet_type_id: 0, input: '88', units: 2 }],
+  });
+  assert.equal(sale.status, 400, JSON.stringify(sale.body));
+
+  // ...but the lay-off still goes through, and is paid for.
+  const bought = await call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: person.id, items: [{ bet_type_id: 0, number: '88', units: -6 }],
+  });
+  assert.equal(bought.status, 201, JSON.stringify(bought.body));
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [person.id] })).rows[0].balance), 600);
+});

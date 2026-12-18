@@ -63,6 +63,10 @@ class _BetScreenState extends State<BetScreen> {
   void Function()? _stopLive;
 
   bool get purchaseMode => widget.purchaseMode;
+  // Betting hours close the sale screen, but a lay-off is normally entered after they close, once
+  // the whole exposure is on the board.  The server lets a purchase in until the result is in, so
+  // the clock only stops အရောင်း here; a late အဝယ် is refused by the server, not by this screen.
+  bool get clockClosed => timeExpired && !purchaseMode;
   String get accountLabel => purchaseMode ? 'ဒိုင်' : 'ကစားသမား';
 
   int get digits => asInt(betType?['digits']) == 3 ? 3 : 2;
@@ -130,21 +134,26 @@ class _BetScreenState extends State<BetScreen> {
         (t) => asInt(t['digits']) == want,
         orElse: () => types.first,
       );
+      // အဝယ် buys from an ordinary user account, the same ones a sale is written for: the two
+      // differ only in the sign of the units.  The ဒိုင် marker only lifts the usual
+      // counterparties to the top of the list.
       customers = (results[2] as List)
           .map((r) => Map<String, dynamic>.from(r as Map))
-          .where(
-            (u) =>
-                u['status'] == 'active' &&
-                (!purchaseMode || asInt(u['dealer']) == 1),
-          )
+          .where((u) => u['status'] == 'active')
           .toList();
+      if (purchaseMode) {
+        customers.sort((a, b) {
+          final flag = asInt(b['dealer']).compareTo(asInt(a['dealer']));
+          return flag != 0 ? flag : '${a['username']}'.compareTo('${b['username']}');
+        });
+      }
       if (customerId == null ||
           !customers.any((u) => asInt(u['id']) == customerId)) {
         customerId = customers.isEmpty ? null : asInt(customers.first['id']);
       }
       loadError = customers.isEmpty
           ? purchaseMode
-                ? 'အဝယ်အတွက် ဒိုင် မရှိပါ'
+                ? 'အဝယ်အတွက် user account မရှိပါ'
                 : 'ရောင်းရန် ကစားသမား မရှိပါ'
           : null;
       _checkClosed();
@@ -394,12 +403,11 @@ class _BetScreenState extends State<BetScreen> {
       final users = (await Api.instance.get('/users?role=user') as List).map(
         (raw) => Map<String, dynamic>.from(raw as Map),
       );
-      final hasPurchaseUser = users.any(
-        (user) => user['status'] == 'active' && asInt(user['dealer']) == 1,
-      );
+      // Any active user can be bought from, so the Buy screen opens whenever there is one.
+      final hasPurchaseUser = users.any((user) => user['status'] == 'active');
       if (!mounted) return;
       if (!hasPurchaseUser) {
-        _snack('အဝယ် user ထည့်ပါ', Colors.red);
+        _snack('အဝယ်အတွက် user account မရှိပါ', Colors.red);
         return;
       }
       await Navigator.of(context).push(
@@ -438,7 +446,7 @@ class _BetScreenState extends State<BetScreen> {
       _snack('ယူနစ်ကို ကိန်းပြည့်ဖြင့် ထည့်ပါ', Colors.red);
       return false;
     }
-    if (timeExpired) {
+    if (clockClosed) {
       _snack(
         'ပိတ်ချိန်ရောက်ပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ',
         Colors.red,
@@ -449,14 +457,14 @@ class _BetScreenState extends State<BetScreen> {
   }
 
   Future<void> _importLedger() async {
-    if (busy || timeExpired || betType == null || term == null) return;
+    if (busy || clockClosed || betType == null || term == null) return;
     final rows = await showDialog<List<LedgerImportRow>>(
       context: context,
       builder: (_) => LedgerImportDialog(digits: digits),
     );
     if (!mounted || rows == null || rows.isEmpty) return;
     _checkClosed();
-    if (timeExpired) {
+    if (clockClosed) {
       _snack('ပိတ်ချိန်ရောက်ပါပြီ', Colors.red);
       return;
     }
@@ -481,7 +489,7 @@ class _BetScreenState extends State<BetScreen> {
     );
     if (!mounted || confirmed != true) return;
     _checkClosed();
-    if (timeExpired) {
+    if (clockClosed) {
       _snack('ပိတ်ချိန်ရောက်ပါပြီ', Colors.red);
       return;
     }
@@ -503,7 +511,7 @@ class _BetScreenState extends State<BetScreen> {
   }
 
   void _openKeypad() {
-    if (timeExpired) return;
+    if (clockClosed) return;
     if (keypadDocked) {
       setState(() => showDockedKeypad = true);
       return;
@@ -825,7 +833,7 @@ class _BetScreenState extends State<BetScreen> {
   Future<void> submit() async {
     if (busy || cart.isEmpty || customerId == null) return;
     _checkClosed();
-    if (timeExpired) {
+    if (clockClosed) {
       _snack(
         'ပိတ်ချိန်ရောက်သွားပါပြီ — ဒီအပါတ်စဥ်အတွက် မထိုးနိုင်တော့ပါ',
         Colors.red,
@@ -1098,7 +1106,7 @@ class _BetScreenState extends State<BetScreen> {
             const SizedBox(width: 12),
           ],
         ),
-        floatingActionButton: timeExpired || t == null
+        floatingActionButton: clockClosed || t == null
             ? null
             : Padding(
                 padding: const EdgeInsets.only(bottom: 105),

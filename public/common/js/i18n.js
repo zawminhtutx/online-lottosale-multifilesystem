@@ -484,6 +484,7 @@ export const MY = {
   'Cancel ticket & refund': 'စလစ် ပယ်ဖျက်ပြီး ငွေပြန်အမ်းမည်',
   'Slip {slip} cancelled and refunded': 'စလစ် {slip} ပယ်ဖျက်ပြီး ငွေပြန်အမ်းပြီးပါပြီ',
   'Buy slip {slip} cancelled': 'အဝယ်စလစ် {slip} ကို ပယ်ဖျက်ပြီးပါပြီ',
+  'Buy slip saved': 'အဝယ်စလစ် သိမ်းပြီးပါပြီ',
   'Actions': 'လုပ်ဆောင်ချက်',
   'Number {num} · {units} units': 'ဂဏန်း {num} · {units} ယူနစ်',
   'Unit break {cap}': 'ဘရိတ် {cap}',

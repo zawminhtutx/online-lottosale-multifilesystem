@@ -98,6 +98,9 @@ export default async function sale(main, { params }) {
     saving: false,
     nextSlip: '',
     saveOver: false,
+    // အဝယ် mode: the same cart, the same screen, saved as a Buy slip instead - a purchase differs
+    // from a sale only in the sign of its units.  Admin and master only, like the endpoint.
+    buy: false,
     now: new Date(),
     ledgerUnits: new Map(),
     ledgerSort: 'num',
@@ -240,7 +243,9 @@ export default async function sale(main, { params }) {
 
   function paintLedger() {
     const keepTop = ledgerList.scrollTop;
-    let nums = ledgerNumbers();
+    // In အဝယ် mode only the numbers worth laying off are listed - the ones over the break that
+    // have not been bought back yet.  The totals below still count the whole term.
+    let nums = st.buy ? ledgerNumbers().filter((n) => extraUnits(n) > 0) : ledgerNumbers();
     if (st.ledgerSort === 'units') {
       nums = [...nums].sort((a, b) => (soldUnits(b) - soldUnits(a)) || extraUnits(b) - extraUnits(a) || a.localeCompare(b));
     }
@@ -284,7 +289,8 @@ export default async function sale(main, { params }) {
   }
 
   async function loadNextSlip() {
-    if (!st.term || !st.customerId) { st.nextSlip = ''; return; }
+    // A Buy slip's number (B-<user>-NNNN) is given by the server when it is saved.
+    if (!st.term || !st.customerId || st.buy) { st.nextSlip = ''; return; }
     try {
       st.nextSlip = (await api.get(`/tickets/next-slip?term_id=${st.term.id}&user_id=${st.customerId}`)).slip_no;
     } catch { st.nextSlip = ''; }
@@ -293,7 +299,9 @@ export default async function sale(main, { params }) {
 
   function paintBanner() {
     const u = customer();
-    slipBanner.textContent = `${u.username} - ${st.nextSlip || '…'}`;
+    slipBanner.textContent = st.buy ? `အဝယ် ← ${u.username}` : `${u.username} - ${st.nextSlip || '…'}`;
+    slipBanner.classList.toggle('slip-banner-purple', !st.buy);
+    slipBanner.classList.toggle('sale-mode-on', st.buy);
     mount(bannerExtra,
       !open() && h('span', { class: 'active-chip', style: 'background:#b91c1c' }, '🔴 ပိတ်သွားပါပြီ'));
   }
@@ -373,9 +381,14 @@ export default async function sale(main, { params }) {
           h('thead', {}, h('tr', {}, h('th', {}, 'အမျိုးအစား'), h('th', {}, 'ဂဏန်း'), h('th', {}, 'ယူနစ်'), h('th', {}, 'မှတ်ချက်'), h('th', {}, 'Action'))),
           h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: '5', class: 'sale-empty' }, 'ဂဏန်း မထည့်ရသေးပါ'))))));
     totalBox.replaceChildren(h('span', {}, `${totalUnits()} units`), h('span', {}, `${money(grossAmount())} Ks`));
-    const canSave = open() && st.cart.length > 0 && !st.saving;
+    // Betting hours close အရောင်း, but a lay-off is normally entered after they close, once the
+    // whole exposure is on the board: the server takes a purchase until the result is in.
+    const canSave = (st.buy || open()) && st.cart.length > 0 && !st.saving;
     saveBtn.disabled = !canSave;
-    saveBtn.textContent = st.saving ? t('Saving…') : `✅ Save${st.cart.length ? ` · ${money(grossAmount())} Ks` : ''}`;
+    const amount = st.cart.length ? ` · ${money(grossAmount())} Ks` : '';
+    saveBtn.textContent = st.saving ? t('Saving…') : (st.buy ? `✅ အဝယ် သိမ်း${amount}` : `✅ Save${amount}`);
+    // Over-limit is a selling allowance; a lay-off has no break to go over.
+    overBox.hidden = st.buy;
     holdBtn.hidden = !st.cart.length;
     holdBtn.textContent = '⏸ Hold';
     heldBtn.hidden = !st.held.length;
@@ -510,7 +523,7 @@ export default async function sale(main, { params }) {
   }
 
   function addToCart() {
-    if (!open()) return toast('ဤအပါတ်စဥ် ပိတ်သွားပါပြီ', 'bad');
+    if (!st.buy && !open()) return toast('ဤအပါတ်စဥ် ပိတ်သွားပါပြီ', 'bad');
     if (!betType()) return;
     const raw = st.entryNumber.trim().toUpperCase();
     if (!raw) return fail('ဂဏန်း ထည့်ပါ', numRef);
@@ -666,8 +679,45 @@ export default async function sale(main, { params }) {
     });
   }
 
+  // One Buy line per number: the server stores a purchase as plain lines, not as a pattern, so
+  // a "25R" typed here arrives as its two numbers.  Units go negative - that is the whole
+  // difference between this and a sale.
+  const toPurchaseItems = (cart) => cart.flatMap((l) => l.numbers.map((n) => ({
+    bet_type_id: l.bet_type_id, number: n, units: -l.unit,
+  })));
+
+  async function saveBuy() {
+    st.saving = true;
+    paintCart();
+    try {
+      await api.post(`/terms/${st.term.id}/purchases`, {
+        dealer_id: st.customerId,
+        items: toPurchaseItems(st.cart),
+      });
+      playSound('checkOut');
+      st.cart = [];
+      st.expanded = new Set();
+      paintCart();
+      await loadLedger();
+      const fresh = await api.get(`/users/${st.customerId}`).catch(() => null);
+      if (fresh) {
+        const i = st.customers.findIndex((u) => u.id === fresh.id);
+        if (i >= 0) st.customers[i] = fresh;
+      }
+      toast(t('Buy slip saved'));
+    } catch (err) {
+      toast(err.message, 'bad');
+      playSound('brakLimit');
+    } finally {
+      st.saving = false;
+      paintCart();
+      numRef.current?.focus();
+    }
+  }
+
   async function save() {
     if (!st.term || !st.cart.length) return;
+    if (st.buy) return saveBuy();
     st.saving = true;
     paintCart();
     try {
@@ -839,28 +889,67 @@ export default async function sale(main, { params }) {
   breakBtn.hidden = !book;
   breakBtn.addEventListener('click', () => editBreak());
 
-  const buyBtn = h('button', { type: 'button', class: 'btn btn-sm sale-banner-btn' }, 'အဝယ် သွင်း');
-  buyBtn.hidden = !book;
-  buyBtn.addEventListener('click', async () => {
-    if (!st.term || !book) return;
-    buyBtn.disabled = true;
+  // အရောင်း ⇄ အဝယ်: the same screen writes either kind of slip.  Switching empties the cart,
+  // because a line typed to be sold is not a line to be bought back.
+  const modeBtn = h('button', { type: 'button', class: 'btn btn-sm sale-banner-btn' });
+  modeBtn.hidden = !book;
+  function paintModeBtn() {
+    modeBtn.textContent = st.buy ? 'အဝယ် ●' : 'အရောင်း';
+    modeBtn.title = st.buy
+      ? 'အခု အဝယ်စလစ် ရိုက်နေသည် — အရောင်းသို့ ပြန်ရန် နှိပ်ပါ'
+      : 'အဝယ်စလစ် ရိုက်ရန် နှိပ်ပါ';
+    modeBtn.classList.toggle('sale-mode-on', st.buy);
+    buyFillBtn.hidden = !book || !st.buy;
+  }
+  modeBtn.addEventListener('click', async () => {
+    if (!book) return;
+    if (!(await confirmLeaveCart())) return;
+    st.cart = [];
+    st.expanded = new Set();
+    st.buy = !st.buy;
+    // The usual counterparties first while buying; plain alphabetical while selling.
+    st.customers.sort((a, b) => (st.buy ? Number(b.dealer) - Number(a.dealer) : 0)
+      || a.username.localeCompare(b.username));
+    paintModeBtn();
+    paintCart();
+    paintBanner();
+    await loadNextSlip();
+    numRef.current?.focus();
+  });
+
+  // Fills the cart with every number still over the break, for the operator to check and save.
+  // It no longer posts by itself: a Buy slip needs the account it is bought from, and that is
+  // the customer box above.
+  const buyFillBtn = h('button', { type: 'button', class: 'btn btn-sm sale-banner-btn' }, 'ကျွံ ထည့်');
+  buyFillBtn.hidden = true;
+  buyFillBtn.addEventListener('click', async () => {
+    if (!st.term || !book || !st.buy) return;
+    buyFillBtn.disabled = true;
     try {
       const data = await api.get(`/terms/${st.term.id}/purchases`);
-      if (data.has_results) { toast('ပေါက်သီး ထည့်ပြီးနောက် အဝယ် အသစ် မရိုက်နိုင်ပါ။', 'bad'); return; }
-      const items = (data.excess ?? []).filter((r) => r.excess > 0)
-        .map((r) => ({ bet_type_id: r.bet_type_id, number: r.number, units: r.excess }));
-      if (!items.length) { toast('ကျွံဂဏန်း မရှိပါ', 'bad'); return; }
-      const units = items.reduce((a, i) => a + i.units, 0);
-      if (!(await confirmDialog(
-        `ကျွံဂဏန်း ${items.length} လုံး · ${money(units)} ယူနစ် (${money(units * data.unit_price)} Ks) ကို အဝယ်သွင်းမလား?`,
-        { title: 'အဝယ် သွင်း', confirmLabel: 'အဝယ် သွင်း', danger: false },
-      ))) return;
-      await api.post(`/terms/${st.term.id}/purchases`, { items });
-      toast('အဝယ် သိမ်းပြီး');
-      await loadLedger();
+      if (data.has_results) { toast('ပေါက်သီး ထည့်ပြီးနောက် အဝယ် အသစ် မရိုက်နိုင်ပါ။', 'bad'); return; }
+      const rows = (data.excess ?? []).filter((r) => r.excess > 0 && r.bet_type_id === st.typeId);
+      if (!rows.length) { toast('ကျွံဂဏန်း မရှိပါ', 'bad'); return; }
+      // Pushed straight in: each number keeps the units it is actually over the break by, so
+      // pushCartLine (which reads the one unit box) is not what is wanted here.
+      for (const r of rows) {
+        st.cart.push({
+          rowId: `r-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          bet_type_id: r.bet_type_id,
+          input: r.number,
+          numbers: [r.number],
+          unit: r.excess,
+        });
+      }
+      st.lastRowId = st.cart[st.cart.length - 1].rowId;
+      playSound('digitEntry');
+      paintCart();
+      toast(`ကျွံဂဏန်း ${rows.length} လုံး ထည့်ပြီး — စစ်ပြီး သိမ်းပါ`);
     } catch (err) { toast(err.message, 'bad'); }
-    finally { buyBtn.disabled = false; }
+    finally { buyFillBtn.disabled = false; }
   });
+  // Both buttons exist now, so the pair can show which mode the screen starts in.
+  paintModeBtn();
 
   const termSelect = h('select', { class: 'sale-input sale-term-select' },
     st.terms.map((tm) => h('option', { value: String(tm.id), selected: tm.id === initialTermId }, `${tm.description} (${tm.game})`)));
@@ -953,7 +1042,8 @@ export default async function sale(main, { params }) {
           bannerExtra,
           h('div', { style: 'display:flex;gap:8px;margin-left:auto;align-items:center' },
             book && breakBtn,
-            book && buyBtn,
+            book && modeBtn,
+            book && buyFillBtn,
             book && h('a', { class: 'btn btn-sm sale-banner-btn', href: '#/terms' }, t('Terms')))),
         hotHost,
         h('div', { class: 'sale-panels' },
