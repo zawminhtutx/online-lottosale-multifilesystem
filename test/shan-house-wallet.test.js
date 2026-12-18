@@ -33,7 +33,7 @@ before(async () => {
   await enablePointFixture(db, { ledger: true, startAt: 33 });
   // After the point fixture: migration 035 in it rebuilds shan_banker_turns by `SELECT *`,
   // so the turn's top-up column is added once that rebuild is behind us.
-  for (const late of ['040_shan_banker_topup.sql', '041_shan_room_banker_mode.sql']) {
+  for (const late of ['040_shan_banker_topup.sql', '041_shan_room_banker_mode.sql', '053_shan_payout_rates.sql']) {
     await db.executeMultiple(readFileSync(new URL(`../db/migrations/${late}`, import.meta.url), 'utf8'));
   }
   for (const role of ['admin', 'user']) {
@@ -90,7 +90,7 @@ test('admin funds the separate house wallet with an auditable, idempotent ledger
 });
 
 test('a funded bot loss conserves player funds, bankroll, and the player fee', async () => {
-  const row = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('house-bettor', 'unused', 'user', 'bettor', 10000) RETURNING id")).rows[0];
+  const row = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('house-bettor', 'unused', 'user', 'bettor', 20000) RETURNING id")).rows[0];
   const userId = Number(row.id);
   const roomId = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [userId] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
@@ -106,9 +106,9 @@ test('a funded bot loss conserves player funds, bankroll, and the player fee', a
   await withTransaction((tx) => finishTestBotBanker(tx, turn.id));
   const playerBalance = Number((await db.execute({ sql: 'SELECT balance FROM game_point_wallets WHERE user_id = ?', args: [userId] })).rows[0].balance);
   const houseBalance = Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance);
-  assert.equal(playerBalance, 12850);
+  assert.equal(playerBalance, 22850);
   assert.equal(houseBalance, 27150);
-  assert.equal(playerBalance + houseBalance, 40000);
+  assert.equal(playerBalance + houseBalance, 50000);
 });
 
 test('local public bot takes its bankroll from the funded house wallet', async () => {
@@ -141,14 +141,15 @@ test('local bot player reserves and returns house funds instead of minting balan
   const token = signToken(user);
   const roomId = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [userId] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  await db.execute({ sql: 'UPDATE shan_rooms SET banker_bankroll = 5000 WHERE id = ?', args: [roomId] });
   await db.execute({ sql: "UPDATE settings SET value = ? WHERE key = 'shan_local_public_room'", args: [String(roomId)] });
   const turn = await request('POST', `/api/shan/local/rooms/${roomId}/banker`, token, { bankroll: 5000, accept_rules: true });
   assert.equal(turn.status, 201);
   const hand = (await db.execute({ sql: 'SELECT id FROM shan_hands WHERE turn_id = ?', args: [turn.body.id] })).rows[0];
   const bet = (await db.execute({ sql: 'SELECT * FROM shan_bets WHERE hand_id = ?', args: [hand.id] })).rows[0];
-  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 3500);
+  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 2500);
   await withTransaction((tx) => addLocalPublicBotBet(tx, Number(hand.id)));
-  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 3500);
+  assert.equal(Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance), 2500);
   await db.execute({ sql: "UPDATE shan_hands SET status = 'playing' WHERE id = ?", args: [hand.id] });
   const settlement = await withTransaction((tx) => settleHeldBet(tx, { betId: Number(bet.id), outcome: 'loss', multiplier: 1 }));
   assert.equal(settlement.bankroll, 5500);
@@ -164,12 +165,13 @@ test('a house top-up allows a missing bot player to join an already open hand on
   const user = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('banker-topup-test', 'unused', 'user', 'banker', 5000) RETURNING id, role")).rows[0];
   const roomId = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [Number(user.id)] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, Number(user.id)] });
+  await db.execute({ sql: 'UPDATE shan_rooms SET banker_bankroll = 5000 WHERE id = ?', args: [roomId] });
   await db.execute({ sql: "UPDATE settings SET value = ? WHERE key = 'shan_local_public_room'", args: [String(roomId)] });
   const turn = await request('POST', `/api/shan/local/rooms/${roomId}/banker`, signToken(user), { bankroll: 5000, accept_rules: true });
   assert.equal(turn.status, 201);
   const handId = Number((await db.execute({ sql: 'SELECT id FROM shan_hands WHERE turn_id = ?', args: [turn.body.id] })).rows[0].id);
   assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_bets WHERE hand_id = ?', args: [handId] })).rows[0].n), 0);
-  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'house_bot_topup_test_0001', type: 'deposit', amount: 1500, actorId: adminId, note: 'isolated test topup' }));
+  await withTransaction((tx) => moveShanHouseFunds(tx, { requestId: 'house_bot_topup_test_0001', type: 'deposit', amount: 2500, actorId: adminId, note: 'isolated test topup' }));
   await reconcileLocalBotClock();
   await reconcileLocalBotClock();
   assert.equal(Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM shan_bets WHERE hand_id = ?', args: [handId] })).rows[0].n), 1);
@@ -182,6 +184,7 @@ test('local bot player win returns its profit and fee to the house without creat
   const userId = Number(user.id);
   const roomId = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [userId] })).rows[0].id);
   await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, userId] });
+  await db.execute({ sql: 'UPDATE shan_rooms SET banker_bankroll = 5000 WHERE id = ?', args: [roomId] });
   await db.execute({ sql: "UPDATE settings SET value = ? WHERE key = 'shan_local_public_room'", args: [String(roomId)] });
   const turn = await request('POST', `/api/shan/local/rooms/${roomId}/banker`, signToken(user), { bankroll: 5000, accept_rules: true });
   assert.equal(turn.status, 201);
@@ -196,14 +199,45 @@ test('local bot player win returns its profit and fee to the house without creat
   assert.equal(5000 + settlement.bankroll, 9500);
 });
 
+// The house bot opposite a player banker has to cover the table's top odds, whatever the admin set
+// them to.  It once put by five times its stake and no more, so odds above five failed its bet: the
+// player could not take the chair at all, and the clock stopped on the same error every second.
+test('the house bot covers its bet at odds above five', async () => {
+  const settings = JSON.parse((await db.execute("SELECT value FROM settings WHERE key = 'shan_bot_settings'")).rows[0]?.value ?? '{}');
+  const save = (value) => db.execute({ sql: "INSERT OR REPLACE INTO settings(key,value) VALUES ('shan_bot_settings',?)", args: [JSON.stringify(value)] });
+  const house = async () => Number((await db.execute('SELECT balance FROM shan_house_wallet WHERE id = 1')).rows[0].balance);
+  const before = await house();
+  const user = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('house-human-banker3', 'unused', 'user', 'banker', 20000) RETURNING id, role")).rows[0];
+  await db.execute({ sql: 'UPDATE game_point_wallets SET balance = 20000 WHERE user_id = ?', args: [Number(user.id)] });
+  const roomId = Number((await db.execute({ sql: 'INSERT INTO shan_rooms(owner_id) VALUES (?) RETURNING id', args: [Number(user.id)] })).rows[0].id);
+  await db.execute({ sql: 'INSERT INTO shan_room_members(room_id, user_id) VALUES (?, ?)', args: [roomId, Number(user.id)] });
+  await db.execute({ sql: 'UPDATE shan_rooms SET banker_bankroll = 5000 WHERE id = ?', args: [roomId] });
+  await db.execute({ sql: "UPDATE settings SET value = ? WHERE key = 'shan_local_public_room'", args: [String(roomId)] });
+  await save({ ...settings, trips_times: 8 });
+  try {
+    const turn = await request('POST', `/api/shan/local/rooms/${roomId}/banker`, signToken(user), { bankroll: 5000, accept_rules: true });
+    assert.equal(turn.status, 201, JSON.stringify(turn.body));
+    const bet = (await db.execute({ sql: 'SELECT b.* FROM shan_bets b JOIN shan_hands h ON h.id = b.hand_id WHERE h.turn_id = ?', args: [turn.body.id] })).rows[0];
+    assert.deepEqual([Number(bet.stake), Number(bet.reserved)], [500, 4000]);
+    assert.equal(await house(), before - 4000);
+    await db.execute({ sql: "UPDATE shan_hands SET status = 'playing' WHERE turn_id = ?", args: [turn.body.id] });
+    await withTransaction((tx) => settleHeldBet(tx, { betId: Number(bet.id), outcome: 'loss', multiplier: 8 }));
+    assert.equal(await house(), before - 4000);
+  } finally {
+    await save(settings);
+    await db.execute({ sql: "UPDATE shan_hands SET status = 'settled' WHERE turn_id IN (SELECT id FROM shan_banker_turns WHERE room_id = ?)", args: [roomId] });
+    await db.execute({ sql: "UPDATE shan_banker_turns SET status = 'finished' WHERE room_id = ?", args: [roomId] });
+  }
+});
+
 // Nobody waits out a window there is nothing left to wait for: once every seat at the table has
 // staked, the cards come out two seconds later, however much of the admin's window was still to run.
 // And once a hand is settled and the cards are in, the next one opens two seconds after that.
 test('all stakes in deals two seconds later, and the next hand follows two seconds after settling', async () => {
   await db.execute("DELETE FROM settings WHERE key = 'shan_local_public_room'");
-  await request('POST', '/api/shan/house-wallet/deposit', admin, { amount: 25000, request_id: 'house_ready_deal_0001', note: 'ready deal test' });
-  const one = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('ready-one', 'unused', 'user', 'ready-one', 10000) RETURNING id, role")).rows[0];
-  const two = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('ready-two', 'unused', 'user', 'ready-two', 10000) RETURNING id, role")).rows[0];
+  await request('POST', '/api/shan/house-wallet/deposit', admin, { amount: 30000, request_id: 'house_ready_deal_0001', note: 'ready deal test' });
+  const one = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('ready-one', 'unused', 'user', 'ready-one', 20000) RETURNING id, role")).rows[0];
+  const two = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('ready-two', 'unused', 'user', 'ready-two', 20000) RETURNING id, role")).rows[0];
   const [first, second] = [signToken(one), signToken(two)];
   const room = await request('POST', '/api/shan/local/public-room/join', first, {});
   assert.equal(room.status, 200);
@@ -252,7 +286,7 @@ test('all stakes in deals two seconds later, and the next hand follows two secon
 test('public bot waits the betting window out for a seat that has not staked, and restarts it after a server restart', async () => {
   await db.execute("DELETE FROM settings WHERE key = 'shan_local_public_room'");
   await request('POST', '/api/shan/house-wallet/deposit', admin, { amount: 25000, request_id: 'house_clock_funding_001', note: 'clock test' });
-  const user = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('clock-player', 'unused', 'user', 'clock-player', 10000) RETURNING id, role")).rows[0];
+  const user = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('clock-player', 'unused', 'user', 'clock-player', 20000) RETURNING id, role")).rows[0];
   const extra = (await db.execute("INSERT INTO users(username, password_hash, role, name, balance) VALUES ('clock-extra', 'unused', 'user', 'clock-extra', 10000) RETURNING id")).rows[0];
   const token = signToken(user);
   const room = await request('POST', '/api/shan/local/public-room/join', token, {});

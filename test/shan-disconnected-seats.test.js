@@ -41,7 +41,7 @@ test('expired disconnected bettor is refunded once before dealing; reconnect can
   await reconcileDisconnectedSeats(50000);
   assert.equal(await one(db, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [room, player]), undefined);
   assert.equal((await one(db, 'SELECT status FROM shan_bets WHERE hand_id = ?', [hand.id])).status, 'refunded');
-  assert.equal(Number((await one(db, 'SELECT balance FROM users WHERE id = ?', [player])).balance), beforeBalance + 1500);
+  assert.equal(Number((await one(db, 'SELECT balance FROM users WHERE id = ?', [player])).balance), beforeBalance + 2500);
   assert.ok(await one(db, 'SELECT user_id FROM shan_room_members WHERE room_id = ? AND user_id = ?', [room, banker]));
 });
 

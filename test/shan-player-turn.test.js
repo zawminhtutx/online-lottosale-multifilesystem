@@ -74,7 +74,7 @@ test('a bot-only public room keeps the bot banking with more than two players', 
   const botOnly = Number((await one(db, "INSERT INTO shan_rooms(owner_id, kind, banker_mode) VALUES (?, 'public', 'bot_only') RETURNING id", [banker])).id);
   for (const id of [banker, first, second]) await db.execute({ sql: 'INSERT INTO shan_room_members(room_id,user_id) VALUES (?,?)', args: [botOnly, id] });
   assert.equal((await nextBanker(db, botOnly)).is_bot, true);
-  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: botOnly, userId: banker, bankroll: 5000 })), /turn/i);
+  await assert.rejects(withTransaction((tx) => startHumanBanker(tx, { roomId: botOnly, userId: banker, bankroll: 30000 })), /turn/i);
   const bot = await withTransaction((tx) => startTestBotBanker(tx, { roomId: botOnly, userId: banker }));
   assert.equal(bot.banker_is_bot, 1);
 
