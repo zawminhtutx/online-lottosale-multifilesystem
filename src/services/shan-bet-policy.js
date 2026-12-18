@@ -8,7 +8,7 @@ export async function currentMinimumBetPercent(tx) {
 }
 export async function snapshotMinimumBetPercent(tx, turnId) {
   const percent = await currentMinimumBetPercent(tx);
-  await tx.execute({ sql: 'INSERT INTO settings(key,value) VALUES (?,?)', args: [`shan_turn_minimum_percent_${turnId}`, String(percent)] });
+  await tx.execute({ sql: 'INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', args: [`shan_turn_minimum_percent_${turnId}`, String(percent)] });
 }
 export async function turnMinimumBetPercent(tx, turnId) {
   const row = await one(tx, 'SELECT value FROM settings WHERE key = ?', [`shan_turn_minimum_percent_${turnId}`]);

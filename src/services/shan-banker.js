@@ -51,7 +51,9 @@ export async function startFundedBotBanker(tx, { roomId, userId, seatPassed = fa
   const turn = await startTestBotBanker(tx, { roomId, userId, seatPassed });
   await moveShanHouseFunds(tx, { requestId: `shan_house_hold_turn_${turn.id}`, type: 'bankroll_hold',
     amount: turn.initial_bankroll, turnId: turn.id });
-  await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_funded_bot_${turn.id}`, '1'] });
+  // Upserts, here and in the three turn snapshots: turn ids start again at 1 when the game tables are
+  // cleared, and a row left by an old turn of the same id must not stop this one from opening.
+  await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', args: [`shan_funded_bot_${turn.id}`, '1'] });
   return turn;
 }
 

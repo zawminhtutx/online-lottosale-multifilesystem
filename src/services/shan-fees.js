@@ -14,7 +14,7 @@ export async function currentShanFees(tx) {
 
 export async function snapshotShanFees(tx, turnId) {
   const fees = await currentShanFees(tx);
-  await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?)', args: [`shan_turn_fees_${turnId}`, JSON.stringify(fees)] });
+  await tx.execute({ sql: 'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', args: [`shan_turn_fees_${turnId}`, JSON.stringify(fees)] });
   return fees;
 }
 

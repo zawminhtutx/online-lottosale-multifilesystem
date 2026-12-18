@@ -79,7 +79,7 @@ export async function ratesForShanRoom(tx, roomId) {
 export async function snapshotShanRates(tx, turnId, roomId = null) {
   const rates = roomId != null ? await ratesForShanRoom(tx, roomId) : await currentShanRates(tx);
   await tx.execute({
-    sql: 'INSERT INTO settings(key, value) VALUES (?, ?)',
+    sql: 'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     args: [`shan_turn_rates_${turnId}`, JSON.stringify(rates)],
   });
   return rates;
