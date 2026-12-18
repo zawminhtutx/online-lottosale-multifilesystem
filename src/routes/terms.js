@@ -498,12 +498,15 @@ router.post('/:id/settle', requireRole('admin', 'master'), async (req, res) => {
 // အဝယ် (purchases / lay-off), admin only. Purchase units are stored as negative values, so ကျွံ
 // (excess) = sale units − the term's break − Buy-slip units.  A purchase is stored in the same
 // ticket/item tables as a sale, with negative units and a B-... slip number.
-// The Buy slip's counterparty: an active user account flagged as a dealer, inside the caller's own
-// accounts.  Its prize set decides the odds the house buys from it at.
+// The Buy slip's counterparty.  A ဒိုင် is not a separate kind of account: it is an ordinary user,
+// held to exactly the rules placeTicket holds a bettor to (role 'user', active, inside the caller's
+// accounts), because a sale and a purchase differ only in the sign of the units.  users.dealer is a
+// marker that puts the usual counterparties at the top of a picker, never a condition for buying.
+// The account's prize set decides the odds the house buys from it at.
 async function loadDealer(actor, dealerId) {
   const dealer = await one(db, 'SELECT id, username, parent_id, role, dealer, status, prize_set_id FROM users WHERE id = ?', [dealerId]);
-  if (!dealer || dealer.role !== 'user' || !dealer.dealer || dealer.status !== 'active' || !(await canAccess(db, actor, dealer))) {
-    throw badRequest('Dealer is not available in your accounts');
+  if (!dealer || dealer.role !== 'user' || dealer.status !== 'active' || !(await canAccess(db, actor, dealer))) {
+    throw badRequest('Choose an active user account in your own accounts');
   }
   return dealer;
 }

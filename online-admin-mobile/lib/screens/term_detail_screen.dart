@@ -1778,8 +1778,14 @@ class _PurchaseTabState extends State<_PurchaseTab> {
     Api.instance.get('/users?role=user').then((rows) {
       if (!mounted) return;
       setState(() {
+        // Any active user can be bought from, the same accounts a sale can be written for.
+        // The ဒိုင် marker only lifts the usual counterparties to the top of the list.
         dealers = (rows as List).map((row) => Map<String, dynamic>.from(row as Map))
-            .where((user) => asInt(user['dealer']) == 1 && user['status'] == 'active').toList();
+            .where((user) => user['status'] == 'active').toList()
+          ..sort((a, b) {
+            final flag = asInt(b['dealer']).compareTo(asInt(a['dealer']));
+            return flag != 0 ? flag : '${a['username']}'.compareTo('${b['username']}');
+          });
       });
     }).catchError((_) {});
   }

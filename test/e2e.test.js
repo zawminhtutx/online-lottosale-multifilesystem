@@ -2521,3 +2521,41 @@ test('a sale slip rejects negative units from the slip editor', async () => {
   assert.match(bad.body.error, /units cannot be negative/);
   assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [bettor.id] })).rows[0].balance), before);
 });
+
+// A ဒိုင် is not a separate kind of account: an အဝယ် slip is written for an ordinary user, held to
+// the same rules a sale is, and the only thing that differs is the sign of the units.
+test('a Buy slip is written for any ordinary user, not only a flagged dealer', async () => {
+  const admin = await login('admin', 'admin123');
+  // No `dealer = 1` anywhere in this test, and no wallet funding: an unlimited account.
+  const person = await seedAccount({ username: 'plain_person', password: 'pass1234', role: 'user', name: 'Plain Person', unlimited: true });
+  const master = await seedAccount({ username: 'not_a_bettor', password: 'pass1234', role: 'master', name: 'Not A Bettor' });
+  const closed = await seedAccount({ username: 'closed_person', password: 'pass1234', role: 'user', name: 'Closed Person', unlimited: true });
+  await db.execute({ sql: "UPDATE users SET status = 'suspended' WHERE id = ?", args: [closed.id] });
+  const balanceOf = async (userId) => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [userId] })).rows[0].balance);
+
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Any user buy', game: '2D', unit_price: 100, status: 'open' })).body;
+  const buy = (userId, units) => call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: userId, items: [{ bet_type_id: 0, number: '19', units }],
+  });
+
+  // The same account both sells and buys.  First the house sells it 5 units...
+  const sold = await call('POST', '/api/tickets', admin, {
+    term_id: term.id, user_id: person.id, entries: [{ bet_type_id: 0, input: '19', units: 5 }],
+  });
+  assert.equal(sold.status, 201, JSON.stringify(sold.body));
+  assert.equal(await balanceOf(person.id), -sold.body.net_amount);
+
+  // ...then buys 10 units back from it, with no flag set on the account at all.
+  const bought = await buy(person.id, -10);
+  assert.equal(bought.status, 201, JSON.stringify(bought.body));
+  assert.equal(bought.body.purchases.find((p) => p.number === '19').dealer_username, 'plain_person');
+  assert.equal(await balanceOf(person.id), -sold.body.net_amount + 1000);
+  // Both slips sit in the one table, told apart by their sign alone.
+  const slips = (await call('GET', `/api/tickets?term_id=${term.id}&user_id=${person.id}`, admin)).body;
+  assert.deepEqual(slips.map((s) => Math.sign(s.total_units)).sort(), [-1, 1]);
+  assert.equal(await db.execute({ sql: 'SELECT dealer FROM users WHERE id = ?', args: [person.id] }).then((r) => Number(r.rows[0].dealer)), 0);
+
+  // The rules that do apply are a bettor's own: only a user account, and only an active one.
+  assert.equal((await buy(master.id, -4)).status, 400);
+  assert.equal((await buy(closed.id, -4)).status, 400);
+});

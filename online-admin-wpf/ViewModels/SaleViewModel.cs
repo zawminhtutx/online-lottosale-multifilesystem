@@ -154,12 +154,18 @@ public partial class SaleViewModel : ObservableObject
             Customers.Clear();
             if (_session.IsUser) Customers.Add(_session.User);
             else if (customersTask?.Result is { } customers)
-                foreach (var u in customers.Where(x => x.Status == "active" && (!IsBuy || x.Dealer == 1))) Customers.Add(u);
+                // အဝယ် buys from an ordinary user account, the same ones a sale is written for:
+                // the two differ only in the sign of the units.  The ဒိုင် marker just puts the
+                // usual counterparties at the top of the list.
+                foreach (var u in customers.Where(x => x.Status == "active")
+                                           .OrderByDescending(x => IsBuy ? x.Dealer : 0)
+                                           .ThenBy(x => x.Username, StringComparer.OrdinalIgnoreCase))
+                    Customers.Add(u);
             Types.Clear();
             foreach (var bt in meta.BetTypes.Where(b => b.IsActive != 0)) Types.Add(bt);
             SelectedCustomer = Customers.FirstOrDefault();
             CustomerId = SelectedCustomer?.Username ?? "";
-            if (IsBuy && SelectedCustomer is null) Show("user dealer(ဒိုင်) ထည့်ပါ", true);
+            if (IsBuy && SelectedCustomer is null) Show("အဝယ်အတွက် user account တစ်ခု ရွေးပါ", true);
             var pick = _session.ActiveTerm
                 ?? _session.FolderTerms.FirstOrDefault(Session.IsOpenTerm)
                 ?? (_session.IsUser ? null : _session.FolderTerms.FirstOrDefault());
@@ -360,7 +366,7 @@ public partial class SaleViewModel : ObservableObject
     {
         if (SelectedTerm is null) { Show("အပါတ်စဥ် ရွေးပါ", true); return; }
         if (!IsBuy && SelectedCustomer is null) { Show("Customer နှင့် အပါတ်စဥ် ရွေးပါ", true); return; }
-        if (IsBuy && SelectedCustomer is null) { Show("user dealer(ဒိုင်) ထည့်ပါ", true); return; }
+        if (IsBuy && SelectedCustomer is null) { Show("အဝယ်အတွက် user account တစ်ခု ရွေးပါ", true); return; }
         var lines = CartRows.Where(r => !r.IsChild).ToList();
         if (lines.Count == 0) { Show("ဂဏန်း မထည့်ရသေးပါ", true); return; }
         try

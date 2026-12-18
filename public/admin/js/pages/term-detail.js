@@ -307,7 +307,11 @@ async function purchase({ term, betTypes, rerender }) {
   let data = await api.get(`/terms/${term.id}/purchases`);
   const editable = ['open', 'closed'].includes(data.status);
   // A Buy slip's counterparty is a user account flagged as a dealer; its wallet takes the money.
-  const dealers = (await api.get('/users?role=user')).filter((u) => Number(u.dealer) === 1 && u.status === 'active');
+  // Any active user can be bought from, the same accounts a sale can be written for.  The ဒိုင်
+  // marker only lifts the usual counterparties to the top of the list.
+  const dealers = (await api.get('/users?role=user'))
+    .filter((u) => u.status === 'active')
+    .sort((a, b) => Number(b.dealer) - Number(a.dealer) || a.username.localeCompare(b.username));
   const typeName = new Map(betTypes.map((bt) => [bt.id, betTypeName(bt)]));
   const manyTypes = betTypes.length > 1;
 
