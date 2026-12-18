@@ -14,9 +14,15 @@ public sealed record SlipStatus(string Value, string Label)
 public partial class SlipLine : ObservableObject
 {
     public required TicketItemDto Source { get; init; }
+    // A Buy slip (အဝယ်) stores negative units.  The grid shows how many units were bought, a
+    // plain positive figure, and SlipsViewModel puts the sign back on before it sends the edit.
+    public bool IsBuy { get; init; }
     public int Id => Source.Id;
     public string BetType => Source.BetType;
     public bool IsGrouped => Source.GroupId is not null;
+    // A grouped input such as 25R / 1အပါ represents many saved detail rows.  It must be
+    // ungrouped first; editing or deleting one hidden child would be misleading.
+    public bool CanEditLine => !IsGrouped;
     public string Label => $"{BetType} · {Number}";
     [ObservableProperty] string _number = "";
     [ObservableProperty] int _units;
@@ -44,6 +50,7 @@ public partial class SlipsViewModel : ObservableObject
     int _loadVersion;
 
     public bool CanEdit => _session.User.Role is "admin" or "master" && SelectedSlip?.CanManage == 1 && SelectedSlip.Status == "active";
+    bool IsBuySlip => SelectedSlip?.Kind == "purchase";
 
     public SlipsViewModel(Session session)
     {
@@ -80,16 +87,14 @@ public partial class SlipsViewModel : ObservableObject
         catch (ApiException ex) { Message = ex.Message; }
     }
 
-    partial void OnSelectedSlipChanged(TicketSummaryDto? value)
-    {
-        OnPropertyChanged(nameof(CanEdit));
-        _ = LoadDetailAsync(value);
-    }
+    partial void OnSelectedSlipChanged(TicketSummaryDto? value) => OnPropertyChanged(nameof(CanEdit));
 
-    public void OpenSlip(TicketSummaryDto? slip)
+    // Selection is awaited by the view. The old fire-and-forget property callback could overlap
+    // with the ListView's SelectionChanged event, leaving the numbers panel empty.
+    public async Task OpenSlipAsync(TicketSummaryDto? slip)
     {
-        if (SelectedSlip?.Id == slip?.Id) _ = LoadDetailAsync(slip);
-        else SelectedSlip = slip;
+        if (SelectedSlip?.Id != slip?.Id) SelectedSlip = slip;
+        await LoadDetailAsync(slip);
     }
 
     async Task LoadDetailAsync(TicketSummaryDto? slip)
@@ -100,12 +105,33 @@ public partial class SlipsViewModel : ObservableObject
         {
             var ticket = await _session.Api.GetAsync<TicketDto>($"api/tickets/{slip.Id}");
             if (SelectedSlip?.Id != slip.Id) return;
-            DetailTitle = $"{ticket.SlipNo} · {ticket.Username} · {ticket.NetAmount:N0} Ks";
+            var buy = ticket.Kind == "purchase";
+            DetailTitle = buy
+                ? $"{ticket.SlipNo} · အဝယ် · {ticket.Username} · {Math.Abs(ticket.NetAmount):N0} Ks ပေးပြီး"
+                : $"{ticket.SlipNo} · {ticket.Username} · {ticket.NetAmount:N0} Ks";
+            var groups = ticket.Groups.ToDictionary(group => group.Id);
             foreach (var item in ticket.Items)
-                Lines.Add(new SlipLine { Source = item, Number = item.Number, Units = item.Units, Discount = item.Discount });
+            {
+                if (item.GroupId is { } groupId && groups.TryGetValue(groupId, out var group))
+                {
+                    // Only the first child is used as the action anchor.  The detail itself is
+                    // shown once with the original input, exactly as on the mobile slip.
+                    if (Lines.Any(line => line.Source.GroupId == groupId)) continue;
+                    Lines.Add(new SlipLine { Source = item, IsBuy = buy, Number = group.Input, Units = group.Units, Discount = item.Discount });
+                    continue;
+                }
+                Lines.Add(new SlipLine { Source = item, IsBuy = buy, Number = item.Number, Units = Math.Abs(item.Units), Discount = item.Discount });
+            }
         }
         catch (ApiException ex)
         {
+            DetailTitle = $"စလစ် detail မရပါ · {ex.Message}";
+            Message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            // JSON/data-contract errors must be visible in the tab rather than disappearing in an
+            // unobserved async selection task.
             DetailTitle = $"စလစ် detail မရပါ · {ex.Message}";
             Message = ex.Message;
         }
@@ -127,6 +153,7 @@ public partial class SlipsViewModel : ObservableObject
             Slips.Clear();
             foreach (var row in rows) Slips.Add(row);
             SelectedSlip = Slips.FirstOrDefault();
+            await LoadDetailAsync(SelectedSlip);
         }
         catch (ApiException ex) { Message = ex.Message; }
         finally { Busy = false; }
@@ -135,8 +162,15 @@ public partial class SlipsViewModel : ObservableObject
     [RelayCommand]
     async Task SaveLineAsync(SlipLine? line)
     {
-        if (line is null || SelectedSlip is null || !CanEdit) return;
-        var edit = SlipEditDialog.Ask(System.Windows.Application.Current.MainWindow, Lines, line);
+        await OpenLineEditAsync(line);
+    }
+
+    public async Task OpenLineEditAsync(SlipLine? line)
+    {
+        // Opening the dialog must not depend on a stale list-row permission value.  The API
+        // still enforces permission when the user presses Save.
+        if (line is null || SelectedSlip is null) return;
+        var edit = SlipEditDialog.Ask(System.Windows.Application.Current.MainWindow, line);
         if (edit is null) return;
         await ApplyLineAsync(edit);
     }
@@ -144,12 +178,23 @@ public partial class SlipsViewModel : ObservableObject
     public async Task ApplyLineAsync(SlipEditResult edit)
     {
         if (SelectedSlip is null || !CanEdit) return;
+        // The API takes units exactly as they are stored: negative on a Buy slip, positive on a
+        // sale, 0 to drop the line on either.  The dialog only ever deals in positive figures.
+        var sign = IsBuySlip ? -1 : 1;
         try
         {
-            await _session.Api.PatchAsync<TicketDto>($"api/tickets/{SelectedSlip.Id}/items", new
-            {
-                items = new[] { new { id = edit.Line.Id, number = edit.Number, units = edit.Units, discount = edit.Discount } },
-            });
+            if (edit.Ungroup)
+                await _session.Api.PatchAsync<TicketDto>($"api/tickets/{SelectedSlip.Id}/items", new
+                {
+                    items = new[] { new { id = edit.Line.Id, units = sign * edit.Line.Units, ungroup = true } },
+                });
+            else if (edit.Line.IsGrouped)
+                await _session.Api.PatchAsync<TicketDto>($"api/tickets/{SelectedSlip.Id}/groups/{edit.Line.Source.GroupId}", new { units = edit.Units, discount = edit.Discount });
+            else
+                await _session.Api.PatchAsync<TicketDto>($"api/tickets/{SelectedSlip.Id}/items", new
+                {
+                    items = new[] { new { id = edit.Line.Id, number = edit.Number, units = sign * edit.Units, discount = edit.Discount } },
+                });
             Message = "စလစ်လိုင်းကို ပြင်ပြီးပါပြီ";
             await LoadAsync();
         }
@@ -157,14 +202,24 @@ public partial class SlipsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    async Task EditSlipAsync(TicketSummaryDto? slip)
+    async Task ChangeSlipUserAsync(TicketSummaryDto? slip)
     {
-        if (slip is null || !( _session.User.Role is "admin" or "master")) return;
-        SelectedSlip = slip;
-        await LoadDetailAsync(slip);
-        if (SelectedSlip?.Id != slip.Id || Lines.Count == 0) return;
-        var edit = SlipEditDialog.Ask(System.Windows.Application.Current.MainWindow, Lines);
-        if (edit is not null) await ApplyLineAsync(edit);
+        if (slip is null || !(_session.User.Role is "admin" or "master") || slip.CanManage != 1) return;
+        // The B-<dealer>-NNNN slip number names its dealer, so moving the slip would make the
+        // number itself wrong.  Say so rather than leaving the combo box looking changed.
+        if (slip.Kind == "purchase")
+        {
+            Message = "အဝယ်စလစ်၏ ဒိုင်ကို ဤနေရာတွင် မပြောင်းနိုင်ပါ (စလစ်နံပါတ်တွင် ဒိုင်အမည် ပါဝင်သည်)";
+            await LoadAsync();
+            return;
+        }
+        try
+        {
+            await _session.Api.PatchAsync<TicketDto>($"api/tickets/{slip.Id}/user", new { user_id = slip.UserId });
+            Message = $"{slip.SlipNo} ၏ user ကို ပြောင်းပြီးပါပြီ";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { Message = ex.Message; }
     }
 
     [RelayCommand]
@@ -190,8 +245,11 @@ public partial class SlipsViewModel : ObservableObject
         if (SelectedSlip is null || !CanEdit) return;
         try
         {
+            var buy = IsBuySlip;
             await _session.Api.PostAsync<TicketDto>($"api/tickets/{SelectedSlip.Id}/cancel");
-            Message = "စလစ်ကို ဖျက်ပြီး wallet သို့ refund ပြန်ပေးပြီးပါပြီ";
+            Message = buy
+                ? "အဝယ်စလစ်ကို ဖျက်ပြီး ဒိုင်ထံ ပေးထားသော ငွေကို ပြန်နုတ်ပြီးပါပြီ"
+                : "စလစ်ကို ဖျက်ပြီး wallet သို့ refund ပြန်ပေးပြီးပါပြီ";
             await LoadAsync();
         }
         catch (ApiException ex) { Message = ex.Message; }
@@ -219,8 +277,13 @@ public partial class SlipsViewModel : ObservableObject
         try
         {
             var ticket = await _session.Api.GetAsync<TicketDto>($"api/tickets/{slip.Id}");
+            var groups = ticket.Groups.ToDictionary(group => group.Id);
+            var visibleLines = ticket.Items.Where(item => item.GroupId is null || !ticket.Items.Any(other => other.GroupId == item.GroupId && other.Id < item.Id))
+                .Select(item => item.GroupId is { } groupId && groups.TryGetValue(groupId, out var group)
+                    ? $"{item.BetType}  {group.Input}  × {group.Units}"
+                    : $"{item.BetType}  {item.Number}  × {item.Units}");
             var text = $"{ticket.SlipNo} · {ticket.Username}\n" +
-                string.Join("\n", ticket.Items.Select(i => $"{i.BetType}  {i.Number}  × {i.Units}")) +
+                string.Join("\n", visibleLines) +
                 $"\nTotal: {ticket.NetAmount:N0} Ks";
             System.Windows.Clipboard.SetText(text);
             Message = "စလစ်စာသားကို clipboard သို့ကူးပြီးပါပြီ — Telegram / Viber တွင် paste လုပ်ပြီးပို့နိုင်သည်";

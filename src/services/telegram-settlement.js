@@ -18,8 +18,10 @@ export async function queueSettlementTelegram(tx, termId, options) {
   try { if (term?.master_id) credentials = await masterTelegramCredentials(tx, Number(term.master_id)); } catch { /* require reconfiguration */ }
   if (!credentials) throw badRequest('အပါတ်စဉ်ပိုင်ရှင်၏ Telegram bot နှင့် group ကို အရင်သတ်မှတ်ပါ');
   const results = await all(tx, 'SELECT slot,label,value FROM term_results WHERE term_id=? ORDER BY slot', [termId]);
+  // Sale slips only: a Buy slip's gross and win are negative (the house's lay-off, settled with the
+  // dealer), and they are not part of the master's sales or payout figures.
   const totals = await one(tx, `SELECT COALESCE(SUM(gross_amount),0) AS gross,COALESCE(SUM(win_amount),0) AS payout
-    FROM tickets WHERE term_id=? AND status IN ('won','lost')`, [termId]);
+    FROM tickets WHERE term_id=? AND kind='sale' AND status IN ('won','lost')`, [termId]);
   const summary = options.summary ? calculateTelegramSummary(Number(totals.gross), Number(totals.payout), options.discountHundredths) : null;
   const event = { termId, masterId: Number(term.master_id), description: term.description, game: term.game,
     result: options.result ? results : null, summary, percentHundredths: options.discountHundredths };

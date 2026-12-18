@@ -18,7 +18,7 @@ router.get('/overview', requireRole(...UPLINE_ROLES), async (req, res) => {
     all(db, `SELECT t.status, COUNT(*) AS count FROM terms t LEFT JOIN term_folders f ON f.id = t.folder_id
              WHERE ${folders.sql} GROUP BY t.status`, folders.args),
     one(db, `SELECT COUNT(*) AS tickets, COALESCE(SUM(net_amount), 0) AS sales
-             FROM tickets t WHERE t.status <> 'cancelled' AND date(t.created_at) = date('now') AND ${tickets.sql}`,
+             FROM tickets t WHERE t.kind = 'sale' AND t.status <> 'cancelled' AND date(t.created_at) = date('now') AND ${tickets.sql}`,
         tickets.args),
   ]);
   res.json({ accounts, terms, today });
@@ -45,7 +45,7 @@ router.get('/summary', requireRole(...UPLINE_ROLES), async (req, res) => {
   const scope = readScope(req.user, 't.user_id');
   const key = q.group_by === 'agent' && req.user.role !== 'agent' ? 't.agent_id' : 't.user_id';
   const term = q.term_id === undefined ? 't.term_id IN (SELECT id FROM terms WHERE folder_id = ?)' : 't.term_id = ?';
-  const where = [term, `t.status <> 'cancelled'`, scope.sql];
+  const where = [term, `t.kind = 'sale'`, `t.status <> 'cancelled'`, scope.sql];
   const args = [q.term_id ?? q.folder_id, ...scope.args];
   for (const column of ['user_id', 'agent_id']) {
     if (q[column] !== undefined) { where.push(`t.${column} = ?`); args.push(q[column]); }
@@ -83,7 +83,7 @@ router.get('/payouts', requireRole(...UPLINE_ROLES), async (req, res) => {
             bt.code AS bet_type, ti.number, ti.units, ti.multiplier, ti.win_amount
      FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
      JOIN users u ON u.id = t.user_id JOIN bet_types bt ON bt.id = ti.bet_type_id
-     WHERE ti.term_id = ? AND ti.is_winner = 1 AND ${scope.sql}
+     WHERE ti.term_id = ? AND t.kind = 'sale' AND ti.is_winner = 1 AND ${scope.sql}
      ORDER BY u.username, t.slip_no, ti.serial`,
     [termId, ...scope.args]
   ));

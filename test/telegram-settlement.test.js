@@ -17,10 +17,12 @@ test('settlement message uses gross sales, rounded commission and the owning mas
       CREATE TABLE term_folders(id INTEGER PRIMARY KEY,master_id INTEGER);
       CREATE TABLE terms(id INTEGER PRIMARY KEY,folder_id INTEGER,description TEXT,game TEXT);
       CREATE TABLE term_results(term_id INTEGER,slot INTEGER,label TEXT,value TEXT);
-      CREATE TABLE tickets(term_id INTEGER,status TEXT,gross_amount INTEGER,win_amount INTEGER);
+      CREATE TABLE tickets(term_id INTEGER,status TEXT,kind TEXT,gross_amount INTEGER,win_amount INTEGER);
       INSERT INTO users VALUES (1,'master','active'); INSERT INTO term_folders VALUES (1,1);
       INSERT INTO terms VALUES (1,1,'2D result','2D'); INSERT INTO term_results VALUES (1,2,'2D','17');
-      INSERT INTO tickets VALUES (1,'won',9520000,200000), (1,'cancelled',500,0);`);
+      INSERT INTO tickets VALUES (1,'won','sale',9520000,200000), (1,'cancelled','sale',500,0),
+        -- A Buy slip is the house's own lay-off with a dealer: it is not part of these figures.
+        (1,'won','purchase',-2000,-40000);`);
     await assert.rejects(queueSettlementTelegram(db, 1, { result: true, summary: true, discountHundredths: 1500 }), /bot/);
     await saveMasterTelegram(db, 1, { token: '123456:AAAAAAAAAAAAAAAAAAAAAAAAAA', groupId: '-100111' });
     await queueSettlementTelegram(db, 1, { result: true, summary: true, discountHundredths: 1500 });

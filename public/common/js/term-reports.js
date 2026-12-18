@@ -36,13 +36,21 @@ export function ticketTable(rows, { betTypes, showTerm = false, canCancel, canEd
 }
 
 // Delete = cancel the slip and refund it (logged in the slip edit log the user sees).
+// A Buy slip (အဝယ်) is the other way round: its net is negative, so cancelling it takes back what
+// the house paid the dealer rather than refunding anything.
 async function deleteTicket(ticket, { onChange }) {
-  const ok = await confirmDialog(t('Delete slip {slip} ({amount} Ks) and refund it to {user}?',
-    { slip: ticket.slip_no, amount: money(ticket.net_amount), user: ticket.username }), { confirmLabel: t('Delete') });
+  const buy = ticket.kind === 'purchase';
+  const ok = await confirmDialog(buy
+    ? t('Delete Buy slip {slip} and take back the {amount} Ks paid to {user}?',
+      { slip: ticket.slip_no, amount: money(Math.abs(ticket.net_amount)), user: ticket.username })
+    : t('Delete slip {slip} ({amount} Ks) and refund it to {user}?',
+      { slip: ticket.slip_no, amount: money(ticket.net_amount), user: ticket.username }), { confirmLabel: t('Delete') });
   if (!ok) return;
   try {
     await api.post(`/tickets/${ticket.id}/cancel`);
-    toast(t('Slip {slip} cancelled and refunded', { slip: ticket.slip_no }));
+    toast(buy
+      ? t('Buy slip {slip} cancelled', { slip: ticket.slip_no })
+      : t('Slip {slip} cancelled and refunded', { slip: ticket.slip_no }));
     onChange?.();
   } catch (err) {
     toast(err.message, 'bad');
@@ -50,15 +58,21 @@ async function deleteTicket(ticket, { onChange }) {
 }
 
 // Edit: each line's units can be lowered, 0 removes the line; the difference is refunded.
+// A Buy slip holds negative units all the way through, so the box shows how many units were
+// bought - a plain positive figure - and the sign goes back on before the server sees it.
 async function editTicket(ticketId, { betTypes, onChange }) {
   const ticket = await api.get(`/tickets/${ticketId}`);
+  const buy = ticket.kind === 'purchase';
+  const sign = buy ? -1 : 1;
   const typeById = new Map(betTypes.map((bt) => [bt.id, bt]));
-  const unitInput = (i) => input(`u${i.id}`, { type: 'number', min: 0, max: i.units, step: 1, value: i.units, required: true, style: 'width:90px' });
+  const unitInput = (i) => input(`u${i.id}`, { type: 'number', min: 0, max: Math.abs(i.units), step: 1, value: Math.abs(i.units), required: true, style: 'width:90px' });
   openModal({
     title: t('Edit slip {slip} · {user}', { slip: ticket.slip_no, user: ticket.username }),
     wide: true,
     body: [
-      h('p', { class: 'muted' }, t('Lower the units or set 0 to remove a line. The difference is refunded to the user, and they see the change in their app.')),
+      h('p', { class: 'muted' }, buy
+        ? t('Lower the units or set 0 to remove a line. The house takes back what it paid the dealer for the units removed, commission included.')
+        : t('Lower the units or set 0 to remove a line. The difference is refunded to the user, and they see the change in their app.')),
       table(
         [
           { label: '#', key: 'serial' },
@@ -71,13 +85,17 @@ async function editTicket(ticketId, { betTypes, onChange }) {
     submitLabel: t('Save'),
     onSubmit: async (values) => {
       const items = ticket.items
-        .map((i) => ({ id: i.id, units: Number(values[`u${i.id}`]) }))
+        .map((i) => ({ id: i.id, units: sign * Number(values[`u${i.id}`]) }))
         .filter((c, n) => c.units !== ticket.items[n].units);
       if (!items.length) return;
       const saved = await api.patch(`/tickets/${ticket.id}/items`, { items });
+      // The wallet move is the same subtraction either way; on a Buy slip it comes out negative,
+      // which is money taken back rather than refunded.
+      const moved = ticket.net_amount - saved.net_amount;
       toast(saved.status === 'cancelled'
-        ? t('Slip {slip} cancelled and refunded', { slip: ticket.slip_no })
-        : t('Slip {slip} saved · refunded {amount} Ks', { slip: ticket.slip_no, amount: money(ticket.net_amount - saved.net_amount) }));
+        ? (buy ? t('Buy slip {slip} cancelled', { slip: ticket.slip_no }) : t('Slip {slip} cancelled and refunded', { slip: ticket.slip_no }))
+        : t(moved >= 0 ? 'Slip {slip} saved · refunded {amount} Ks' : 'Slip {slip} saved · {amount} Ks taken back',
+          { slip: ticket.slip_no, amount: money(Math.abs(moved)) }));
       onChange?.();
     },
   });

@@ -1,9 +1,15 @@
-<Window x:Class="OnlineLotto.Wpf.Views.SlipEditDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="စလစ် ပြင်ရန်" Width="400" Height="310" WindowStartupLocation="CenterOwner" ResizeMode="NoResize" Style="{StaticResource AppWindow}">
-  <Grid Margin="18"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <ComboBox x:Name="LineBox" DisplayMemberPath="Label" SelectionChanged="LineBox_SelectionChanged" Padding="8,4"/>
-    <TextBox x:Name="NumberBox" Grid.Row="2" Padding="8,5"/>
-    <TextBox x:Name="UnitBox" Grid.Row="4" Padding="8,5"/>
-    <TextBox x:Name="DiscountBox" Grid.Row="6" Padding="8,5"/>
-    <StackPanel Grid.Row="8" Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="မလုပ်ပါ" Style="{StaticResource PlainButton}" IsCancel="True" Margin="0,0,8,0"/><Button Content="သိမ်းမည်" Style="{StaticResource PrimaryButton}" Click="Save_Click"/></StackPanel>
+<Window x:Class="OnlineLotto.Wpf.Views.SlipEditDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="စလစ် item ပြင်ရန်" Width="430" MinHeight="360" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="NoResize" Style="{StaticResource AppWindow}">
+  <Grid Margin="22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="6"/><RowDefinition Height="Auto"/><RowDefinition Height="10"/><RowDefinition Height="Auto"/><RowDefinition Height="6"/><RowDefinition Height="Auto"/><RowDefinition Height="14"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border Background="{StaticResource InfoBg}" CornerRadius="8" Padding="10,7"><StackPanel Orientation="Horizontal"><TextBlock Text="Type" Style="{StaticResource Caption}" VerticalAlignment="Center"/><TextBlock x:Name="TypeText" Margin="12,0,0,0" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Accent}"/></StackPanel></Border>
+    <TextBlock Grid.Row="2" Text="Number" Style="{StaticResource Caption}"/>
+    <TextBox x:Name="NumberBox" Grid.Row="4" Padding="9,6" FontSize="17" FontFamily="{StaticResource MonoFont}" KeyDown="NumberBox_KeyDown"/>
+    <Grid Grid.Row="6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <StackPanel><TextBlock Text="Unit" Style="{StaticResource Caption}"/><TextBox x:Name="UnitBox" Padding="9,6" FontSize="17" FontFamily="{StaticResource MonoFont}" KeyDown="UnitBox_KeyDown"/></StackPanel>
+      <StackPanel Grid.Column="2"><TextBlock x:Name="DiscountCaption" Text="Discount %" Style="{StaticResource Caption}"/><TextBox x:Name="DiscountBox" Padding="9,6" FontSize="17" FontFamily="{StaticResource MonoFont}" KeyDown="DiscountBox_KeyDown"/></StackPanel>
+    </Grid>
+    <TextBlock x:Name="GroupHint" Grid.Row="8" Foreground="{StaticResource Muted}" FontSize="12" Text="Group number ဖြစ်လျှင် Number ကို မပြင်နိုင်ပါ။ Ungroup လုပ်ပြီးမှ individual number များကိုပြင်နိုင်သည်။" TextWrapping="Wrap" Visibility="Collapsed"/>
+    <!-- အဝယ်စလစ်တွင် group မရှိသဖြင့် အထက်ပါ hint နှင့် တစ်ပြိုင်နက် မပေါ်နိုင်ပါ။ -->
+    <TextBlock x:Name="BuyHint" Grid.Row="8" Foreground="{StaticResource Muted}" FontSize="12" Text="အဝယ်စလစ် — Unit က ဝယ်ထားသော ယူနစ်အရေအတွက်၊ ကော်မရှင် % က အိမ်ရှင် ဖြတ်ယူသော ရာခိုင်နှုန်း။ 0 unit = ထိုလိုင်း ဖျက်၊ လိုင်းကုန်လျှင် စလစ်ပယ်ဖျက်ပြီး ပေးထားငွေကို ပြန်နုတ်မည်။" TextWrapping="Wrap" Visibility="Collapsed"/>
+    <StackPanel Grid.Row="10" Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="UngroupButton" Content="Ungroup" Style="{StaticResource PlainButton}" Click="Ungroup_Click" Margin="0,0,8,0" Visibility="Collapsed"/><Button x:Name="ExitButton" Content="Exit" Style="{StaticResource PlainButton}" IsCancel="True" Margin="0,0,8,0"/><Button x:Name="SaveButton" Content="Save" Style="{StaticResource PrimaryButton}" IsDefault="True" Click="Save_Click"/></StackPanel>
   </Grid>
 </Window>

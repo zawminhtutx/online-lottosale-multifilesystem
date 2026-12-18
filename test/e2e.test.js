@@ -1794,7 +1794,12 @@ test('purchases: excess over the break, bought off, dealer win after the result'
   const master = await login('master1', 'master123');
   const folder = (await call('POST', '/api/term-folders', admin, { name: 'Purchases' })).body;
   const term = (await call('POST', '/api/terms', admin, { folder_id: folder.id, description: 'Lay-off', game: '2D', unit_price: 100, status: 'open' })).body;
-  await fund((await call('GET', '/api/auth/me', user)).body.id, 100000);
+  // The outside dealer is an account of its own, so a Buy slip's money moves in its wallet alone.
+  const dealer = await seedAccount({ username: 'buydealer', password: 'dealer123', role: 'user', name: 'Buy Dealer' });
+  await db.execute({ sql: 'UPDATE users SET dealer = 1 WHERE id = ?', args: [dealer.id] });
+  const dealerBalance = async () => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [dealer.id] })).rows[0].balance);
+  const bettorId = (await call('GET', '/api/auth/me', user)).body.id;
+  await fund(bettorId, 100000);
   assert.equal((await call('POST', '/api/tickets', user, { term_id: term.id, entries: [{ bet_type_id: 0, input: '45', units: 30 }, { bet_type_id: 0, input: '12', units: 5 }] })).status, 201);
 
   // No break: no excess. Break lowered to 10: 45 has 20 over it, 12 none.
@@ -1807,25 +1812,51 @@ test('purchases: excess over the break, bought off, dealer win after the result'
   // Admin only.
   assert.equal((await call('GET', `/api/terms/${term.id}/purchases`, master)).status, 403);
   assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, master, { items: [{ bet_type_id: 0, number: '45', units: -1 }] })).status, 403);
-  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '456', units: -1 }] })).status, 400);
+  // A Buy slip belongs to a dealer account, and a 2D term takes 2-digit numbers only.
+  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -1 }] })).status, 400);
+  assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { dealer_id: dealer.id, items: [{ bet_type_id: 0, number: '456', units: -1 }] })).status, 400);
 
   // Buy 15 of the 20, then 5 more on 45 and 3 on 99 (not over the break: bought anyway).
-  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -15 }], multiplier: { 0: 85 }, note: 'dealer A' })).body;
+  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { dealer_id: dealer.id, items: [{ bet_type_id: 0, number: '45', units: -15 }], multiplier: { 0: 85 }, note: 'dealer A' })).body;
   assert.equal(view.excess[0].excess, 5);
-  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -5 }, { bet_type_id: 0, number: '99', units: -3 }] })).body;
+  view = (await call('POST', `/api/terms/${term.id}/purchases`, admin, { dealer_id: dealer.id, items: [{ bet_type_id: 0, number: '45', units: -5 }, { bet_type_id: 0, number: '99', units: -3 }] })).body;
   assert.equal(view.excess[0].excess, 0);
   assert.equal(view.excess[0].purchased, 20);
-  assert.deepEqual(view.totals, { units: -23, amount: 2300, win: 0 });
+  // commission 0 / net = amount: this dealer has no discount2 of its own.
+  assert.deepEqual(view.totals, { units: -23, amount: 2300, commission: 0, net: 2300, win: 0 });
+  // The admin's note rides along on the Buy slip it was entered with.
+  assert.equal(view.purchases.find((p) => p.units === -15).note, 'dealer A');
+  assert.equal(view.purchases.find((p) => p.number === '99').note, null);
+
+  // A Buy slip's lines are added and removed on this screen only: the Slips editor, which takes
+  // positive units, refuses it, and its dealer is not swapped for a betting customer.
+  const buySlip = (await call('GET', `/api/tickets?term_id=${term.id}&user_id=${dealer.id}`, admin)).body.find((t) => t.kind === 'purchase');
+  const buyLine = (await call('GET', `/api/tickets/${buySlip.id}`, admin)).body.items[0];
+  assert.equal((await call('PATCH', `/api/tickets/${buySlip.id}/items`, admin, { items: [{ id: buyLine.id, units: 4 }] })).status, 400);
+  assert.equal((await call('PATCH', `/api/tickets/${buySlip.id}/user`, admin, { user_id: bettorId })).status, 400);
   // A mistaken line can be removed.
   const line99 = view.purchases.find((p) => p.number === '99');
   view = (await call('DELETE', `/api/terms/${term.id}/purchases/${line99.id}`, admin)).body;
   assert.equal(view.totals.units, -20);
+  // The house paid 20 units × 100 for what it bought; removing the 99 line took its 300 back.
+  assert.equal(await dealerBalance(), 20 * 100);
 
   // Result 45: the dealer owes 15 × 100 × 85 + 5 × 100 × 80.
   await call('PATCH', `/api/terms/${term.id}`, admin, { status: 'closed' });
   assert.equal((await call('PUT', `/api/terms/${term.id}/results?settle=0`, admin, [{ slot: 2, value: '45' }])).status, 200);
   view = (await call('GET', `/api/terms/${term.id}/purchases`, admin)).body;
   assert.equal(view.totals.win, 15 * 100 * 85 + 5 * 100 * 80);
+  // A Buy is an ordinary B- slip with signed (negative) units. Settlement therefore debits the
+  // dealer's wallet by the signed winning amount, while normal sale reports stay separate.
+  assert.equal((await call('POST', `/api/terms/${term.id}/settle`, admin)).status, 200);
+  const buys = (await call('GET', `/api/tickets?term_id=${term.id}&user_id=${dealer.id}`, admin)).body
+    .filter((t) => t.kind === 'purchase')
+    .sort((a, b) => a.slip_no.localeCompare(b.slip_no));
+  assert.deepEqual(buys.map((t) => [t.slip_no, t.status, t.win_amount]), [
+    ['B-buydealer-0001', 'won', -(15 * 100 * 85)],
+    ['B-buydealer-0002', 'won', -(5 * 100 * 80)],
+  ]);
+  assert.equal(await dealerBalance(), 20 * 100 - (15 * 100 * 85 + 5 * 100 * 80));
   // No new purchases once the result is in.
   assert.equal((await call('POST', `/api/terms/${term.id}/purchases`, admin, { items: [{ bet_type_id: 0, number: '45', units: -1 }] })).status, 400);
 });
@@ -2154,3 +2185,339 @@ test('Sale over-break: admin bypasses limits; explicit agent/master override sti
   assert.deepEqual(asAgent, ['so_user']);
 });
 
+
+// The Slips screen's two edits above the line editor: a slip moves to another customer (its money
+// moves with it) and a grouped input's units change without splitting the group.
+test('slips: a slip moves to another customer, and a grouped line keeps its group', async () => {
+  const admin = await login('admin', 'admin123');
+  const folder = (await call('POST', '/api/term-folders', admin, { name: 'Slip edits' })).body;
+  const term = (await call('POST', '/api/terms', admin, { folder_id: folder.id, description: 'Edits', game: '2D', unit_price: 100, status: 'open' })).body;
+  const from = await seedAccount({ username: 'move_from', password: 'pass1234', role: 'user', name: 'From' });
+  const to = await seedAccount({ username: 'move_to', password: 'pass1234', role: 'user', name: 'To' });
+  await fund(from.id, 10000);
+  await fund(to.id, 10000);
+  const balanceOf = async (userId) => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [userId] })).rows[0].balance);
+
+  // 45R is one grouped input: the two numbers 45 and 54 at 3 units each.
+  const slip = (await call('POST', '/api/tickets', admin, { term_id: term.id, user_id: from.id, entries: [{ bet_type_id: 0, input: '45R', units: 3 }] })).body;
+  assert.equal(slip.net_amount, 600);
+  assert.equal(await balanceOf(from.id), 10000 - 600);
+  const groupId = slip.items[0].group_id;
+  assert.ok(groupId);
+
+  // 3 → 5 units on the group: both of its numbers follow and it stays one group.
+  const grown = (await call('PATCH', `/api/tickets/${slip.id}/groups/${groupId}`, admin, { units: 5 })).body;
+  assert.deepEqual(grown.items.map((i) => [i.units, i.group_id]), [[5, groupId], [5, groupId]]);
+  assert.equal(grown.net_amount, 1000);
+  assert.equal(await balanceOf(from.id), 10000 - 1000);
+
+  // Moving the slip gives the first customer their payment back and charges the second.
+  const moved = (await call('PATCH', `/api/tickets/${slip.id}/user`, admin, { user_id: to.id })).body;
+  assert.equal(moved.user_id, to.id);
+  assert.equal(await balanceOf(from.id), 10000);
+  assert.equal(await balanceOf(to.id), 10000 - 1000);
+
+  // Splitting the group leaves plain lines and touches no money.
+  const split = (await call('PATCH', `/api/tickets/${slip.id}/items`, admin, { items: [{ id: moved.items[0].id, units: 5, ungroup: true }] })).body;
+  assert.deepEqual(split.items.map((i) => i.group_id), [null, null]);
+  assert.equal(split.net_amount, 1000);
+  assert.equal(await balanceOf(to.id), 10000 - 1000);
+
+  // Only admin and master may do either, and a settled or cancelled slip neither.
+  await seedAccount({ username: 'move_agent', password: 'pass1234', role: 'agent', name: 'Mover' });
+  const agent = await login('move_agent', 'pass1234');
+  assert.equal((await call('PATCH', `/api/tickets/${slip.id}/user`, agent, { user_id: from.id })).status, 403);
+  assert.equal((await call('POST', `/api/tickets/${slip.id}/cancel`, admin)).status, 200);
+  assert.equal((await call('PATCH', `/api/tickets/${slip.id}/user`, admin, { user_id: from.id })).status, 400);
+});
+
+test('a Buy slip is undone even when the dealer wallet is already in credit', async () => {
+  const admin = await login('admin', 'admin123');
+  // An outside dealer is an ordinary user account with an unlimited wallet: the house never tops it
+  // up and the cash is squared outside the system.  Selling to the dealer and buying from it move
+  // that one wallet, so by the time a Buy slip is undone the balance is normally below zero — and
+  // undoing a Buy slip is itself a debit, because a purchase credited the dealer.
+  const dealer = await seedAccount({ username: 'creditdealer', password: 'dealer123', role: 'user', name: 'Credit Dealer', unlimited: true });
+  await db.execute({ sql: 'UPDATE users SET dealer = 1 WHERE id = ?', args: [dealer.id] });
+  const balance = async () => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [dealer.id] })).rows[0].balance);
+
+  // A standing debt in another term: term-delete refunds only its own slips, so without this the
+  // dealer would be square by the time the last Buy slip is handed back.
+  const other = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Dealer debt', game: '2D', unit_price: 100, status: 'open' })).body;
+  assert.equal((await call('POST', '/api/tickets', admin, {
+    term_id: other.id, user_id: dealer.id, entries: [{ bet_type_id: 0, input: '88', units: 50 }],
+  })).status, 201);
+  assert.equal(await balance(), -5000);
+
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Buy on credit', game: '2D', unit_price: 100, status: 'open' })).body;
+  const buy = (items) => call('POST', `/api/terms/${term.id}/purchases`, admin, { dealer_id: dealer.id, items });
+  const lineOf = (view, number) => view.purchases.find((p) => p.number === number);
+
+  // Two numbers on one B slip, one number on a second: 10 units x 100 paid to the dealer each time.
+  const first = await buy([{ bet_type_id: 0, number: '11', units: -10 }, { bet_type_id: 0, number: '22', units: -10 }]);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(await balance(), -3000);
+  const second = await buy([{ bet_type_id: 0, number: '33', units: -10 }]);
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  assert.equal(await balance(), -2000);
+
+  // The dealer buys back from the house — this is what puts the wallet into credit.
+  const back = await call('POST', '/api/tickets', admin, {
+    term_id: term.id, user_id: dealer.id, entries: [{ bet_type_id: 0, input: '77', units: 50 }],
+  });
+  assert.equal(back.status, 201, JSON.stringify(back.body));
+  assert.equal(await balance(), -7000);
+
+  // One line off a two-line B slip: an 'adjust' debit on an account that is already negative.
+  const afterLine = await call('DELETE', `/api/terms/${term.id}/purchases/${lineOf(second.body, '11').id}`, admin);
+  assert.equal(afterLine.status, 200, JSON.stringify(afterLine.body));
+  assert.equal(await balance(), -8000);
+  assert.equal(lineOf(afterLine.body, '11'), undefined);
+  assert.equal(lineOf(afterLine.body, '22').units, -10); // the rest of that slip stands
+
+  // Its last line: the B slip is cancelled as a whole and leaves the အဝယ် screen.
+  const afterSlip = await call('DELETE', `/api/terms/${term.id}/purchases/${lineOf(afterLine.body, '22').id}`, admin);
+  assert.equal(afterSlip.status, 200, JSON.stringify(afterSlip.body));
+  assert.equal(await balance(), -9000);
+  assert.equal(lineOf(afterSlip.body, '22'), undefined);
+
+  // The same undo through the Slips screen's cancel button.
+  const buySlip = (await call('GET', `/api/tickets?term_id=${term.id}&user_id=${dealer.id}`, admin)).body
+    .find((t) => t.kind === 'purchase' && t.status === 'active');
+  assert.equal(buySlip.slip_no, 'B-creditdealer-0002');
+  const cancelled = await call('POST', `/api/tickets/${buySlip.id}/cancel`, admin);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(await balance(), -10000);
+  assert.equal((await call('GET', `/api/terms/${term.id}/purchases`, admin)).body.purchases.length, 0);
+
+  // And a whole term that still holds an active B slip, whose refund is a debit as well.
+  assert.equal((await buy([{ bet_type_id: 0, number: '44', units: -10 }])).status, 201);
+  assert.equal(await balance(), -9000);
+  const token = (await fetch(`${base}/api/sales-data/export.xlsx?term_id=${term.id}`, { headers: { authorization: `Bearer ${admin}` } })).headers.get('x-export-token');
+  const del = await call('DELETE', `/api/terms/${term.id}`, admin, { export_token: token });
+  assert.equal(del.status, 200, JSON.stringify(del.body));
+  // -9,000 + the dealer's own 5,000 slip handed back - the 1,000 Buy credit taken back: the debt
+  // from the other term is all that is left, and the Buy refund was a debit at -4,000.
+  assert.equal(await balance(), -5000);
+});
+
+test('a slip is edited upward on an unlimited wallet that is already negative', async () => {
+  const admin = await login('admin', 'admin123');
+  const user = await seedAccount({ username: 'editcredit', password: 'pass1234', role: 'user', name: 'Edit Credit', unlimited: true });
+  const balance = async () => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [user.id] })).rows[0].balance);
+
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Edit on credit', game: '2D', unit_price: 100, status: 'open' })).body;
+  const slip = (await call('POST', '/api/tickets', admin, { term_id: term.id, user_id: user.id, entries: [{ bet_type_id: 0, input: '55', units: 10 }] })).body;
+  assert.equal(await balance(), -1000);
+
+  // Raising the units charges the difference, which is a debit onto a balance already below zero.
+  const item = (await call('GET', `/api/tickets/${slip.id}`, admin)).body.items[0];
+  const edited = await call('PATCH', `/api/tickets/${slip.id}/items`, admin, { items: [{ id: item.id, units: 30 }] });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(await balance(), -3000);
+});
+
+test('a Buy slip is priced at the dealer prize set purchase odds', async () => {
+  const admin = await login('admin', 'admin123');
+  // Set 0 names no purchase rate, so the အဝယ် screen falls back to the payout it sells 2D at (80x).
+  // A set of its own buys 2D back at 85x and says nothing about 3D, which keeps falling back.
+  const set = (await call('POST', '/api/prize-sets', admin, { name: 'Buy at 85' })).body;
+  assert.equal((await call('PUT', `/api/prize-sets/${set.id}/rates`, admin, [
+    { bet_type_id: 0, multiplier: 80, discount: -1, buy_multiplier: 85 },
+    { bet_type_id: 1, multiplier: 550, discount: -1, buy_multiplier: 0 },
+  ])).status, 200);
+  const listed = (await call('GET', '/api/prize-sets', admin)).body.find((s) => s.id === set.id);
+  assert.deepEqual(listed.rates.map((r) => [r.bet_type_id, r.multiplier, r.buy_multiplier]), [[0, 80, 85], [1, 550, 0]]);
+
+  const plain = await seedAccount({ username: 'odds_plain', password: 'pass1234', role: 'user', name: 'Plain Dealer', unlimited: true });
+  const priced = await seedAccount({ username: 'odds_priced', password: 'pass1234', role: 'user', name: 'Priced Dealer', unlimited: true });
+  await db.execute({ sql: 'UPDATE users SET dealer = 1 WHERE id IN (?, ?)', args: [plain.id, priced.id] });
+  await db.execute({ sql: 'UPDATE users SET prize_set_id = ? WHERE id = ?', args: [set.id, priced.id] });
+
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Dealer odds', game: '2D', unit_price: 100, status: 'open' })).body;
+  const view = (dealerId) => call('GET', `/api/terms/${term.id}/purchases${dealerId ? `?dealer_id=${dealerId}` : ''}`, admin);
+
+  // No dealer named, and a dealer left on the Default set: set 0's sale payout.
+  assert.equal((await view()).body.multipliers[0], 80);
+  assert.equal((await view(plain.id)).body.multipliers[0], 80);
+  // The dealer with a buy rate of its own — and 3D, which its set leaves at 0, still falls back.
+  assert.equal((await view(priced.id)).body.multipliers[0], 85);
+  assert.equal((await view(priced.id)).body.multipliers[1], 550);
+  // Someone else's account is not a dealer to buy from.
+  assert.equal((await view(1)).status, 400);
+
+  // A slip saved with no multiplier of its own (the WPF sale page sends none) takes that rate.
+  const saved = await call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: priced.id, items: [{ bet_type_id: 0, number: '66', units: -4 }],
+  });
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  assert.equal(saved.body.purchases.find((p) => p.dealer_username === 'odds_priced').multiplier, 85);
+
+  // The same number bought from the dealer on the Default set is still priced at 80.
+  const plainSave = await call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: plain.id, items: [{ bet_type_id: 0, number: '66', units: -4 }],
+  });
+  assert.equal(plainSave.body.purchases.find((p) => p.dealer_username === 'odds_plain').multiplier, 80);
+
+  // Odds typed over on the screen still win over the prize set.
+  const typed = await call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: priced.id, multiplier: { 0: 90 }, items: [{ bet_type_id: 0, number: '77', units: -4 }],
+  });
+  assert.equal(typed.body.purchases.find((p) => p.number === '77').multiplier, 90);
+
+  // What the dealer owes on a winner follows the odds its own slip was written at (2D = slot 2).
+  const drawn = await call('PUT', `/api/terms/${term.id}/results`, admin, [{ slot: 2, value: '66' }]);
+  assert.equal(drawn.status, 200, JSON.stringify(drawn.body));
+  const after = (await view()).body.purchases;
+  assert.equal(after.find((p) => p.dealer_username === 'odds_priced' && p.number === '66').win, 4 * 100 * 85);
+  assert.equal(after.find((p) => p.dealer_username === 'odds_plain' && p.number === '66').win, 4 * 100 * 80);
+});
+
+test('a Buy slip keeps the dealer commission (discount2) out of what the house pays', async () => {
+  const admin = await login('admin', 'admin123');
+  const dealer = await seedAccount({ username: 'comm_dealer', password: 'pass1234', role: 'user', name: 'Commission Dealer', unlimited: true });
+  const plain = await seedAccount({ username: 'comm_none', password: 'pass1234', role: 'user', name: 'No Commission', unlimited: true });
+  await db.execute({ sql: 'UPDATE users SET dealer = 1 WHERE id IN (?, ?)', args: [dealer.id, plain.id] });
+  const balanceOf = async (userId) => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [userId] })).rows[0].balance);
+  // discount2 is the buy-side rate (Access DISCOUNT2).  `discount` beside it is what this account
+  // would be sold at and must not be read here.  A master sets it; seeded here because these test
+  // accounts hang straight under the admin, which the API does not allow commission on.
+  await db.execute({
+    sql: 'INSERT INTO user_discounts (user_id, bet_type_id, discount, discount2, discount3) VALUES (?, 0, 25, 10, 0)',
+    args: [dealer.id],
+  });
+
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Buy commission', game: '2D', unit_price: 100, status: 'open' })).body;
+  const buy = (dealerId, items) => call('POST', `/api/terms/${term.id}/purchases`, admin, { dealer_id: dealerId, items });
+
+  const saved = await buy(dealer.id, [{ bet_type_id: 0, number: '31', units: -10 }]);
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  // Face 1,000; the house keeps 10% and pays out 900, which is what the dealer's wallet shows.
+  const line = saved.body.purchases.find((p) => p.number === '31');
+  assert.deepEqual([line.amount, line.discount, line.commission, line.net], [1000, 10, 100, 900]);
+  assert.deepEqual([saved.body.totals.amount, saved.body.totals.commission, saved.body.totals.net], [1000, 100, 900]);
+  assert.equal(await balanceOf(dealer.id), 900);
+
+  // The slip carries all three figures, signed for the wallet.
+  const slip = (await call('GET', `/api/tickets?term_id=${term.id}&user_id=${dealer.id}`, admin)).body.find((t) => t.kind === 'purchase');
+  assert.deepEqual([slip.gross_amount, slip.discount_amount, slip.net_amount], [-1000, -100, -900]);
+
+  // A second slip of two numbers, then one of its lines removed: only that line's payment is taken
+  // back (400 face less its own 10% = 360), and the slip's three figures each drop by its share.
+  const two = await buy(dealer.id, [{ bet_type_id: 0, number: '32', units: -10 }, { bet_type_id: 0, number: '33', units: -4 }]);
+  assert.equal(two.status, 201, JSON.stringify(two.body));
+  assert.equal(await balanceOf(dealer.id), 900 + 1260);
+  const ticketId = two.body.purchases.find((p) => p.number === '32').ticket_id;
+  const drop = await call('DELETE', `/api/terms/${term.id}/purchases/${two.body.purchases.find((p) => p.number === '33').id}`, admin);
+  assert.equal(drop.status, 200, JSON.stringify(drop.body));
+  assert.equal(await balanceOf(dealer.id), 900 + 900);
+  const rest = (await call('GET', `/api/tickets/${ticketId}`, admin)).body;
+  assert.deepEqual([rest.gross_amount, rest.discount_amount, rest.net_amount], [-1000, -100, -900]);
+
+  // A dealer with no discount2 of its own is still paid the face amount.
+  const none = await buy(plain.id, [{ bet_type_id: 0, number: '34', units: -10 }]);
+  const plainLine = none.body.purchases.find((p) => p.number === '34');
+  assert.deepEqual([plainLine.amount, plainLine.discount, plainLine.commission, plainLine.net], [1000, 0, 0, 1000]);
+  assert.equal(await balanceOf(plain.id), 1000);
+
+  // Winnings are owed on the face amount at the slip's odds: the commission is the house's cut of
+  // the premium, not of what the dealer pays back on a winning number (2D = slot 2).
+  const drawn = await call('PUT', `/api/terms/${term.id}/results`, admin, [{ slot: 2, value: '31' }]);
+  assert.equal(drawn.status, 200, JSON.stringify(drawn.body));
+  assert.equal(await balanceOf(dealer.id), 900 + 900 - 10 * 100 * 80);
+});
+
+// (ဃ) The Slips screen edits a Buy slip the same way it edits a sale: signed units through
+// PATCH /tickets/:id/items.  This is also the only path that reaches the `allowCredit` on the
+// "every line dropped" branch of editTicketItems, where a Buy slip's refund is really a debit.
+test('a Buy slip is edited from the Slips screen with signed units', async () => {
+  const admin = await login('admin', 'admin123');
+  const dealer = await seedAccount({ username: 'edit_dealer', password: 'pass1234', role: 'user', name: 'Edit Dealer', unlimited: true });
+  await db.execute({ sql: 'UPDATE users SET dealer = 1 WHERE id = ?', args: [dealer.id] });
+  await db.execute({
+    sql: 'INSERT INTO user_discounts (user_id, bet_type_id, discount, discount2, discount3) VALUES (?, 0, 25, 10, 0)',
+    args: [dealer.id],
+  });
+  const balanceOf = async (userId) => Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [userId] })).rows[0].balance);
+
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Buy edit', game: '2D', unit_price: 100, status: 'open' })).body;
+  const bought = (await call('POST', `/api/terms/${term.id}/purchases`, admin, {
+    dealer_id: dealer.id,
+    items: [{ bet_type_id: 0, number: '41', units: -10 }, { bet_type_id: 0, number: '42', units: -5 }],
+  })).body;
+  const lineOf = (view, number) => view.purchases.find((p) => p.number === number);
+  const ticketId = lineOf(bought, '41').ticket_id;
+  const ids = { 41: lineOf(bought, '41').id, 42: lineOf(bought, '42').id };
+  // Face 1,500 less the dealer's 10% = 1,350 paid out.
+  assert.equal(await balanceOf(dealer.id), 1350);
+
+  const edit = (items) => call('PATCH', `/api/tickets/${ticketId}/items`, admin, { items });
+
+  // A sale's sign is not accepted on a Buy slip: it would turn a lay-off into a sale mid-slip.
+  const wrongSign = await edit([{ id: ids[41], units: 4 }]);
+  assert.equal(wrongSign.status, 400, JSON.stringify(wrongSign.body));
+  assert.match(wrongSign.body.error, /Buy units must be negative/);
+  assert.equal(await balanceOf(dealer.id), 1350);
+
+  // 10 units down to 4: the house takes back the 6 units it paid for, less their commission
+  // (600 face - 10% = 540), and the slip's three figures all shrink with them.
+  const lowered = await edit([{ id: ids[41], units: -4 }]);
+  assert.equal(lowered.status, 200, JSON.stringify(lowered.body));
+  assert.deepEqual([lowered.body.gross_amount, lowered.body.discount_amount, lowered.body.net_amount], [-900, -90, -810]);
+  assert.equal(await balanceOf(dealer.id), 810);
+  // The odds the line was bought at survive the edit; settlement still reads them.
+  assert.equal(lowered.body.items.find((i) => i.number === '41').multiplier, 80);
+
+  // 0 removes a line on a Buy slip too.
+  const dropped = await edit([{ id: ids[42], units: 0 }]);
+  assert.equal(dropped.status, 200, JSON.stringify(dropped.body));
+  assert.equal(dropped.body.items.length, 1);
+  assert.deepEqual([dropped.body.gross_amount, dropped.body.net_amount], [-400, -360]);
+  assert.equal(await balanceOf(dealer.id), 360);
+
+  // The sales ledger's rules are not a lay-off's: a closed number and a 1-unit break do not stop
+  // the house buying 20 units of it back.  (A sale of '41' here would be refused twice over.)
+  await call('PUT', `/api/terms/${term.id}/blocked`, admin, [{ bet_type_id: 0, number: '41' }]);
+  await call('PUT', `/api/terms/${term.id}/limits`, admin, [{ bet_type_id: 0, max_units: 1 }]);
+  const raised = await edit([{ id: ids[41], units: -20 }]);
+  assert.equal(raised.status, 200, JSON.stringify(raised.body));
+  assert.deepEqual([raised.body.gross_amount, raised.body.net_amount], [-2000, -1800]);
+  assert.equal(await balanceOf(dealer.id), 1800);
+
+  // The dealer also buys from the house in another term, which leaves its wallet short of what
+  // the Buy slip paid it - the ordinary state of a dealer account.
+  const other = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Dealer buys back', game: '2D', unit_price: 100, status: 'open' })).body;
+  const sold = (await call('POST', '/api/tickets', admin, {
+    term_id: other.id, user_id: dealer.id, entries: [{ bet_type_id: 0, input: '55', units: 20 }],
+  })).body;
+  assert.ok(sold.net_amount > 0, JSON.stringify(sold));
+  assert.equal(await balanceOf(dealer.id), 1800 - sold.net_amount);
+
+  // Every line gone cancels the slip, and handing a Buy slip back is a debit: taking back the
+  // 1,800 now has to cross zero, which only works because that branch asks for credit on an
+  // unlimited wallet.  Nothing but this editor reaches it.
+  const emptied = await edit([{ id: ids[41], units: 0 }]);
+  assert.equal(emptied.status, 200, JSON.stringify(emptied.body));
+  assert.equal(emptied.body.status, 'cancelled');
+  assert.equal(await balanceOf(dealer.id), -sold.net_amount);
+  // A cancelled B slip leaves the အဝယ် screen, so the term's purchase totals are empty again.
+  const view = (await call('GET', `/api/terms/${term.id}/purchases`, admin)).body;
+  assert.equal(view.purchases.length, 0);
+  assert.deepEqual([view.totals.amount, view.totals.net], [0, 0]);
+});
+
+// The signs cannot be crossed the other way either: a sale is still a positive-unit slip.
+test('a sale slip rejects negative units from the slip editor', async () => {
+  const admin = await login('admin', 'admin123');
+  const bettor = await seedAccount({ username: 'signcheck', password: 'pass1234', role: 'user', name: 'Sign Check' });
+  await fund(bettor.id, 100000);
+  const term = (await call('POST', '/api/terms', admin, { folder_id: 1, description: 'Sign check', game: '2D', unit_price: 100, status: 'open' })).body;
+  const slip = (await call('POST', '/api/tickets', admin, {
+    term_id: term.id, user_id: bettor.id, entries: [{ bet_type_id: 0, input: '77', units: 5 }],
+  })).body;
+  const before = Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [bettor.id] })).rows[0].balance);
+  const bad = await call('PATCH', `/api/tickets/${slip.id}/items`, admin, { items: [{ id: slip.items[0].id, units: -5 }] });
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.match(bad.body.error, /units cannot be negative/);
+  assert.equal(Number((await db.execute({ sql: 'SELECT balance FROM users WHERE id = ?', args: [bettor.id] })).rows[0].balance), before);
+});

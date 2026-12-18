@@ -300,11 +300,14 @@ async function blocked({ term, betTypes, locked, rerender }) {
 // အဝယ် (admin): ကျွံ = units bet on a number − the break − units already bought. Every number over
 // the break is listed with a units box filled with its ကျွံ (type more to buy more than that, 0 to
 // skip it); ADD puts other numbers / patterns (12R, 2* …) on the list too, like ADD HOT. Saving
-// records the purchase: it takes the units off the ကျွံ and, after the result, shows what the
-// dealer owes on winners (units × unit price × odds). No wallet moves.
+// writes a B- slip for the chosen dealer: it takes the units off the ကျွံ, credits that dealer's
+// wallet with what the house paid, and after the result debits it with what the dealer owes on
+// winners (units × unit price × odds).  The odds default to the dealer's own prize set.
 async function purchase({ term, betTypes, rerender }) {
-  const data = await api.get(`/terms/${term.id}/purchases`);
+  let data = await api.get(`/terms/${term.id}/purchases`);
   const editable = ['open', 'closed'].includes(data.status);
+  // A Buy slip's counterparty is a user account flagged as a dealer; its wallet takes the money.
+  const dealers = (await api.get('/users?role=user')).filter((u) => Number(u.dealer) === 1 && u.status === 'active');
   const typeName = new Map(betTypes.map((bt) => [bt.id, betTypeName(bt)]));
   const manyTypes = betTypes.length > 1;
 
@@ -355,18 +358,32 @@ async function purchase({ term, betTypes, rerender }) {
     },
   });
 
+  const dealerSelect = select('dealer', [['', 'ဒိုင် ရွေးပါ'], ...dealers.map((d) => [d.id, `${d.username}${d.name ? ` · ${d.name}` : ''}`])],
+    '', { disabled: !editable || !dealers.length });
   const oddsInputs = new Map(betTypes.map((bt) => [bt.id,
     input(`odds:${bt.id}`, { type: 'number', min: 0, step: 1, value: String(data.multipliers[bt.id] ?? 0), disabled: !editable, style: 'max-width:140px' })]));
-  const note = input('note', { placeholder: 'ဒိုင် / မှတ်ချက် (မဖြည့်လည်းရ)', disabled: !editable });
+  // The odds belong to the dealer's prize set, so they are re-read whenever another dealer is picked
+  // (a box the admin has already typed over is overwritten — it is a different dealer's price).
+  dealerSelect.addEventListener('change', async () => {
+    const dealerId = Number(dealerSelect.value) || 0;
+    try {
+      data = await api.get(`/terms/${term.id}/purchases${dealerId ? `?dealer_id=${dealerId}` : ''}`);
+      for (const [typeId, el] of oddsInputs) el.value = String(data.multipliers[typeId] ?? 0);
+    } catch (e) { toast(e.message, 'bad'); }
+  });
+  const note = input('note', { placeholder: 'မှတ်ချက် (မဖြည့်လည်းရ)', disabled: !editable });
   const save = h('button', { type: 'button', class: 'btn btn-primary', disabled: !editable }, 'အဝယ်ရိုက်မည်');
   save.addEventListener('click', async () => {
-    const items = lines.filter((l) => l.buy > 0).map((l) => ({ bet_type_id: l.bet_type_id, number: l.number, units: l.buy }));
+    // A Buy unit offsets the sale ledger, so the server takes it as a negative.
+    const items = lines.filter((l) => l.buy > 0).map((l) => ({ bet_type_id: l.bet_type_id, number: l.number, units: -l.buy }));
     if (!items.length) return toast('ဝယ်မည့် ယူနစ် ထည့်ပါ', 'bad');
-    const units = items.reduce((a, i) => a + i.units, 0);
+    const dealerId = Number(dealerSelect.value) || 0;
+    if (!dealerId) return toast('ဒိုင် ရွေးပါ', 'bad');
+    const units = items.reduce((a, i) => a + Math.abs(i.units), 0);
     if (!(await confirmDialog(`ဂဏန်း ${items.length} လုံး · ${money(units)} ယူနစ် (${money(units * data.unit_price)} Ks) ကို အဝယ်ရိုက်မလား?`,
       { title: 'အဝယ်', confirmLabel: 'အဝယ်ရိုက်မည်', danger: false }))) return;
     const multiplier = Object.fromEntries([...oddsInputs].map(([typeId, el]) => [typeId, Math.max(0, Math.floor(Number(el.value) || 0))]));
-    await busy(save, () => api.post(`/terms/${term.id}/purchases`, { items, multiplier, ...(note.value.trim() && { note: note.value.trim() }) }))
+    await busy(save, () => api.post(`/terms/${term.id}/purchases`, { items, multiplier, dealer_id: dealerId, ...(note.value.trim() && { note: note.value.trim() }) }))
       .then(() => { toast('အဝယ် သိမ်းပြီး'); rerender(); }, (e) => toast(e.message, 'bad'));
   });
 
@@ -383,6 +400,9 @@ async function purchase({ term, betTypes, rerender }) {
         betTypes.map((bt) => h('button', { type: 'button', class: 'btn btn-sm', disabled: !editable, onclick: () => addLines(bt) }, `ADD${manyTypes ? ` ${betTypeName(bt)}` : ''}`))),
       linesBox,
       h('div', { class: 'form-grid', style: 'margin-top:12px' },
+        field('ဒိုင်', dealerSelect, dealers.length
+          ? 'အဝယ်ငွေ ဤဒိုင်၏ wallet ထဲ ဝင်သည်။ အဆများမှာ ဤဒိုင်၏ အလျှော်အစုမှ လာသည်။'
+          : 'ဒိုင် အကောင့် မရှိသေးပါ — Accounts တွင် user တစ်ယောက်ကို "ဒိုင်" အဖြစ် သတ်မှတ်ပါ။'),
         betTypes.map((bt) => field(`ဒိုင် အဆ (${betTypeName(bt)})`, oddsInputs.get(bt.id))),
         field('မှတ်ချက်', note)),
       h('div', { class: 'form-actions' }, save)),
@@ -391,14 +411,18 @@ async function purchase({ term, betTypes, rerender }) {
         h('h2', {}, `အဝယ်စာရင်း (${data.purchases.length})`),
         h('span', { class: 'muted' },
           `ယူနစ် ${money(data.totals.units)} · ${money(data.totals.amount)} Ks`,
+          // ကော်မရှင် is the dealer's discount2, which the house keeps: ပေးငွေ is what it paid out.
+          data.totals.commission ? ` · ကော်မရှင် ${money(data.totals.commission)} · ပေးငွေ ${money(data.totals.net)} Ks` : '',
           data.has_results ? ` · ဒိုင်မှ ရရန် ဆုငွေ ${money(data.totals.win)} Ks` : '')),
       table(
         [
           { label: t('Date'), render: (p) => dateTime(p.created_at) },
           manyTypes && { label: t('Type'), render: (p) => typeName.get(p.bet_type_id) },
           { label: 'ဂဏန်း', render: (p) => h('strong', {}, p.number) },
-          { label: 'ယူနစ်', align: 'right', render: (p) => money(p.units) },
+          { label: 'ယူနစ်', align: 'right', render: (p) => money(Math.abs(p.units)) },
           { label: 'ငွေ', align: 'right', render: (p) => money(p.amount) },
+          data.purchases.some((p) => p.commission) && { label: 'ကော်မရှင်', align: 'right', render: (p) => (p.commission ? `${money(p.commission)} (${p.discount}%)` : '—') },
+          data.purchases.some((p) => p.commission) && { label: 'ပေးငွေ', align: 'right', render: (p) => money(p.net) },
           { label: 'အဆ', align: 'right', render: (p) => p.multiplier },
           data.has_results && { label: 'ဆုငွေ', align: 'right', render: (p) => (p.win ? h('b', { class: 'amount-pos' }, money(p.win)) : '—') },
           { label: 'မှတ်ချက်', render: (p) => p.note ?? '—' },

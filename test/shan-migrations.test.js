@@ -17,7 +17,7 @@ test('all migrations run on a fresh isolated local database', async () => {
     await import('../scripts/migrate.mjs?repeat=1');
     verify = createClient({ url });
     const version = await verify.execute("SELECT value FROM settings WHERE key = 'schema_version'");
-    assert.equal(Number(version.rows[0].value), 54);
+    assert.equal(Number(version.rows[0].value), 56);
     const dealer = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('users') WHERE name = 'dealer'");
     assert.equal(Number(dealer.rows[0].n), 1);
     const purchaseDealer = await verify.execute("SELECT COUNT(*) AS n FROM pragma_table_info('term_purchases') WHERE name = 'dealer_id'");

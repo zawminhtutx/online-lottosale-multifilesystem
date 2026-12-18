@@ -8,6 +8,7 @@ import { betTypeFitsTerm, parseResults, winningNumbers } from '../rules.js';
 import { saveResults, settleTerm } from '../services/settlement.js';
 import { runLedgerTelegram } from '../services/ledger-telegram.js';
 import { applyBalance } from '../services/wallet.js';
+import { buyLineNet, placePurchaseTicket } from '../services/tickets.js';
 import { broadcast } from '../live.js';
 import { consumeExport } from './sales-data.js';
 import { openDueTerms } from '../services/auto-open.js';
@@ -275,7 +276,9 @@ router.delete('/:id', requireRole('admin', 'master'), async (req, res) => {
     let refunded = 0;
     const active = await all(tx, `SELECT id, user_id, slip_no, net_amount FROM tickets WHERE term_id = ? AND status = 'active'`, [term.id]);
     for (const t of active) {
-      await applyBalance(tx, t.user_id, t.net_amount, 'refund', { createdBy: req.user.id, note: `Delete term #${term.id} slip ${t.slip_no}` });
+      // allowCredit: a Buy slip's net is negative, so handing it back is a debit.  An unlimited
+      // dealer usually sits at a negative balance, and the term must still be deletable.
+      await applyBalance(tx, t.user_id, t.net_amount, 'refund', { allowCredit: true, createdBy: req.user.id, note: `Delete term #${term.id} slip ${t.slip_no}` });
       refunded += t.net_amount;
     }
     const { n: slips } = await one(tx, 'SELECT COUNT(*) AS n FROM tickets WHERE term_id = ?', [term.id]);
@@ -493,21 +496,30 @@ router.post('/:id/settle', requireRole('admin', 'master'), async (req, res) => {
 });
 
 // အဝယ် (purchases / lay-off), admin only. Purchase units are stored as negative values, so ကျွံ
-// (excess) = units bet on it (slips not cancelled) − the term's break − purchased units. The admin buys the excess (or more)
-// from another dealer; a purchase only takes units off the excess and, once the result is in,
-// shows what the dealer owes on winning numbers (units × unit price × multiplier). No wallet moves.
-const purchaseView = async (term) => {
+// (excess) = sale units − the term's break − Buy-slip units.  A purchase is stored in the same
+// ticket/item tables as a sale, with negative units and a B-... slip number.
+// The Buy slip's counterparty: an active user account flagged as a dealer, inside the caller's own
+// accounts.  Its prize set decides the odds the house buys from it at.
+async function loadDealer(actor, dealerId) {
+  const dealer = await one(db, 'SELECT id, username, parent_id, role, dealer, status, prize_set_id FROM users WHERE id = ?', [dealerId]);
+  if (!dealer || dealer.role !== 'user' || !dealer.dealer || dealer.status !== 'active' || !(await canAccess(db, actor, dealer))) {
+    throw badRequest('Dealer is not available in your accounts');
+  }
+  return dealer;
+}
+
+const purchaseView = async (term, dealer = null) => {
   const excess = await all(
     db,
-    `SELECT ti.bet_type_id, ti.number, SUM(ti.units) AS units, tl.max_units AS break_units,
-            -COALESCE((SELECT SUM(p.units) FROM term_purchases p
-                      WHERE p.term_id = ti.term_id AND p.bet_type_id = ti.bet_type_id AND p.number = ti.number), 0) AS purchased
+    `SELECT ti.bet_type_id, ti.number,
+            SUM(CASE WHEN t.kind = 'sale' THEN ti.units ELSE 0 END) AS units, tl.max_units AS break_units,
+            -SUM(CASE WHEN t.kind = 'purchase' THEN ti.units ELSE 0 END) AS purchased
      FROM ticket_items ti
      JOIN tickets t ON t.id = ti.ticket_id
      JOIN term_unit_limits tl ON tl.term_id = ti.term_id AND tl.bet_type_id = ti.bet_type_id AND tl.max_units > 0
      WHERE ti.term_id = ? AND t.status <> 'cancelled'
      GROUP BY ti.bet_type_id, ti.number
-     HAVING SUM(ti.units) > tl.max_units
+     HAVING SUM(CASE WHEN t.kind = 'sale' THEN ti.units ELSE 0 END) > tl.max_units
      ORDER BY ti.bet_type_id, ti.number`,
     [term.id]
   );
@@ -515,11 +527,15 @@ const purchaseView = async (term) => {
 
   const purchases = await all(
     db,
-    `SELECT p.*, u.username AS created_by_username, d.username AS dealer_username FROM term_purchases p LEFT JOIN users u ON u.id = p.created_by LEFT JOIN users d ON d.id = p.dealer_id
-     WHERE p.term_id = ? ORDER BY p.id DESC`,
+    `SELECT ti.id, ti.ticket_id, ti.bet_type_id, ti.number, ti.units, ti.multiplier, ti.win_amount, ti.discount,
+            t.slip_no, t.created_at, t.created_by, t.note, u.username AS created_by_username,
+            d.id AS dealer_id, d.username AS dealer_username
+     FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
+     JOIN users d ON d.id = t.user_id LEFT JOIN users u ON u.id = t.created_by
+     WHERE t.term_id = ? AND t.kind = 'purchase' AND t.status <> 'cancelled'
+     ORDER BY ti.id DESC`,
     [term.id]
   );
-  // Once the result is in: what the dealer owes on each winning purchase line.
   const resultRows = await all(db, 'SELECT slot, value FROM term_results WHERE term_id = ?', [term.id]);
   let winners = null;
   if (resultRows.length) {
@@ -530,20 +546,37 @@ const purchaseView = async (term) => {
     } catch { winners = null; }
   }
   for (const p of purchases) {
-    // Units are negative in storage to offset the sale ledger; amount/win remain the positive
-    // amount owed to the outside dealer for display and settlement.
+    // The stored amounts are signed for the dealer wallet; the purchase screen shows the
+    // positive amount the house paid / must collect from that dealer.
     p.amount = Math.abs(p.units) * term.unit_price;
+    // အဝယ်ကော်မရှင် (the dealer's discount2, kept on the line): `net` is what the house actually
+    // paid out, which is the figure that moved in the dealer's wallet.  It is worked out from the
+    // signed amount the line was written with, because Math.round sends a .5 towards +infinity and
+    // the positive figure would otherwise be a kyat off what the ledger holds.
+    const signed = p.units * term.unit_price;
+    p.net = Math.abs(buyLineNet(signed, p.discount));
+    p.commission = p.amount - p.net;
     p.win = winners && winners(p) ? Math.abs(p.units) * term.unit_price * p.multiplier : 0;
   }
   const sum = (k) => purchases.reduce((a, p) => a + p[k], 0);
-  const defaults = await all(
+  // Default odds for a new Buy slip: the chosen dealer's own prize set on the purchase side, else
+  // the shared set 0's purchase side, else the sale side it is paid at.  A dealer's sale rate is
+  // never read here -- that is what the house sells to them at, not what it buys from them at.
+  // A multiplier of 0 means "not offered", so it never beats a rate further down the chain, and a
+  // dealer left on set 0 (the default) keeps exactly the rate the screen showed before.
+  const setId = Number(dealer?.prize_set_id ?? 0);
+  const rates = await all(
     db,
-    `SELECT bet_type_id, side, multiplier FROM prize_rates WHERE prize_set_id = 0`
+    `SELECT prize_set_id, bet_type_id, side, multiplier FROM prize_rates WHERE prize_set_id IN (0, ?)`,
+    [setId]
   );
-  // Default odds for a new purchase: set 0's purchase-side rate, else its sale-side rate.
   const multipliers = {};
-  for (const r of defaults) if (r.side === 'sale' && multipliers[r.bet_type_id] === undefined) multipliers[r.bet_type_id] = r.multiplier;
-  for (const r of defaults) if (r.side === 'purchase' && r.multiplier > 0) multipliers[r.bet_type_id] = r.multiplier;
+  // Lowest priority first: every pass overwrites the one before it.
+  for (const [id_, side] of [[0, 'sale'], [0, 'purchase'], [setId, 'purchase']]) {
+    for (const r of rates) {
+      if (Number(r.prize_set_id) === id_ && r.side === side && r.multiplier > 0) multipliers[r.bet_type_id] = r.multiplier;
+    }
+  }
   return {
     term_id: term.id,
     status: term.status,
@@ -552,12 +585,15 @@ const purchaseView = async (term) => {
     excess,
     purchases,
     multipliers,
-    totals: { units: sum('units'), amount: sum('amount'), win: sum('win') },
+    totals: { units: sum('units'), amount: sum('amount'), commission: sum('commission'), net: sum('net'), win: sum('win') },
   };
 };
 
 router.get('/:id/purchases', requireRole('admin', 'master'), async (req, res) => {
-  res.json(await purchaseView(await loadManagedTerm(req.user, id.parse(req.params.id))));
+  const term = await loadManagedTerm(req.user, id.parse(req.params.id));
+  // The odds belong to the dealer, so the screen re-reads this view when another dealer is picked.
+  const { dealer_id: dealerId } = z.object({ dealer_id: id.optional() }).parse(req.query);
+  res.json(await purchaseView(term, dealerId ? await loadDealer(req.user, dealerId) : null));
 });
 
 // Body: { items: [{ bet_type_id, number, units }], multiplier?: { [bet_type_id]: n }, note? }.
@@ -576,30 +612,57 @@ router.post('/:id/purchases', requireRole('admin', 'master'), async (req, res) =
     note: z.string().trim().max(255).optional(),
     dealer_id: id.optional(),
   }).parse(req.body);
-  if (body.dealer_id) {
-    const dealer = await one(db, 'SELECT id, role, dealer, status FROM users WHERE id = ?', [body.dealer_id]);
-    if (!dealer || dealer.role !== 'user' || !dealer.dealer || dealer.status !== 'active' || !await canAccess(db, req.user, dealer)) throw badRequest('Dealer is not available in your accounts');
-  }
+  if (!body.dealer_id) throw badRequest('Choose the dealer for this Buy slip');
+  const dealer = await loadDealer(req.user, body.dealer_id);
   await assertTypesFitTerm(term, body.items.map((i) => i.bet_type_id));
   const digits = new Map((await all(db, 'SELECT id, digits FROM bet_types')).map((b) => [b.id, b.digits]));
   for (const i of body.items) {
     if (i.number.length !== digits.get(i.bet_type_id)) throw badRequest(`"${i.number}" must be ${digits.get(i.bet_type_id)} digit(s)`);
   }
-  const { multipliers } = await purchaseView(term);
+  const { multipliers } = await purchaseView(term, dealer);
   const odds = (typeId) => body.multiplier?.[typeId] ?? multipliers[typeId] ?? 0;
-  await db.batch(body.items.map((i) => ({
-    sql: `INSERT INTO term_purchases (term_id, bet_type_id, number, units, multiplier, note, created_by, dealer_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [term.id, i.bet_type_id, i.number, i.units, odds(i.bet_type_id), body.note || null, req.user.id, body.dealer_id ?? null],
-  })), 'write');
-  res.status(201).json(await purchaseView(term));
+  await placePurchaseTicket(req.user, {
+    term_id: term.id,
+    dealer,
+    entries: body.items.map((i) => ({ ...i, multiplier: odds(i.bet_type_id) })),
+    note: body.note || null,
+  }, req.ip);
+  res.status(201).json(await purchaseView(term, dealer));
 });
 
 // Remove one purchase line (entered by mistake), until the result is in.
 router.delete('/:id/purchases/:purchaseId', requireRole('admin', 'master'), async (req, res) => {
   const term = await loadManagedTerm(req.user, id.parse(req.params.id));
   if (!['open', 'active', 'closed'].includes(term.status)) throw badRequest('Purchases can only be changed before the result');
-  const r = await db.execute({ sql: 'DELETE FROM term_purchases WHERE id = ? AND term_id = ?', args: [id.parse(req.params.purchaseId), term.id] });
-  if (!r.rowsAffected) throw notFound('Purchase not found');
+  const line = await one(db, `SELECT ti.id, ti.ticket_id, ti.amount, ti.discount, t.user_id, t.net_amount, t.gross_amount
+    FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
+    WHERE ti.id = ? AND t.term_id = ? AND t.kind = 'purchase' AND t.status = 'active'`, [id.parse(req.params.purchaseId), term.id]);
+  if (!line) throw notFound('Purchase not found');
+  if (!(await canAccess(db, req.user, { id: line.user_id }))) throw notFound('Purchase not found');
+  await withTransaction(async (tx) => {
+    const { n } = await one(tx, 'SELECT COUNT(*) AS n FROM ticket_items WHERE ticket_id = ?', [line.ticket_id]);
+    if (n === 1) {
+      // The whole B slip is gone: take back the signed credit that was paid when it was entered.
+      await tx.execute({ sql: "UPDATE tickets SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?", args: [line.ticket_id] });
+      await applyBalance(tx, line.user_id, line.net_amount, 'refund', {
+        allowCredit: true, ticketId: line.ticket_id, createdBy: req.user.id, note: 'Cancel Buy slip',
+      });
+    } else {
+      // Only this line comes off the slip's three figures; its commission goes with it.
+      const lineNet = buyLineNet(line.amount, line.discount);
+      await tx.batch([
+        { sql: 'DELETE FROM ticket_items WHERE id = ?', args: [line.id] },
+        { sql: `UPDATE tickets SET gross_amount = gross_amount - ?, discount_amount = discount_amount - ?,
+                  net_amount = net_amount - ? WHERE id = ?`,
+          args: [line.amount, line.amount - lineNet, lineNet, line.ticket_id] },
+      ]);
+      // lineNet is negative, therefore this is a debit that reverses exactly the credit paid for
+      // this one purchased number -- the face amount less the commission the house kept.
+      await applyBalance(tx, line.user_id, lineNet, 'adjust', {
+        allowCredit: true, ticketId: line.ticket_id, createdBy: req.user.id, note: 'Remove Buy line',
+      });
+    }
+  });
   res.json(await purchaseView(term));
 });
 
@@ -678,11 +741,9 @@ router.get('/:id/exposure', requireRole(...UPLINE_ROLES), async (req, res) => {
   res.json(
     await all(
       db,
-      `SELECT ti.bet_type_id, ti.number,
-              SUM(ti.units) - COALESCE((
-                SELECT SUM(p.units) FROM term_purchases p
-                WHERE p.term_id = ti.term_id AND p.bet_type_id = ti.bet_type_id AND p.number = ti.number
-              ), 0) AS units,
+       `SELECT ti.bet_type_id, ti.number,
+              -- Buy-slip lines are already negative, so one signed sum is the net exposure.
+              SUM(ti.units) AS units,
               SUM(ti.amount) AS amount,
               SUM(ti.units * ? * ti.multiplier) AS potential_payout
        FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id

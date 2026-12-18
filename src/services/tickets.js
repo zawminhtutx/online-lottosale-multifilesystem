@@ -52,8 +52,73 @@ function entryNumbers(bt, entry) {
 const slipPrefix = (role) => ({ admin: 'A', master: 'M', agent: 'G', user: 'S' }[role] || 'S');
 
 export async function nextSlipNo(client, termId, user, actor = user) {
-  const { n } = await one(client, 'SELECT COUNT(*) + 1 AS n FROM tickets WHERE term_id = ? AND user_id = ?', [termId, user.id]);
+  // A dealer's Buy slips run in their own B sequence (nextBuySlipNo), so they are left out here.
+  const { n } = await one(client, `SELECT COUNT(*) + 1 AS n FROM tickets
+    WHERE term_id = ? AND user_id = ? AND kind = 'sale'`, [termId, user.id]);
   return `${slipPrefix(actor.role)}-${user.username}-${String(n).padStart(4, '0')}`;
+}
+
+// An outside dealer's lay-off is deliberately a normal ticket with negative lines.  It has its
+// own B prefix, so it is visible in Slips without being mixed into a sale sequence.
+export async function nextBuySlipNo(client, termId, dealer) {
+  const { n } = await one(client, `SELECT COUNT(*) + 1 AS n FROM tickets
+    WHERE term_id = ? AND user_id = ? AND kind = 'purchase'`, [termId, dealer.id]);
+  return `B-${dealer.username}-${String(n).padStart(4, '0')}`;
+}
+
+// What the house keeps out of a lay-off: the dealer's own discount2, per bet type.  It is the
+// buy-side counterpart of the discount a customer is sold at (user_discounts.discount), and the
+// Access column DISCOUNT2 the offline system prices its Buy page with.
+export async function buyDiscounts(client, dealerId) {
+  const rows = await all(client, 'SELECT bet_type_id, discount2 FROM user_discounts WHERE user_id = ?', [dealerId]);
+  return new Map(rows.map((d) => [d.bet_type_id, Number(d.discount2) || 0]));
+}
+
+// One Buy line's share of the money, from its signed amount and the commission percent stored on
+// it.  The same arithmetic as a sale (net = gross - discount): a Buy amount is negative, so its
+// discount is negative too and the net the dealer is credited is smaller than the face amount.
+export function buyLineNet(amount, discountPct) {
+  return amount - Math.round((amount * (Number(discountPct) || 0)) / 100);
+}
+
+export async function placePurchaseTicket(actor, { term_id, dealer, entries, note = null }, clientIp = null) {
+  const commission = await buyDiscounts(db, dealer.id);
+  const result = await withTransaction(async (tx) => {
+    const term = await one(tx, 'SELECT * FROM terms WHERE id = ?', [term_id]);
+    if (!term) throw notFound('Term not found');
+    if (!['open', 'active', 'closed'].includes(term.status)) throw badRequest('Purchases can only be entered before the result');
+    const slipNo = await nextBuySlipNo(tx, term.id, dealer);
+    const priced = entries.map((item) => {
+      const amount = item.units * term.unit_price;
+      const discountPct = commission.get(item.bet_type_id) ?? 0;
+      return { ...item, amount, discountPct, lineDiscount: Math.round((amount * discountPct) / 100) };
+    });
+    const gross = priced.reduce((sum, i) => sum + i.amount, 0);
+    const discountTotal = priced.reduce((sum, i) => sum + i.lineDiscount, 0);
+    const net = gross - discountTotal;
+    const ticket = await one(tx,
+      `INSERT INTO tickets (term_id, slip_no, kind, user_id, agent_id, gross_amount, discount_amount, net_amount, created_by, client_ip, note)
+       VALUES (?, ?, 'purchase', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      [term.id, slipNo, dealer.id, dealer.parent_id, gross, discountTotal, net, actor.id, clientIp, note]
+    );
+    await tx.execute({
+      sql: `INSERT INTO ticket_items
+              (ticket_id, term_id, bet_type_id, number, units, amount, discount, serial, multiplier)
+            VALUES ${priced.map(() => '(?,?,?,?,?,?,?,?,?)').join(',')}`,
+      args: priced.flatMap((item, index) => [
+        ticket.id, term.id, item.bet_type_id, item.number, item.units,
+        item.amount, item.discountPct, index + 1, item.multiplier,
+      ]),
+    });
+    // Negative net means the house paid the dealer for taking this lay-off, commission already
+    // taken off.  A winning line has a negative payout at settlement, which takes the dealer's
+    // owed amount back in the same wallet ledger used by ordinary slips.
+    await applyBalance(tx, dealer.id, -net, 'bet', {
+      allowCredit: true, ticketId: ticket.id, createdBy: actor.id, note: `Buy slip ${slipNo}`,
+    });
+    return ticket.id;
+  });
+  return getTicket(db, result);
 }
 
 function canSaveOver(actor, bettor) {
@@ -315,7 +380,7 @@ function slipLog(ticket, actor, { action, lines = null, netAfter, refund }) {
 
 // Edit an active slip before results. Any change to a grouped line turns its whole group (e.g.
 // "12R") into individual plain lines. The wallet is debited or refunded for the new net total.
-export async function editTicketItems(actor, ticketId, changes) {
+export async function editTicketItems(actor, ticketId, changes, { keepGroups = false } = {}) {
   if (!['admin', 'master'].includes(actor.role)) throw forbidden('Only admin and master accounts can edit slips');
   await withTransaction(async (tx) => {
     const ticket = await one(
@@ -327,6 +392,9 @@ export async function editTicketItems(actor, ticketId, changes) {
     if (!(await canAccess(tx, actor, { id: ticket.user_id }))) throw notFound('Ticket not found');
     if (ticket.status !== 'active') throw badRequest(`Ticket is already ${ticket.status}`);
     if (!['open', 'active', 'closed'].includes(ticket.term_status)) throw badRequest('Term already has results');
+    // A Buy slip keeps every figure negative, so the editor does too: a caller sends -4 to leave
+    // 4 units bought back, and 0 to drop the line, whichever kind of slip it is.
+    const buy = ticket.kind === 'purchase';
 
     const items = await all(
       tx,
@@ -349,6 +417,10 @@ export async function editTicketItems(actor, ticketId, changes) {
         if (c.number.length !== item.digits) throw badRequest(`${item.bet_type}: number must be ${item.digits} digit(s)`);
         next.number = c.number;
       }
+      // Mixing the signs would silently turn a lay-off into a sale on the same slip.
+      if (buy ? c.units > 0 : c.units < 0) {
+        throw badRequest(buy ? `${item.bet_type} ${item.number}: Buy units must be negative` : `${item.bet_type} ${item.number}: units cannot be negative`);
+      }
       next.units = c.units;
       if (c.discount !== undefined) next.discount = c.discount;
       if (c.ungroup && item.group_id) groupsToUngroup.add(item.group_id);
@@ -358,7 +430,8 @@ export async function editTicketItems(actor, ticketId, changes) {
       return next.number !== i.number || next.units !== i.units || next.discount !== i.discount;
     });
     if (!edited.length && !groupsToUngroup.size) return;
-    const kept = items.filter((i) => editedValues.get(i.id).units > 0);
+    // Signed, so this is "still on the slip" for a sale (+) and a purchase (-) alike.
+    const kept = items.filter((i) => editedValues.get(i.id).units !== 0);
     const lines = edited.map((i) => {
       const next = editedValues.get(i.id);
       return {
@@ -376,69 +449,75 @@ export async function editTicketItems(actor, ticketId, changes) {
         slipLog(ticket, actor, { action: 'cancel', lines, netAfter: 0, refund: ticket.net_amount }),
       ]);
       await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
-        ticketId: ticket.id, createdBy: actor.id, note: `Cancel slip ${ticket.slip_no}`,
+        allowCredit: true, ticketId: ticket.id, createdBy: actor.id, note: `Cancel slip ${ticket.slip_no}`,
       });
       return;
     }
 
-    // Unlike a simple refund, a replacement number (or more units) must be acceptable under
-    // the rules as they stand now.  Start the running totals without this ticket, then add its
-    // edited final lines so an item moving from (say) 12 to 34 frees 12 before it occupies 34.
-    const [term, blockedRows, breakRows, userLimitRows, hotRows, totals, own] = await Promise.all([
-      one(tx, 'SELECT * FROM terms WHERE id = ?', [ticket.term_id]),
-      all(tx, 'SELECT bet_type_id, number FROM term_blocked_numbers WHERE term_id = ?', [ticket.term_id]),
-      all(tx, 'SELECT bet_type_id, max_units FROM term_unit_limits WHERE term_id = ? AND max_units > 0', [ticket.term_id]),
-      all(tx, 'SELECT bet_type_id, max_units FROM term_user_limits WHERE term_id = ? AND user_id = ?', [ticket.term_id, ticket.user_id]),
-      all(tx, 'SELECT bet_type_id, number FROM term_hot_numbers WHERE term_id = ?', [ticket.term_id]),
-      all(tx, 'SELECT bet_type_id, number, units FROM v_number_totals WHERE term_id = ?', [ticket.term_id]),
-      all(tx,
-        `SELECT ti.bet_type_id, ti.number, SUM(ti.units) AS units
-         FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
-         WHERE t.term_id = ? AND t.user_id = ? AND t.status <> 'cancelled'
-         GROUP BY ti.bet_type_id, ti.number`,
-        [ticket.term_id, ticket.user_id]
-      ),
-    ]);
-    const keyOf = (typeId, number) => `${typeId}:${number}`;
-    const subtractTicket = (rows) => {
-      const result = new Map(rows.map((r) => [keyOf(r.bet_type_id, r.number), Number(r.units)]));
-      for (const item of items) {
-        const key = keyOf(item.bet_type_id, item.number);
-        result.set(key, Math.max(0, (result.get(key) ?? 0) - item.units));
+    // Only a sale is held to the sales ledger's rules.  A lay-off never adds to what the house
+    // is carrying - it is how the house gets out of it - so the break, Max Unit, closed-number
+    // and 3D hot-number checks are not applied to one, exactly as POST /terms/:id/purchases
+    // does not apply them when the Buy slip is first written.
+    if (!buy) {
+      // Unlike a simple refund, a replacement number (or more units) must be acceptable under
+      // the rules as they stand now.  Start the running totals without this ticket, then add its
+      // edited final lines so an item moving from (say) 12 to 34 frees 12 before it occupies 34.
+      const [term, blockedRows, breakRows, userLimitRows, hotRows, totals, own] = await Promise.all([
+        one(tx, 'SELECT * FROM terms WHERE id = ?', [ticket.term_id]),
+        all(tx, 'SELECT bet_type_id, number FROM term_blocked_numbers WHERE term_id = ?', [ticket.term_id]),
+        all(tx, 'SELECT bet_type_id, max_units FROM term_unit_limits WHERE term_id = ? AND max_units > 0', [ticket.term_id]),
+        all(tx, 'SELECT bet_type_id, max_units FROM term_user_limits WHERE term_id = ? AND user_id = ?', [ticket.term_id, ticket.user_id]),
+        all(tx, 'SELECT bet_type_id, number FROM term_hot_numbers WHERE term_id = ?', [ticket.term_id]),
+        all(tx, 'SELECT bet_type_id, number, units FROM v_number_totals WHERE term_id = ?', [ticket.term_id]),
+        all(tx,
+          `SELECT ti.bet_type_id, ti.number, SUM(ti.units) AS units
+           FROM ticket_items ti JOIN tickets t ON t.id = ti.ticket_id
+           WHERE t.term_id = ? AND t.user_id = ? AND t.status <> 'cancelled'
+           GROUP BY ti.bet_type_id, ti.number`,
+          [ticket.term_id, ticket.user_id]
+        ),
+      ]);
+      const keyOf = (typeId, number) => `${typeId}:${number}`;
+      const subtractTicket = (rows) => {
+        const result = new Map(rows.map((r) => [keyOf(r.bet_type_id, r.number), Number(r.units)]));
+        for (const item of items) {
+          const key = keyOf(item.bet_type_id, item.number);
+          result.set(key, Math.max(0, (result.get(key) ?? 0) - item.units));
+        }
+        return result;
+      };
+      const taken = subtractTicket(totals);
+      const mine = subtractTicket(own);
+      const blocked = new Set(blockedRows.map((r) => keyOf(r.bet_type_id, r.number)));
+      const hot = new Set(hotRows.map((r) => keyOf(r.bet_type_id, r.number)));
+      const breakByType = new Map(breakRows.map((r) => [r.bet_type_id, Number(r.max_units)]));
+      const userMaxByType = new Map(userLimitRows.map((r) => [r.bet_type_id, Number(r.max_units)]));
+      for (const item of kept) {
+        const next = editedValues.get(item.id);
+        if (!betTypeFitsTerm(item, term.game)) throw badRequest(`This term is ${term.game} only (${item.bet_type} not allowed)`);
+        const key = keyOf(item.bet_type_id, next.number);
+        if (blocked.has(key)) throw badRequest(`${next.number} is closed`);
+        const total = (taken.get(key) ?? 0) + next.units;
+        const mineTotal = (mine.get(key) ?? 0) + next.units;
+        const breakLimit = breakByType.get(item.bet_type_id);
+        const userLimit = userMaxByType.get(item.bet_type_id);
+        if (breakLimit !== undefined && total > breakLimit) throw badRequest(`${next.number} is over the unit break`);
+        if (userLimit !== undefined && mineTotal > userLimit) throw badRequest(`${next.number} is over this user's Max Unit`);
+        taken.set(key, total);
+        mine.set(key, mineTotal);
       }
-      return result;
-    };
-    const taken = subtractTicket(totals);
-    const mine = subtractTicket(own);
-    const blocked = new Set(blockedRows.map((r) => keyOf(r.bet_type_id, r.number)));
-    const hot = new Set(hotRows.map((r) => keyOf(r.bet_type_id, r.number)));
-    const breakByType = new Map(breakRows.map((r) => [r.bet_type_id, Number(r.max_units)]));
-    const userMaxByType = new Map(userLimitRows.map((r) => [r.bet_type_id, Number(r.max_units)]));
-    for (const item of kept) {
-      const next = editedValues.get(item.id);
-      if (!betTypeFitsTerm(item, term.game)) throw badRequest(`This term is ${term.game} only (${item.bet_type} not allowed)`);
-      const key = keyOf(item.bet_type_id, next.number);
-      if (blocked.has(key)) throw badRequest(`${next.number} is closed`);
-      const total = (taken.get(key) ?? 0) + next.units;
-      const mineTotal = (mine.get(key) ?? 0) + next.units;
-      const breakLimit = breakByType.get(item.bet_type_id);
-      const userLimit = userMaxByType.get(item.bet_type_id);
-      if (breakLimit !== undefined && total > breakLimit) throw badRequest(`${next.number} is over the unit break`);
-      if (userLimit !== undefined && mineTotal > userLimit) throw badRequest(`${next.number} is over this user's Max Unit`);
-      taken.set(key, total);
-      mine.set(key, mineTotal);
-    }
-    // Keep the special 3D hot-number rule intact after an edit as well: a hot-only slip needs
-    // at least two distinct numbers and all of them must carry the same units.
-    const hotOnly3D = kept.length > 0 && kept.every((item) => {
-      const next = editedValues.get(item.id);
-      return item.digits === 3 && hot.has(keyOf(item.bet_type_id, next.number));
-    });
-    if (hotOnly3D) {
-      const units = kept.map((item) => editedValues.get(item.id).units);
-      const numbers = new Set(kept.map((item) => keyOf(item.bet_type_id, editedValues.get(item.id).number)));
-      if (numbers.size < 2 || !units.every((u) => u === units[0])) {
-        throw badRequest('3D hot-only slips need at least two hot numbers with equal units');
+      // Keep the special 3D hot-number rule intact after an edit as well: a hot-only slip needs
+      // at least two distinct numbers and all of them must carry the same units.
+      const hotOnly3D = kept.length > 0 && kept.every((item) => {
+        const next = editedValues.get(item.id);
+        return item.digits === 3 && hot.has(keyOf(item.bet_type_id, next.number));
+      });
+      if (hotOnly3D) {
+        const units = kept.map((item) => editedValues.get(item.id).units);
+        const numbers = new Set(kept.map((item) => keyOf(item.bet_type_id, editedValues.get(item.id).number)));
+        if (numbers.size < 2 || !units.every((u) => u === units[0])) {
+          throw badRequest('3D hot-only slips need at least two hot numbers with equal units');
+        }
       }
     }
 
@@ -452,6 +531,11 @@ export async function editTicketItems(actor, ticketId, changes) {
       discount += Math.round((amount * next.discount) / 100);
     }
     const net = gross - discount;
+    const groupIdsToUngroup = new Set(groupsToUngroup);
+    if (!keepGroups) for (const item of edited) if (item.group_id) groupIdsToUngroup.add(item.group_id);
+    const groupedUnitUpdates = keepGroups
+      ? [...new Map(edited.filter((item) => item.group_id).map((item) => [item.group_id, editedValues.get(item.id).units])).entries()]
+      : [];
     await tx.batch([
       ...edited.map((i) => (editedValues.get(i.id).units === 0
         ? { sql: 'DELETE FROM ticket_items WHERE id = ?', args: [i.id] }
@@ -466,8 +550,11 @@ export async function editTicketItems(actor, ticketId, changes) {
             ],
           })),
       // A group with any line changed no longer has one units figure: its lines become plain lines.
-      ...[...new Set([...edited.map((i) => i.group_id), ...groupsToUngroup].filter(Boolean))].map((g) => ({
+      ...[...groupIdsToUngroup].map((g) => ({
         sql: 'UPDATE ticket_items SET group_id = NULL WHERE group_id = ?', args: [g],
+      })),
+      ...groupedUnitUpdates.map(([groupId, units]) => ({
+        sql: 'UPDATE ticket_groups SET units = ? WHERE id = ?', args: [units, groupId],
       })),
       {
         sql: `DELETE FROM ticket_groups WHERE ticket_id = ?
@@ -480,11 +567,53 @@ export async function editTicketItems(actor, ticketId, changes) {
     const balanceDelta = ticket.net_amount - net;
     if (balanceDelta !== 0) {
       await applyBalance(tx, ticket.user_id, balanceDelta, balanceDelta > 0 ? 'refund' : 'bet', {
+        allowCredit: true,
         ticketId: ticket.id,
         createdBy: actor.id,
         note: `Edit slip ${ticket.slip_no}`,
       });
     }
+  });
+  return getTicket(db, ticketId);
+}
+
+export async function editTicketGroup(actor, ticketId, groupId, values) {
+  const ticket = await getTicket(db, ticketId);
+  if (!ticket) throw notFound('Ticket not found');
+  const items = ticket.items.filter((item) => item.group_id === groupId);
+  if (!items.length) throw notFound('Slip group not found');
+  return editTicketItems(actor, ticketId, items.map((item) => ({
+    id: item.id, units: values.units, discount: values.discount,
+  })), { keepGroups: true });
+}
+
+// Moving an active sale to another customer is a financial change, not merely a display rename:
+// return the old customer's payment and charge the new customer's wallet in the same transaction.
+export async function changeTicketUser(actor, ticketId, userId) {
+  if (!['admin', 'master'].includes(actor.role)) throw forbidden('Only admin and master accounts can change a slip customer');
+  await withTransaction(async (tx) => {
+    const ticket = await one(tx, `SELECT t.*, tm.status AS term_status FROM tickets t
+      JOIN terms tm ON tm.id = t.term_id WHERE t.id = ?`, [ticketId]);
+    if (!ticket || !(await canAccess(tx, actor, { id: ticket.user_id }))) throw notFound('Ticket not found');
+    if (ticket.kind !== 'sale') throw badRequest('Buy slip customer cannot be changed here');
+    if (ticket.status !== 'active' || !['open', 'active', 'closed'].includes(ticket.term_status)) {
+      throw badRequest('Only an active slip before results can change customer');
+    }
+    if (ticket.user_id === userId) return;
+    const nextUser = await loadAccessibleUser(tx, actor, userId);
+    if (nextUser.role !== 'user' || nextUser.status !== 'active') throw badRequest('Choose an active user account');
+
+    await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
+      ticketId: ticket.id, createdBy: actor.id, note: `Move slip ${ticket.slip_no} to ${nextUser.username}`,
+    });
+    await applyBalance(tx, nextUser.id, -ticket.net_amount, 'bet', {
+      allowCredit: true, ticketId: ticket.id, createdBy: actor.id, note: `Moved slip ${ticket.slip_no} from previous customer`,
+    });
+    await tx.batch([
+      { sql: 'UPDATE tickets SET user_id = ?, agent_id = ? WHERE id = ?', args: [nextUser.id, nextUser.parent_id, ticket.id] },
+      { sql: `INSERT INTO audit_logs (user_id, action, detail) VALUES (?, 'ticket.change_user', ?)`,
+        args: [actor.id, JSON.stringify({ ticketId: ticket.id, slipNo: ticket.slip_no, fromUserId: ticket.user_id, toUserId: nextUser.id })] },
+    ]);
   });
   return getTicket(db, ticketId);
 }
@@ -519,7 +648,7 @@ export async function cancelTicket(actor, ticketId, { fromDeleteRequest = false 
       slipLog(ticket, actor, { action: 'cancel', netAfter: 0, refund: ticket.net_amount }),
     ]);
     await applyBalance(tx, ticket.user_id, ticket.net_amount, 'refund', {
-      ticketId: ticket.id, createdBy: actor.id, note: `Cancel slip ${ticket.slip_no}`,
+      allowCredit: true, ticketId: ticket.id, createdBy: actor.id, note: `Cancel slip ${ticket.slip_no}`,
     });
   });
   return getTicket(db, ticketId);

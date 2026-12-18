@@ -48,8 +48,10 @@ public partial class PrizeSetsWindow : Window
                     ? "—"
                     : string.Join("    ", _types.Select(bt =>
                     {
-                        var m = s.Rates.FirstOrDefault(r => r.BetTypeId == bt.Id)?.Multiplier ?? 0;
-                        return $"{bt.Code} ×{m:0.##}";
+                        var rate = s.Rates.FirstOrDefault(r => r.BetTypeId == bt.Id);
+                        var m = rate?.Multiplier ?? 0;
+                        var buy = rate?.BuyMultiplier ?? 0;
+                        return $"{bt.Code} ×{m:0.##}" + (buy > 0 ? $" (အဝယ် ×{buy:0.##})" : "");
                     })),
                 Twod = s.TwodMultiplier.ToString("0.##"),
                 Users = s.UserCount.ToString(),
@@ -81,7 +83,7 @@ public partial class PrizeSetsWindow : Window
 
     async Task EditAsync(PrizeSetDto set, bool isNew = false)
     {
-        var values = new List<(BetTypeDto Type, decimal Multiplier, decimal Discount)>();
+        var values = new List<(BetTypeDto Type, decimal Multiplier, decimal Discount, decimal Buy)>();
         foreach (var bt in _types)
         {
             var existing = set.Rates.FirstOrDefault(r => r.BetTypeId == bt.Id);
@@ -93,7 +95,16 @@ public partial class PrizeSetsWindow : Window
                 MessageBox.Show(this, "0 နှင့်အထက် ထည့်ပါ", "အလျော်အဆ");
                 return;
             }
-            values.Add((bt, n, existing?.Discount ?? -1));
+            // The အဝယ် rate a dealer on this set is bought back at; 0 keeps the Default set's.
+            var buySeed = (existing?.BuyMultiplier ?? 0).ToString("0.##");
+            var buyText = InputDialog.Ask(this, $"{set.Name} · {bt.Code} အဝယ်", $"{bt.Description} အဝယ် × (0 = Default အတိုင်း)", buySeed);
+            if (buyText is null) { if (isNew) await LoadAsync(); return; }
+            if (!decimal.TryParse(buyText, out var buy) || buy < 0)
+            {
+                MessageBox.Show(this, "0 နှင့်အထက် ထည့်ပါ", "အဝယ် အဆ");
+                return;
+            }
+            values.Add((bt, n, existing?.Discount ?? -1, buy));
         }
         var twodText = InputDialog.Ask(this, $"{set.Name} · တွဒ်", "တွဒ် ×", set.TwodMultiplier.ToString("0.##"));
         if (twodText is null) { if (isNew) await LoadAsync(); return; }
@@ -106,7 +117,7 @@ public partial class PrizeSetsWindow : Window
         {
             await _session.Api.PatchAsync<object>($"api/prize-sets/{set.Id}", new { twod_multiplier = twod });
             await _session.Api.PutAsync<object>($"api/prize-sets/{set.Id}/rates",
-                values.Select(v => new { bet_type_id = v.Type.Id, multiplier = (int)v.Multiplier, discount = v.Discount }).ToList());
+                values.Select(v => new { bet_type_id = v.Type.Id, multiplier = (int)v.Multiplier, discount = v.Discount, buy_multiplier = (int)v.Buy }).ToList());
             await LoadAsync();
         }
         catch (ApiException ex) { ErrorText.Text = ex.Message; }

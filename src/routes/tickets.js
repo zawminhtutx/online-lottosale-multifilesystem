@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { all, db, one } from '../db.js';
 import { UPLINE_ROLES, canAccess, canView, loadAccessibleUser, readScope, requireRole, userScope } from '../auth.js';
 import { notFound } from '../errors.js';
-import { cancelTicket, editTicketItems, getTicket, nextSlipNo, placeTicket } from '../services/tickets.js';
+import { cancelTicket, changeTicketUser, editTicketGroup, editTicketItems, getTicket, nextSlipNo, placeTicket } from '../services/tickets.js';
 import { broadcast } from '../live.js';
 
 export const router = Router();
@@ -118,16 +118,37 @@ router.post('/:id/cancel', async (req, res) => {
   broadcast('tickets', { term_id: ticket.term_id });
 });
 
+// The upper Slips grid changes only the slip customer.  Number/unit/discount edits belong to
+// the selected slip's lower detail grid.
+router.patch('/:id/user', requireRole('admin', 'master'), async (req, res) => {
+  const { user_id: userId } = z.object({ user_id: id }).parse(req.body);
+  const ticket = await changeTicketUser(req.user, id.parse(req.params.id), userId);
+  res.json(ticket);
+  broadcast('tickets', { term_id: ticket.term_id });
+});
+
+// A grouped input (25R / 1အပါ) remains one visible detail row; changing its unit or discount
+// applies the same value to all of its generated numbers without splitting the group.
+router.patch('/:id/groups/:groupId', requireRole('admin', 'master'), async (req, res) => {
+  const body = z.object({ units: z.number().int().positive(), discount: z.number().min(0).max(100).optional() }).parse(req.body);
+  const ticket = await editTicketGroup(req.user, id.parse(req.params.id), id.parse(req.params.groupId), body);
+  res.json(ticket);
+  broadcast('tickets', { term_id: ticket.term_id });
+});
+
 // Admin, or the master above the slip's owner: edit an active slip's individual lines before
 // results. Grouped lines are automatically split when any of their fields changes. Body:
 // { items: [{ id, number?, units, discount? }] } with ticket_items ids.
+// Units are signed, the same way they are stored: positive on a sale, negative on a Buy slip
+// (အဝယ်), 0 to remove the line on either.  Which sign this slip takes is checked in the service,
+// where the slip's kind is already loaded.
 router.patch('/:id/items', requireRole('admin', 'master'), async (req, res) => {
   const { items } = z
     .object({
       items: z.array(z.object({
         id: id,
         number: z.string().regex(/^\d{1,3}$/).optional(),
-        units: z.number().int().min(0),
+        units: z.number().int(),
         discount: z.number().min(0).max(100).optional(),
         // A group may be split without changing its values, from the desktop detail table.
         ungroup: z.boolean().optional(),

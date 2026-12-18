@@ -1738,8 +1738,9 @@ class SummaryList extends StatelessWidget {
 
 // အဝယ် (admin): ကျွံ = units bet on a number − the break − units already bought. Each number over
 // the break is listed with a units box filled with its ကျွံ (type more to buy more, 0 to skip);
-// ADD puts other numbers / patterns on the list. Saving records the purchase: it takes the units off
-// the ကျွံ and, after the result, shows what the dealer owes on winners. No wallet moves.
+// ADD puts other numbers / patterns on the list. Saving writes a B- slip for the chosen dealer: it
+// takes the units off the ကျွံ, credits the dealer's wallet with what the house paid, and after the
+// result debits that wallet with what the dealer owes on winners.
 class _PurchaseTab extends StatefulWidget {
   final Map<String, dynamic> term;
   final List<Map<String, dynamic>> betTypes;
@@ -1812,9 +1813,12 @@ class _PurchaseTabState extends State<_PurchaseTab> {
     data = d;
   }
 
+  String get _purchasePath =>
+      '/terms/${widget.term['id']}/purchases${dealerId == null ? '' : '?dealer_id=$dealerId'}';
+
   Future<void> _load() async {
     try {
-      final d = Map<String, dynamic>.from(await Api.instance.get('/terms/${widget.term['id']}/purchases') as Map);
+      final d = Map<String, dynamic>.from(await Api.instance.get(_purchasePath) as Map);
       if (!mounted) return;
       setState(() {
         _show(d);
@@ -1822,6 +1826,27 @@ class _PurchaseTabState extends State<_PurchaseTab> {
       });
     } catch (e) {
       if (mounted) setState(() => error = '$e');
+    }
+  }
+
+  // The အဆ come from the chosen dealer's own prize set, so they are re-read when another dealer is
+  // picked.  Only the odds boxes are refilled: the units typed into the ကျွံ lines stay as they are,
+  // which a full _load() would throw away.
+  Future<void> _loadOdds() async {
+    if (dealerId == null) return;
+    try {
+      final d = Map<String, dynamic>.from(await Api.instance.get(_purchasePath) as Map);
+      if (!mounted) return;
+      final m = (d['multipliers'] as Map?) ?? const {};
+      setState(() {
+        for (final bt in widget.betTypes) {
+          final id = asInt(bt['id']);
+          odds.putIfAbsent(id, () => TextEditingController()).text = '${m['$id'] ?? 0}';
+        }
+        data = d;
+      });
+    } catch (e) {
+      if (mounted) errorSnack(context, '$e');
     }
   }
 
@@ -1895,10 +1920,13 @@ class _PurchaseTabState extends State<_PurchaseTab> {
     final money = context.read<Session>().money;
     final items = [
       for (final l in lines)
-        if ((int.tryParse(l.buy.text.trim()) ?? 0) > 0) {'bet_type_id': l.betTypeId, 'number': l.number, 'units': int.parse(l.buy.text.trim())},
+        // A Buy unit offsets the sale ledger, so the server takes it as a negative.
+        if ((int.tryParse(l.buy.text.trim()) ?? 0) > 0) {'bet_type_id': l.betTypeId, 'number': l.number, 'units': -int.parse(l.buy.text.trim())},
     ];
     if (items.isEmpty) return errorSnack(context, 'ဝယ်မည့် ယူနစ် ထည့်ပါ');
-    final units = items.fold<int>(0, (a, i) => a + (i['units'] as int));
+    // A Buy slip belongs to a dealer account: its wallet is what the purchase is paid into.
+    if (dealerId == null) return errorSnack(context, 'ဒိုင် ရွေးပါ');
+    final units = items.fold<int>(0, (a, i) => a + (i['units'] as int).abs());
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1906,7 +1934,7 @@ class _PurchaseTabState extends State<_PurchaseTab> {
         content: Text([
           'ဂဏန်း ${items.length} လုံး · ${money(units)} ယူနစ်',
           '${money(units * asInt(data!['unit_price']))} Ks',
-          if (dealerId != null) 'ဒိုင် ${dealers.where((dealer) => asInt(dealer['id']) == dealerId).map((dealer) => dealer['username']).firstOrNull ?? ''}',
+          'ဒိုင် ${dealers.where((dealer) => asInt(dealer['id']) == dealerId).map((dealer) => dealer['username']).firstOrNull ?? ''}',
         ].join('\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -1922,7 +1950,7 @@ class _PurchaseTabState extends State<_PurchaseTab> {
       final d = Map<String, dynamic>.from(await Api.instance.post('/terms/${widget.term['id']}/purchases', {
         'items': items,
         'multiplier': {for (final e in odds.entries) '${e.key}': int.tryParse(e.value.text.trim()) ?? 0},
-        if (dealerId != null) 'dealer_id': dealerId,
+        'dealer_id': dealerId,
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       }) as Map);
       if (!mounted) return;
@@ -2036,7 +2064,12 @@ class _PurchaseTabState extends State<_PurchaseTab> {
               for (final dealer in dealers)
                 DropdownMenuItem(value: asInt(dealer['id']), child: Text('${dealer['username']} · ${dealer['name'] ?? ''}')),
             ],
-            onChanged: editable ? (value) => setState(() => dealerId = value) : null,
+            onChanged: editable
+                ? (value) {
+                    setState(() => dealerId = value);
+                    _loadOdds();
+                  }
+                : null,
           ),
           const SizedBox(height: 10),
           TextField(
@@ -2054,6 +2087,9 @@ class _PurchaseTabState extends State<_PurchaseTab> {
         SectionCard(title: 'အဝယ်စာရင်း (${purchases.length})', children: [
           Text(
             'ယူနစ် ${money(asInt(totals['units']))} · ${money(asInt(totals['amount']))} Ks'
+            // The commission (the dealer's discount2) is what the house kept, so ပေးငွေ is the
+            // figure that actually moved in the dealer's wallet.  Shown only when there is one.
+            '${asInt(totals['commission']) > 0 ? ' · ကော် ${money(asInt(totals['commission']))} · ပေးငွေ ${money(asInt(totals['net']))} Ks' : ''}'
             '${d['has_results'] == true ? ' · ဒိုင်မှ ရရန် ဆုငွေ ${money(asInt(totals['win']))} Ks' : ''}',
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
@@ -2066,6 +2102,7 @@ class _PurchaseTabState extends State<_PurchaseTab> {
               subtitle: Text([
                 dateTime(p['created_at']),
                 '${money(asInt(p['amount']))} Ks',
+                if (asInt(p['commission']) > 0) 'ကော် ${p['discount']}% → ပေးငွေ ${money(asInt(p['net']))}',
                 if (asInt(p['win']) > 0) 'ဆုငွေ ${money(asInt(p['win']))}',
                 if (p['dealer_username'] != null) 'ဒိုင် ${p['dealer_username']}',
                 if (p['note'] != null) '${p['note']}',

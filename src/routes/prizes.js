@@ -24,9 +24,21 @@ async function loadSet(setId) {
 
 async function ratesBySet() {
   const map = new Map();
-  for (const r of await all(db, `SELECT prize_set_id, bet_type_id, multiplier, discount FROM prize_rates WHERE side = 'sale'`)) {
+  const rows = await all(db, 'SELECT prize_set_id, bet_type_id, side, multiplier, discount FROM prize_rates');
+  const buy = new Map();
+  for (const r of rows) if (r.side === 'purchase') buy.set(`${r.prize_set_id}:${r.bet_type_id}`, r.multiplier);
+  for (const r of rows) {
+    if (r.side !== 'sale') continue;
     if (!map.has(r.prize_set_id)) map.set(r.prize_set_id, []);
-    map.get(r.prize_set_id).push(r);
+    // buy_multiplier: the odds the house buys this number back at from a dealer on this set
+    // (အဝယ်).  0 = this set names none of its own, and routes/terms.js falls back to set 0.
+    map.get(r.prize_set_id).push({
+      prize_set_id: r.prize_set_id,
+      bet_type_id: r.bet_type_id,
+      multiplier: r.multiplier,
+      discount: r.discount,
+      buy_multiplier: buy.get(`${r.prize_set_id}:${r.bet_type_id}`) ?? 0,
+    });
   }
   return map;
 }
@@ -40,7 +52,8 @@ export async function assertPrizeSetUsable(actor, setId) {
   if (!visible) throw notFound('Prize set not found');
 }
 
-// Prize sets with their sale-side odds. user_count is bettors (role=user) in the caller's tree.
+// Prize sets with their sale-side odds and each type's အဝယ် odds (buy_multiplier).
+// user_count is bettors (role=user) in the caller's tree.
 router.get('/', requireRole(...UPLINE_ROLES), async (req, res) => {
   const scope = userScope(req.user, 'u.id');
   const owner = await visibleOwnerSql(db, req.user, 'ps.master_id');
@@ -103,7 +116,8 @@ router.patch('/:id', requireRole('admin', 'master'), async (req, res) => {
 });
 
 // Sets the odds of the given bet types in a set (others, e.g. inactive types, are kept).
-// discount -1 = use each user's own discount.
+// discount -1 = use each user's own discount.  buy_multiplier is the purchase-side rate a dealer
+// on this set is bought from at; leave it out to keep the set's current one, 0 to name none.
 router.put('/:id/rates', requireRole('admin', 'master'), async (req, res) => {
   const setId = z.coerce.number().int().min(0).parse(req.params.id);
   const existing = await loadSet(setId);
@@ -113,6 +127,7 @@ router.put('/:id/rates', requireRole('admin', 'master'), async (req, res) => {
       bet_type_id: z.number().int().min(0),
       multiplier: z.number().int().min(0),
       discount: z.number().min(-1).max(100),
+      buy_multiplier: z.number().int().min(0).optional(),
     }))
     .parse(req.body);
 
@@ -121,6 +136,11 @@ router.put('/:id/rates', requireRole('admin', 'master'), async (req, res) => {
       ...rows.map((r) => ({
         sql: `INSERT OR REPLACE INTO prize_rates (prize_set_id, bet_type_id, side, multiplier, discount) VALUES (?, ?, 'sale', ?, ?)`,
         args: [setId, r.bet_type_id, r.multiplier, r.discount],
+      })),
+      // The purchase side carries no discount of its own yet; the sale row keeps that column.
+      ...rows.filter((r) => r.buy_multiplier !== undefined).map((r) => ({
+        sql: `INSERT OR REPLACE INTO prize_rates (prize_set_id, bet_type_id, side, multiplier, discount) VALUES (?, ?, 'purchase', ?, NULL)`,
+        args: [setId, r.bet_type_id, r.buy_multiplier],
       })),
       {
         sql: `INSERT INTO audit_logs (user_id, action, detail) VALUES (?, 'prize_set.rates', ?)`,

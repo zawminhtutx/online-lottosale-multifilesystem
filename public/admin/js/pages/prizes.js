@@ -5,14 +5,20 @@ import { api, cached, invalidate } from '/common/js/api.js';
 import { betTypeName, t } from '/common/js/i18n.js';
 import { badge, busy, confirmDialog, field, h, input, mount, openModal, pageHeader, table, toast } from '/common/js/ui.js';
 
-const multiplierOf = (set, betTypeId) => set.rates.find((r) => r.bet_type_id === betTypeId)?.multiplier ?? 0;
+const rateOf = (set, betTypeId) => set.rates.find((r) => r.bet_type_id === betTypeId);
+const multiplierOf = (set, betTypeId) => rateOf(set, betTypeId)?.multiplier ?? 0;
+// အဝယ်: the odds a dealer on this set is bought back at.  0 = none of its own, and the အဝယ် screen
+// then falls back to the Default set's buy odds, else to the payout beside it.
+const buyMultiplierOf = (set, betTypeId) => rateOf(set, betTypeId)?.buy_multiplier ?? 0;
 
 // Only the multipliers are edited here; each type keeps its discount override (-1 = user's own).
-function ratesPayload(set, betTypes, values) {
+// buyValues left out (the ✏️ modal) keeps whatever buy odds the set already has.
+function ratesPayload(set, betTypes, values, buyValues) {
   return betTypes.map((bt) => ({
     bet_type_id: bt.id,
     multiplier: Number(values[bt.id]) || 0,
-    discount: set?.rates.find((r) => r.bet_type_id === bt.id)?.discount ?? -1,
+    discount: rateOf(set ?? { rates: [] }, bt.id)?.discount ?? -1,
+    ...(buyValues && { buy_multiplier: Number(buyValues[bt.id]) || 0 }),
   }));
 }
 
@@ -33,11 +39,12 @@ export default async function prizes(main, { rerender }) {
     return el;
   };
 
-  const rowActions = (set, inputs, twodInput, saveBtn) => {
+  const rowActions = (set, inputs, buyInputs, twodInput, saveBtn) => {
     saveBtn.addEventListener('click', async () => {
-      const values = Object.fromEntries(Object.entries(inputs).map(([id, el]) => [id, el.value]));
+      const read = (map) => Object.fromEntries(Object.entries(map).map(([id, el]) => [id, el.value]));
+      const [values, buyValues] = [read(inputs), read(buyInputs)];
       await busy(saveBtn, async () => {
-        await api.put(`/prize-sets/${set.id}/rates`, ratesPayload(set, betTypes, values));
+        await api.put(`/prize-sets/${set.id}/rates`, ratesPayload(set, betTypes, values, buyValues));
         if (twodInput) await api.patch(`/prize-sets/${set.id}`, { twod_multiplier: Number(twodInput.value) || 0 });
       }).then(() => { toast(t('{name} saved', { name: set.name })); reload(); }, () => {});
     });
@@ -60,18 +67,19 @@ export default async function prizes(main, { rerender }) {
     const saveBtn = h('button', { type: 'button', class: 'icon-btn', title: t('Save'), disabled: true }, '💾');
     const dirty = () => { saveBtn.disabled = false; };
     const inputs = Object.fromEntries(betTypes.map((bt) => [bt.id, numberCell(multiplierOf(set, bt.id), `${set.name} ${bt.code}`, dirty)]));
+    const buyInputs = Object.fromEntries(betTypes.map((bt) => [bt.id, numberCell(buyMultiplierOf(set, bt.id), `${set.name} ${bt.code} အဝယ်`, dirty)]));
     const twodInput = hasThreeD ? numberCell(set.twod_multiplier ?? 0, `${set.name} Twod`, dirty) : null;
     if (locked) {
-      Object.values(inputs).forEach((el) => { el.disabled = true; });
+      [...Object.values(inputs), ...Object.values(buyInputs)].forEach((el) => { el.disabled = true; });
       if (twodInput) twodInput.disabled = true;
     }
-    return { set, inputs, twodInput, actions: locked ? '' : rowActions(set, inputs, twodInput, saveBtn) };
+    return { set, inputs, buyInputs, twodInput, actions: locked ? '' : rowActions(set, inputs, buyInputs, twodInput, saveBtn) };
   });
 
   const nameCell = ({ set }) => [h('strong', {}, set.name), set.id === 0 ? [' ', badge('Default')] : null];
 
   mount(main,
-    pageHeader(t('Prize rates'), t('Payout multiplier per bet type. Assign a prize set to each user on the Prize set assign page.'),
+    pageHeader(t('Prize rates'), t('Payout multiplier per bet type. အဝယ် × is the odds a dealer on this set is bought back at (0 = use the Default set). Assign a prize set to each user on the Prize set assign page.'),
       h('a', { class: 'btn', href: '#/prize-assign' }, `🔗 ${t('Prize set assign')}`),
       h('button', { class: 'btn btn-primary', onclick: () => editSet(null, betTypes, reload, template) }, `➕ ${t('New prize set')}`)),
     h('div', { class: 'toolbar' }, h('span', { class: 'badge badge-muted' }, t('{n} prize sets', { n: sets.length }))),
@@ -81,6 +89,7 @@ export default async function prizes(main, { rerender }) {
         { label: t('Name'), render: nameCell },
         ...betTypes.map((bt) => ({ label: `${betTypeName(bt)} ×`, align: 'right', render: ({ inputs }) => inputs[bt.id] })),
         hasThreeD && { label: `${t('3D Twod')} ×`, align: 'right', render: ({ twodInput }) => twodInput },
+        ...betTypes.map((bt) => ({ label: `${betTypeName(bt)} အဝယ် ×`, align: 'right', render: ({ buyInputs }) => buyInputs[bt.id] })),
         { label: t('Accounts'), align: 'right', render: ({ set }) => h('a', { href: `#/prize-assign?set=${set.id}` }, String(set.user_count)) },
         { label: '', render: ({ actions }) => actions },
       ].filter(Boolean),

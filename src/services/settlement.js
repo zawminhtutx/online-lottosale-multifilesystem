@@ -135,7 +135,7 @@ export async function settleTerm(termId, actorId, { newResults, telegram } = {})
     db,
     `SELECT COUNT(*) AS tickets,
             SUM(status = 'won') AS winning_tickets,
-            COALESCE(SUM(net_amount), 0) AS sales,
+            COALESCE(SUM(CASE WHEN kind = 'sale' THEN net_amount ELSE 0 END), 0) AS sales,
             COALESCE(SUM(win_amount), 0) AS payout
      FROM tickets WHERE term_id = ? AND status IN ('won','lost')`,
     [termId]

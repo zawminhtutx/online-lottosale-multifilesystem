@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { applyLateUserColumns } from './helpers/late-user-columns.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'telegram-settlement-'));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(directory, 'test.db')).href;
@@ -17,6 +18,8 @@ const { telegramSettlementNotifications } = await import('../src/services/ledger
 test('Telegram selection and payout commit together and failed configuration rolls back settlement', async () => {
   try {
     for (const file of ['../db/schema.sql', '../db/seed.sql']) await db.executeMultiple(readFileSync(new URL(file, import.meta.url), 'utf8'));
+    // settleTerm reads tickets.kind, which migration 055 adds on top of this schema snapshot.
+    await applyLateUserColumns(db);
     await db.executeMultiple(`INSERT INTO users(id,username,password_hash,role,name) VALUES (10,'master-test','x','master','M'),(11,'user-test','x','user','U');
       INSERT INTO term_folders(id,name,master_id) VALUES (1,'book',10);
       INSERT INTO terms(id,description,game,unit_price,status,folder_id) VALUES (1,'Example','2D',25,'closed',1);

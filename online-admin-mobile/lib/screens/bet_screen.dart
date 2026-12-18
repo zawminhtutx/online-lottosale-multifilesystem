@@ -846,7 +846,8 @@ class _BetScreenState extends State<BetScreen> {
                 {
                   'bet_type_id': asInt(betType!['id']),
                   'number': number,
-                  'units': entry.unit.round(),
+                  // A Buy unit offsets the sale ledger, so the server takes it as a negative.
+                  'units': -entry.unit.round(),
                 },
           ],
         });

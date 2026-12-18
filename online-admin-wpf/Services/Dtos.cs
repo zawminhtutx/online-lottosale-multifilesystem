@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace OnlineLotto.Wpf.Services;
 
 public sealed class LoginResponse
@@ -20,6 +23,7 @@ public sealed class UserDto
     public string Status { get; set; } = "active";
     public string? Phone { get; set; }
     public string? LedgerRecipients { get; set; }
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Username : $"{Username} — {Name}";
 }
 
 public sealed class BetTypeDto
@@ -148,6 +152,7 @@ public class TicketSummaryDto
     public int TermId { get; set; }
     public int UserId { get; set; }
     public string SlipNo { get; set; } = "";
+    public string Kind { get; set; } = "sale";
     public string Username { get; set; } = "";
     public string? UserName { get; set; }
     public decimal UserBalance { get; set; }
@@ -161,6 +166,8 @@ public class TicketSummaryDto
     public int TotalUnits { get; set; }
     public int PrintCount { get; set; }
     public string? ClientIp { get; set; }
+    // The list endpoint returns 0/1; the detail endpoint returns true/false.
+    [JsonConverter(typeof(FlexibleIntJsonConverter))]
     public int CanManage { get; set; }
     public string? CreatedAt { get; set; }
 }
@@ -176,10 +183,34 @@ public sealed class TicketItemDto
     public int? GroupId { get; set; }
 }
 
+public sealed class TicketGroupDto
+{
+    public int Id { get; set; }
+    public string Input { get; set; } = "";
+    public int BetTypeId { get; set; }
+    public int Units { get; set; }
+}
+
 public sealed class TicketDto : TicketSummaryDto
 {
     public decimal UnitPrice { get; set; }
     public List<TicketItemDto> Items { get; set; } = [];
+    public List<TicketGroupDto> Groups { get; set; } = [];
+}
+
+public sealed class FlexibleIntJsonConverter : JsonConverter<int>
+{
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TokenType switch
+    {
+        JsonTokenType.True => 1,
+        JsonTokenType.False => 0,
+        JsonTokenType.Number when reader.TryGetInt32(out var number) => number,
+        JsonTokenType.String when int.TryParse(reader.GetString(), out var integerText) => integerText,
+        JsonTokenType.String when bool.TryParse(reader.GetString(), out var boolText) => boolText ? 1 : 0,
+        _ => throw new JsonException("Expected a boolean or integer."),
+    };
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) => writer.WriteNumberValue(value);
 }
 
 public sealed class ErrorBody
@@ -225,6 +256,9 @@ public sealed class PrizeRateDto
     public int BetTypeId { get; set; }
     public decimal Multiplier { get; set; }
     public decimal Discount { get; set; }
+    // အဝယ်: the odds a dealer on this set is bought back at.  0 = this set names none of its own,
+    // and the server falls back to the Default set (see routes/terms.js purchaseView).
+    public decimal BuyMultiplier { get; set; }
 }
 
 public sealed class PrizeSetDto

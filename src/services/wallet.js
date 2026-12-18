@@ -3,8 +3,10 @@ import { badRequest } from '../errors.js';
 
 // Changes a balance inside an open transaction and records it in the ledger.
 // A debit that would make the balance negative is rejected, unless extra.allowCredit is set
-// and the account is unlimited (it then goes negative = credit owed). Only bets and a
-// master's / agent's hand-outs to their downline use credit; withdrawals never do.
+// and the account is unlimited (it then goes negative = credit owed). Bets, a master's / agent's
+// hand-outs to their downline, and every reversal of a slip (cancel, edit, line removed, term
+// deleted) use credit - a Buy slip's net is negative, so undoing one is itself a debit, and the
+// dealer it belongs to is normally in credit already. Withdrawals never do.
 export async function applyBalance(tx, userId, delta, type, extra = {}) {
   const row = await one(
     tx,
