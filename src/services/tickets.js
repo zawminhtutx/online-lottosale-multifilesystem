@@ -161,7 +161,10 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
     throw badRequest(`A ticket may contain at most ${config.maxItemsPerTicket} numbers`);
   }
 
-  const result = await withTransaction(async (tx) => {
+  // A dry run never writes, so it must not queue behind other slips for the write lock: it runs
+  // the same checks with plain reads and returns before the first INSERT. Only a real save opens
+  // the write transaction, whose lock makes the read-check-write of the break limits safe.
+  const place = async (tx) => {
     const term = await one(tx, 'SELECT * FROM terms WHERE id = ?', [term_id]);
     if (!term) throw notFound('Term not found');
     await assertTermVisible(tx, bettor, term);
@@ -335,17 +338,24 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
       [term.id, slipNo, bettor.id, bettor.parent_id, gross, discountTotal, net, actor.id, clientIp]
     );
 
+    // All pattern groups in one INSERT (each old per-group round trip was a network hop to the
+    // DB). Ids are assigned in VALUES order, so sorting them ascending maps them back.
+    const grouped = groups.filter((g) => g.numbers.length > 1);
+    const groupIdOf = new Map();
+    if (grouped.length) {
+      const rows = await all(
+        tx,
+        `INSERT INTO ticket_groups (ticket_id, input, bet_type_id, units)
+         VALUES ${grouped.map(() => '(?,?,?,?)').join(',')} RETURNING id`,
+        grouped.flatMap((g) => [ticket.id, String(g.input).toUpperCase(), g.bt.id, g.units])
+      );
+      const ids = rows.map((r) => r.id).sort((a, b) => a - b);
+      grouped.forEach((g, i) => groupIdOf.set(g, ids[i]));
+    }
     const itemRows = [];
     let serial = 0;
     for (const g of groups) {
-      let groupId = null;
-      if (g.numbers.length > 1) {
-        ({ id: groupId } = await one(
-          tx,
-          'INSERT INTO ticket_groups (ticket_id, input, bet_type_id, units) VALUES (?, ?, ?, ?) RETURNING id',
-          [ticket.id, String(g.input).toUpperCase(), g.bt.id, g.units]
-        ));
-      }
+      const groupId = groupIdOf.get(g) ?? null;
       for (const n of g.numbers) {
         itemRows.push([ticket.id, term.id, g.bt.id, n, g.units, g.amount, g.discountPct, groupId, ++serial, g.multiplier, g.twodMultiplier]);
       }
@@ -362,7 +372,8 @@ export async function placeTicket(actor, { term_id, user_id, entries, dry_run: d
       ticketId: ticket.id, createdBy: actor.id, note: `Slip ${slipNo}`,
     });
     return { id: ticket.id, adjustments };
-  });
+  };
+  const result = dryRun ? await place(db) : await withTransaction(place);
 
   if (result.preview) return result.preview;
   return { ...(await getTicket(db, result.id)), adjustments: result.adjustments };

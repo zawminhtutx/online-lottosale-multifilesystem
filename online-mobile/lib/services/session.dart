@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'api.dart';
@@ -7,6 +7,9 @@ import 'presence.dart';
 
 // The app's navigator: signing out closes every open screen so Login shows (see _signedOut).
 final navigatorKey = GlobalKey<NavigatorState>();
+// Set from main.dart — MaterialApp's `home` swap is not enough (the navigator keeps the
+// dashboard). Login already pushAndRemoveUntil's the dashboard; this is the matching way out.
+WidgetBuilder signedOutHome = (_) => const SizedBox.shrink();
 
 // Who is signed in (an OnlineLotto "user" account) plus their current balance.
 class Session extends ChangeNotifier with WidgetsBindingObserver {
@@ -95,8 +98,11 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     _presence.stop();
     if (user == null) return;
     user = null;
-    navigatorKey.currentState?.popUntil((route) => route.isFirst);
     notifyListeners();
+    navigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: signedOutHome),
+      (route) => false,
+    );
   }
 
   @override

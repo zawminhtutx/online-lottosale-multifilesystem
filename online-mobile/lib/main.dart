@@ -11,6 +11,10 @@ import 'widgets/connection_status.dart';
 // (lottery-system/mobile), but every screen reads and writes the OnlineLotto server's API.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  signedOutHome = (_) {
+    GameRoomsShell.fullBleed.value = false;
+    return const WelcomeScreen();
+  };
   final session = Session();
   runApp(
     ChangeNotifierProvider.value(value: session, child: const OnlineLottoApp()),
