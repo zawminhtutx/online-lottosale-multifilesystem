@@ -49,7 +49,10 @@ class PatternKeypadSheet extends StatefulWidget {
   // this sheet's own ပြည့်ဂဏန်း/အခွေ/ENTER keys which only add one entry to the cart. Wired to a
   // 3-second long-press on ပြည့်ဂဏန်း (see _addThenSubmit) as a shortcut so the operator doesn't
   // have to close the drawer and reach for BetScreen's own ထိုးမည် button separately.
-  final VoidCallback onSubmitSale;
+  final Future<void> Function() onSubmitSale;
+  // BetScreen.submit() is already in flight — Save and the long-press shortcut must not fire
+  // again until that slip is quoted, confirmed and written (or cancelled).
+  final bool saving;
   // BetScreen's own break-limit check (the live savedUnitsByNumber/numberLimitOverrides ledger
   // lives there, not here) — called with the numbers a pattern is about to commit and its unit
   // right before it's actually added, so an over-limit number blocks with a confirmation dialog
@@ -69,6 +72,7 @@ class PatternKeypadSheet extends StatefulWidget {
     required this.docked,
     required this.onToggleDock,
     required this.onSubmitSale,
+    this.saving = false,
     required this.checkBreakLimit,
     required this.onShowFullNumbers,
   });
@@ -82,6 +86,8 @@ class _PatternKeypadSheetState extends State<PatternKeypadSheet> {
   String number = '';
   String unit = '1';
   String? error;
+  bool _saving = false;
+  bool get _saleBusy => widget.saving || _saving;
 
   // L/R/U — 2D-only quick-entry modes above the ယူနစ် box, ported from the same-named toggles on
   // the desktop's own Sale page (client/src/pages/SalePage.jsx) so staff who already know that
@@ -814,6 +820,7 @@ class _PatternKeypadSheetState extends State<PatternKeypadSheet> {
   // its own submit sound rather than sharing _add()'s caller-side sound since this path never goes
   // through _addAsPlain's own onTap.
   Future<void> _addThenSubmit() async {
+    if (_saleBusy) return;
     SoundService.instance.submit();
     if (number.isNotEmpty) {
       // Properly awaits _add()'s own break-limit confirmation (if any) before ever reaching
@@ -826,18 +833,29 @@ class _PatternKeypadSheetState extends State<PatternKeypadSheet> {
       setState(() => error = 'ဂဏန်းနှင့် ယူနစ် ဖြည့်ပါ');
       return;
     }
-    widget.onSubmitSale();
+    await _runSave();
   }
 
   // Save: same as the sale screen's ထိုးမည် (BetScreen.submit); the keypad is not closed.
-  void _save() {
+  Future<void> _save() async {
+    if (_saleBusy) return;
     if (widget.cart.isEmpty) {
       SoundService.instance.keyPress();
       setState(() => error = 'ဂဏန်းနှင့် ယူနစ် ဖြည့်ပြီး ENTER နှိပ်ပါ');
       return;
     }
     setState(() => error = null);
-    widget.onSubmitSale();
+    await _runSave();
+  }
+
+  Future<void> _runSave() async {
+    if (_saleBusy) return;
+    setState(() => _saving = true);
+    try {
+      await widget.onSubmitSale();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   // ကူး — many bets at once from Viber / Telegram / SMS (see parsePastedBets for the line
@@ -1501,21 +1519,38 @@ class _PatternKeypadSheetState extends State<PatternKeypadSheet> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 3),
                           child: Material(
-                            color: _kTeal,
+                            color: _saleBusy
+                                ? _kTeal.withValues(alpha: .55)
+                                : _kTeal,
                             borderRadius: BorderRadius.circular(10),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(10),
-                              onTap: _save,
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
+                              onTap: _saleBusy ? null : _save,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(Icons.save, color: Colors.white),
-                                    SizedBox(width: 6),
+                                    if (_saleBusy)
+                                      const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    else
+                                      const Icon(
+                                        Icons.save,
+                                        color: Colors.white,
+                                      ),
+                                    const SizedBox(width: 6),
                                     Text(
-                                      'Save',
-                                      style: TextStyle(
+                                      _saleBusy ? 'သိမ်းနေသည်' : 'Save',
+                                      style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w800,
                                         fontSize: 16,

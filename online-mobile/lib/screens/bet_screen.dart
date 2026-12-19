@@ -162,6 +162,7 @@ class _BetScreenState extends State<BetScreen> {
       builder: (ctx) => PatternKeypadSheet(
         digits: digits,
         cart: cart,
+        saving: busy,
         onChanged: () => setState(() {}),
         checkBreakLimit: _checkEntry,
         onShowFullNumbers: _showFullNumbers,
@@ -363,62 +364,6 @@ class _BetScreenState extends State<BetScreen> {
     if (!expandedEntries.remove(e)) expandedEntries.add(e);
   });
 
-  Future<bool> _showSaveConfirmDialog(Session session, Map<String, dynamic> quote) async {
-    final username = '${session.user?['username'] ?? session.name}';
-    final items = (quote['items'] as List? ?? const []).cast<Map>();
-    final discounts = items.map((item) => (item['discount'] as num? ?? 0).toDouble()).toSet();
-    final pctStr = discounts.length == 1
-        ? '${discounts.first % 1 == 0 ? discounts.first.toInt() : discounts.first.toStringAsFixed(1)}%'
-        : discounts.map((pct) => '${pct % 1 == 0 ? pct.toInt() : pct.toStringAsFixed(1)}%').join(', ');
-    final discountAmount = asInt(quote['discount_amount']);
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ထိုးမည်လား?'),
-        contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _confirmRow('Username', username),
-            _confirmRow('ကော်မရှင်', pctStr),
-            _confirmRow('Total Unit', session.money(grandUnits)),
-            _confirmRow('စုစုပေါင်းထိုးငွေ', '${session.money(asInt(quote['gross_amount']))} Ks'),
-            _confirmRow(
-              'ကော်မရှင်နုတ်ငွေ',
-              '− ${session.money(discountAmount)} Ks',
-            ),
-            _confirmRow('ထိုးငွေ (ကော်မရှင်နုတ်)', '${session.money(asInt(quote['net_amount']))} Ks'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-    return result == true;
-  }
-
-  Widget _confirmRow(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label, style: const TextStyle(color: Colors.grey)),
-        Text(
-          value,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-        ),
-      ],
-    ),
-  );
-
   Future<void> submit() async {
     if (busy || cart.isEmpty) return;
     _checkClosed();
@@ -429,27 +374,39 @@ class _BetScreenState extends State<BetScreen> {
       );
       return;
     }
+    // Lock before the first await so a second Save tap cannot open another dialog.
+    busy = true;
+    if (mounted) setState(() {});
     final session = context.read<Session>();
+    final entries = _entries(List.of(cart));
+    final saveOver = asInt(session.user?['sale_over']) == 1;
     try {
-      // Price the exact same entries first. The server owns the user's discount rules, so the
-      // confirmation always shows the effective saved discount rather than a cart default.
-      final quote = Map<String, dynamic>.from(await Api.instance.post('/tickets', {
-        'term_id': widget.termId,
-        'entries': _entries(cart),
-        'dry_run': true,
-        if (asInt(session.user?['sale_over']) == 1) 'save_over': true,
-      }) as Map);
-      final confirmed = await _showSaveConfirmDialog(session, quote);
-      if (!mounted || !confirmed) return;
-      setState(() => busy = true);
-      final ticket = Map<String, dynamic>.from(
-        await Api.instance.post('/tickets', {
-              'term_id': widget.termId,
-              'entries': _entries(cart),
-              if (asInt(session.user?['sale_over']) == 1) 'save_over': true,
-            })
-            as Map,
+      final ticket = await showDialog<Map<String, dynamic>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _SaveConfirmDialog(
+          session: session,
+          grandUnits: grandUnits,
+          quote: () async => Map<String, dynamic>.from(
+            await Api.instance.post('/tickets', {
+                  'term_id': widget.termId,
+                  'entries': entries,
+                  'dry_run': true,
+                  if (saveOver) 'save_over': true,
+                })
+                as Map,
+          ),
+          save: () async => Map<String, dynamic>.from(
+            await Api.instance.post('/tickets', {
+                  'term_id': widget.termId,
+                  'entries': entries,
+                  if (saveOver) 'save_over': true,
+                })
+                as Map,
+          ),
+        ),
       );
+      if (!mounted || ticket == null) return;
       // Cleared in place: an open keypad (docked or pop-up) holds this same list and stays open
       // after a save for the next slip.
       cart.clear();
@@ -683,6 +640,7 @@ class _BetScreenState extends State<BetScreen> {
                 child: PatternKeypadSheet(
                   digits: digits,
                   cart: cart,
+                  saving: busy,
                   onChanged: () => setState(() {}),
                   checkBreakLimit: _checkEntry,
                   onShowFullNumbers: _showFullNumbers,
@@ -1081,6 +1039,172 @@ class _BetScreenState extends State<BetScreen> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _confirmRow(String label, String value) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 5),
+  child: Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Text(label, style: const TextStyle(color: Colors.grey)),
+      Text(
+        value,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+    ],
+  ),
+);
+
+String _discountPct(Map<String, dynamic> quote) {
+  final items = (quote['items'] as List? ?? const []).cast<Map>();
+  final discounts = items
+      .map((item) => (item['discount'] as num? ?? 0).toDouble())
+      .toSet();
+  if (discounts.isEmpty) return '0%';
+  String fmt(double pct) =>
+      '${pct % 1 == 0 ? pct.toInt() : pct.toStringAsFixed(1)}%';
+  return discounts.length == 1
+      ? fmt(discounts.first)
+      : discounts.map(fmt).join(', ');
+}
+
+// Opens at once (spinner) so Save feels instant; quotes in the background; stays up through
+// the real POST so a second Save cannot stack another dialog on a finished slip.
+class _SaveConfirmDialog extends StatefulWidget {
+  const _SaveConfirmDialog({
+    required this.session,
+    required this.grandUnits,
+    required this.quote,
+    required this.save,
+  });
+
+  final Session session;
+  final int grandUnits;
+  final Future<Map<String, dynamic>> Function() quote;
+  final Future<Map<String, dynamic>> Function() save;
+
+  @override
+  State<_SaveConfirmDialog> createState() => _SaveConfirmDialogState();
+}
+
+class _SaveConfirmDialogState extends State<_SaveConfirmDialog> {
+  Map<String, dynamic>? quote;
+  String? error;
+  bool quoting = true;
+  bool saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQuote();
+  }
+
+  Future<void> _loadQuote() async {
+    try {
+      final next = await widget.quote();
+      if (!mounted) return;
+      setState(() {
+        quote = next;
+        quoting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error = '$e';
+        quoting = false;
+      });
+    }
+  }
+
+  Future<void> _confirm() async {
+    if (saving || quoting || quote == null) return;
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      final ticket = await widget.save();
+      if (mounted) Navigator.pop(context, ticket);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error = '$e';
+        saving = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final q = quote;
+    return PopScope(
+      canPop: !saving,
+      child: AlertDialog(
+        title: const Text('ထိုးမည်လား?'),
+        contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+        content: quoting
+            ? const SizedBox(
+                height: 88,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : error != null && q == null
+            ? Text(error!)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _confirmRow(
+                    'Username',
+                    '${session.user?['username'] ?? session.name}',
+                  ),
+                  _confirmRow('ကော်မရှင်', q == null ? '—' : _discountPct(q)),
+                  _confirmRow('Total Unit', session.money(widget.grandUnits)),
+                  _confirmRow(
+                    'စုစုပေါင်းထိုးငွေ',
+                    q == null
+                        ? '—'
+                        : '${session.money(asInt(q['gross_amount']))} Ks',
+                  ),
+                  _confirmRow(
+                    'ကော်မရှင်နုတ်ငွေ',
+                    q == null
+                        ? '—'
+                        : '− ${session.money(asInt(q['discount_amount']))} Ks',
+                  ),
+                  _confirmRow(
+                    'ထိုးငွေ (ကော်မရှင်နုတ်)',
+                    q == null
+                        ? '—'
+                        : '${session.money(asInt(q['net_amount']))} Ks',
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(error!, style: const TextStyle(color: Colors.red)),
+                  ],
+                ],
+              ),
+        actions: [
+          TextButton(
+            onPressed: saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: quoting || saving || q == null ? null : _confirm,
+            child: saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('OK'),
           ),
         ],
       ),
